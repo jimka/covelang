@@ -51,15 +51,15 @@ double mapped<T: Mapper>(T a, double (*f)(int)) { return a.apply(f) + a.apply<in
 int main(void) {
     Vec2 v = { 1 };
     Vec2 w = { 2 };
-    (void)max<Vec2>(v, v);
+    (void)max<Lone>((Lone){}, (Lone){});
     (void)max<int (*)(int)>(nullptr, nullptr);
     (void)plus<enum Color>(RED, GREEN);
     (void)plus<const char *>("a", "b");
     (void)same<const int>(1, 2);
     (void)same<Stack<Vec2>>((Stack<Vec2>){}, (Stack<Vec2>){});
-    Sorted<Vec2> z;
+    Sorted<Item> z;
     (void)z;
-    Stack<Vec2> s = {};
+    Stack<Part> s = {};
     (void)s.largest();
     (void)(v < w);
     Stack<Vec2> x = {};
@@ -87,3 +87,8 @@ int hashed_array(void) {
 
 bool equal_by_method<T: ops::Eq>(T a, T b) { return a.equals(&b); }
 int sized<T: ops::Ord>(T a, T b, char (*x)[sizeof(a.compare(&b))]) { return (int)sizeof(*x); }
+
+// Types of their own, as a missing trait is reported once per type (spec 8.7).
+struct Lone { int n; }
+struct Item { int n; }
+struct Part { int n; }

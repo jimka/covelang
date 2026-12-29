@@ -18,7 +18,7 @@ impl Pair<char> {
     int f<U, V = long>() const { return 1; }
 }
 
-void pick<T, K: ops::Ord = Point>() { }
+void pick<T, K: ops::Ord = Spot>() { }
 
 int main(void) {
     Keyed<int> k = {};
@@ -28,3 +28,5 @@ int main(void) {
 
     return k.v + n;
 }
+
+struct Spot { int x; }

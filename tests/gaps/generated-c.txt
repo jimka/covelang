@@ -167,10 +167,8 @@ main.cove:5:29: error: cannot convert 'struct Entry[]' to 'struct Slice<struct E
 main.cove:5:29: note: 'struct Entry[]' has no length to give the slice (spec 7.14)
 [1]
 $ cove check own.cove
-$ cove build own.cove
+$ cove build -j 1 own.cove
 In file included from cove-out/own.c:3:
-counted.cove:13:...: error: invalid application of 'sizeof' to an incomplete type 'struct counted__Entry[]'
-In file included from cove-out/counted.c:2:
 counted.cove:13:...: error: invalid application of 'sizeof' to an incomplete type 'struct counted__Entry[]'
 [1]
 

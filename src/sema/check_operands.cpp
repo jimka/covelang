@@ -378,6 +378,20 @@ std::string cast_example(const Expr *value, const std::optional<std::string> &so
     return source ? ", as in '(" + *source + ")" + text + "'" : "";
 }
 
+std::string object_example(const Expr *value, bool pointee) {
+    const Expr *e = strip_parens(value);
+    bool address = e->kind == ExprKind::Unary && e->op == "&";
+    e = address ? strip_parens(e->lhs) : e;
+    bool postfix = e->kind == ExprKind::Name || e->kind == ExprKind::Member || e->kind == ExprKind::Index ||
+                   e->kind == ExprKind::Call;
+    std::string text = e->loc.file->text.substr(e->begin, e->end - e->begin);
+    // `.` after `a?.b` would read through a null pointer.
+    bool shown = text.find('\n') == std::string::npos && text.find("?.") == std::string::npos;
+    text = !shown ? "(…)" : postfix && !uses_macro(e) ? text : "(" + text + ")";
+
+    return !address && (e->sem->kind == SemKind::Array || (pointee && is_pointer(e->sem))) ? "(*" + text + ")" : text;
+}
+
 namespace {
 
 /**

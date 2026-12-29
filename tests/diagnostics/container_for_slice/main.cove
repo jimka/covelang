@@ -1,0 +1,73 @@
+import std::list { List, SmallList, Cap4, SegmentedList };
+import std::slice { Slice };
+import std::sort;
+
+struct Shelf { List<int> books; }
+
+int down(const int *a, const int *b) { return *b - *a; }
+size_t count<T>(Slice<T> items) { return items.len; }
+size_t read<T>(Slice<const T> items) { return items.len; }
+void fill<T>(Slice<T> items, T value) { items[0] = value; }
+size_t both<T>(Slice<T> a, Slice<T> b) { return a.len + b.len; }
+void take_lists(Slice<List<int>> lists) { (void)lists; }
+void take(Slice<int> items) { (void)items; }
+void take_long(Slice<long> items) { (void)items; }
+List<int> make() { return (List<int>){}; }
+
+// An array of lists, whose first one is not what is meant, and a pointer that may be to one.
+void pass(List<int> lists[], List<int> *first) {
+    take_lists(lists);
+    take_lists(first);
+    take(lists);
+    (void)count(lists);
+}
+
+int main() {
+    List<int> list = {};
+    defer list.free();
+    const List<int> fixed = {};
+    SmallList<int, Cap4> small = {};
+    defer small.free();
+    SegmentedList<int> parts = {};
+    defer parts.free();
+    List<int> *p = &list;
+    Shelf shelf = {};
+    Slice<const int> view = {};
+
+    sort::sort(list);
+    sort::sort_with(list, down);
+    sort::sort(small);
+    sort::sort(&list);
+    sort::sort(p);
+    sort::sort(shelf.books);
+    (void)count(list);
+    (void)read(list);
+    (void)read(fixed);
+    fill(list, 3);
+    // Another argument decides 'T', in either order.
+    int three[3] = {};
+    const int fours[3] = {};
+    long wide = 3;
+    (void)both(three, list);
+    (void)both(list, three);
+    (void)both(view, fixed);
+    (void)both(fixed, fours);
+    fill(list, wide);
+
+    take(list);
+    take(make());
+    Slice<int> all = list;
+    all = list;
+    view = fixed;
+
+    // No slice would do as written.
+    sort::sort(fixed);
+    take(fixed);
+    take_long(list);
+    take(parts);
+    sort::sort(parts);
+    (void)all;
+    (void)view;
+
+    return 0;
+}

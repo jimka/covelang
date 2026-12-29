@@ -620,7 +620,8 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
     }
 
     if (apart) {
-        bool cast = is_pointer(to) && (is_integer(from) || (wrong && !dropped)) && written != nullptr;
+        bool cast = is_pointer(to) && (is_integer(from) || (wrong && !dropped)) && written != nullptr &&
+                    composed_part(written, to).empty();
         error(loc, "cannot convert '" + describe_type(from) + "' to '" + describe_type(target) + "': " +
                        (wrong         ? POINTER_CONVERSION_RULE
                         : address(to) ? "only a pointer or a null pointer constant converts to a pointer without a cast"
@@ -673,13 +674,42 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
 }
 
 /**
+ * How to write each struct that `value`, which does not convert to `target`, a struct or a pointer to one, composes and
+ * that would convert, at any depth (spec 5.6): `'&x.a' or '&x.b.c'`; empty for none, or where no such part has an
+ * address that keeps the qualifiers.
+ */
+std::string Checker::composed_part(const Expr *value, const SemType *target) {
+    const SemType *from = value != nullptr && !value->made ? _types.decayed(value->sem) : target;
+    const SemType *whole = is_pointer(from) ? from->base : from;
+    const SemType *part = is_pointer(target) ? target->base : target;
+    bool addressed = part == target || ((is_pointer(from) || is_lvalue(value)) && (whole->quals & ~part->quals) == 0);
+    bool fits = is_record(whole) && is_record(part) && addressed && (whole->quals & QUAL_ATOMIC) == 0;
+    std::string shown;
+
+    for (auto level = fits ? next_depth({{.path = {}, .tag = whole->tag}}, *whole->tag) : std::vector<ComposedStruct>{};
+         !level.empty(); level = next_depth(level, *whole->tag)) {
+        for (const auto &entry : level | std::views::filter([&](const auto &each) { return each.tag == part->tag; })) {
+            shown += (shown.empty() ? "'" : " or '") + std::string(part == target ? "" : "&") +
+                     object_example(value, false) + "." + dotted_path(entry.path) + "'";
+        }
+    }
+
+    return shown;
+}
+
+/**
  * Convert `value` to `target` (convert_to_item) and check the conversion (check_conversion), an error at `loc`, with a
- * note saying why the value is no slice where the target is one, and one that shows the element where that converts
- * (note_element, spec 7.14); `argument` for an argument of a call. True after an error, as check_conversion.
+ * note showing a part it composes that would convert (composed_part), one saying why the value is no slice where the
+ * target is one, and one that shows the element where that converts (note_element, spec 7.14); `argument` for an
+ * argument of a call. True after an error, as check_conversion.
  */
 bool Checker::convert_value(Expr *value, const SemType *target, const Loc &loc, bool argument) {
     convert_to_item(value, target);
     bool refused = check_conversion(target, value->sem, loc, argument, value);
+
+    if (std::string part = refused ? composed_part(value, target) : ""; !part.empty()) {
+        note(loc, "a struct does not convert to one that it composes; write its part, " + part + " (spec 5.6)");
+    }
 
     if (refused && slice_element(target) != nullptr) {
         note_slice_refusal(strip_parens(value), slice_element(target), loc);
@@ -691,6 +721,13 @@ bool Checker::convert_value(Expr *value, const SemType *target, const Loc &loc, 
     return refused;
 }
 
+/** True if `value` is a parameter declared as an array, a pointer that is not to one object. */
+static bool array_parameter(const Expr *value) {
+    const Param *param = strip_parens(value)->name.to.param();
+
+    return param != nullptr && param->type->kind == TypeKind::Array;
+}
+
 /**
  * The type of `(*p)[i]` when `value`, checked, is `p[i]` or `p[a:b]` with `p` a pointer to a type of std_subscripts,
  * else null (spec 7.14): also where a parameter `p` is written as an array, or the type has no `[a:b]` written.
@@ -700,10 +737,8 @@ const SemType *Checker::pointed_element(const Expr *value) {
     bool written = e != nullptr && e->kind == ExprKind::Index && !e->made && !e->lhs->made;
     const SemType *type = written && is_pointer(e->lhs->sem) ? e->lhs->sem->base : nullptr;
     const StdSubscripts *own = std_subscripts(type);
-    const Param *param = own != nullptr ? strip_parens(e->lhs)->name.to.param() : nullptr;
-    bool array = param != nullptr && param->type->kind == TypeKind::Array;
 
-    if (own == nullptr || (e->op == ":" && !own->parts) || array) {
+    if (own == nullptr || (e->op == ":" && !own->parts) || array_parameter(e->lhs)) {
         return nullptr;
     }
 
@@ -789,15 +824,30 @@ std::optional<bool> Checker::element_member(const Expr *member, bool called) {
     return !bound && (found.outcome == NotFound || found.outcome == Incomplete) ? std::nullopt : std::optional(solves);
 }
 
-/** Note at `loc` why `value`, checked, is no slice of `element` (spec 7.14). */
+/**
+ * The container of std that sub_slice_type takes where the checker stands, so that `x[:]` is its slice (spec 7.14),
+ * which `value`, checked, is or points to, no parameter declared as an array; else null.
+ */
+const SemType *Checker::sliced_container(const Expr *value) {
+    const SemType *object = is_pointer(value->sem) && !array_parameter(value) ? value->sem->base : value->sem;
+    const StdSubscripts *own = std_subscripts(object);
+    bool takes = own != nullptr && own->owns && own->parts;
+
+    return takes && impl_in_scope(*_at.module, *object->tag->sym->module) ? object : nullptr;
+}
+
+/** Note at `loc` why `value`, checked, is no slice of `element`, or the slice of it that would do (spec 7.14). */
 void Checker::note_slice_refusal(const Expr *value, const SemType *element, const Loc &loc) {
     bool array = value->sem->kind == SemKind::Array;
+    const SemType *own = value->made ? nullptr : sliced_container(value);
 
     if (value->kind == ExprKind::StringLiteral) {
         note(loc, "a string literal converts to 'Str', never to a slice (spec 7.14)");
     } else if (array && !is_lvalue(value)) {
         note(loc, "the array belongs to a value that is not an lvalue, which ends with its full expression; store the "
                   "value in a variable first (spec 7.14)");
+    } else if (own != nullptr && adds_qualifiers(_types.with_quals(own->tag->type_args[0], own->quals), element)) {
+        note(loc, "the slice of its elements is '" + object_example(value, true) + "[:]' (spec 7.14)");
     } else if (array && !value->sem->length.has_value() && !value->sem->untold_length) {
         note(loc, "'" + describe_type(value->sem) + "' has no length to give the slice (spec 7.14)");
     } else {
@@ -810,7 +860,7 @@ void Checker::note_slice_type(const SemType *type, const SemType *element, const
     if (type->kind == SemKind::Array || slice_element(type) != nullptr) {
         note(loc, "an array or slice converts only to a slice of its own element type, to which qualifiers such as "
                   "'const' may be added, but not 'atomic' (spec 7.14)");
-    } else if (is_pointer(type)) {
+    } else if (is_pointer(type) && (std_subscripts(type->base) == nullptr || same_type(type->base, element))) {
         note(loc, "a pointer has no length, and neither has a parameter declared as an array, which C makes a "
                   "pointer; write the slice with its length: '(Slice<" + describe_type(element) + ">){ p, n }' "
                   "(spec 7.14)");
@@ -2488,7 +2538,7 @@ const SemType *Checker::sub_slice_type(Expr *expr) {
     const StdSubscripts *own = std_subscripts(object);
 
     // A container's part is its slice's. Out of scope, the error below names the import.
-    if (own != nullptr && own->owns && own->parts && impl_in_scope(*_at.module, *object->tag->sym->module)) {
+    if (!is_pointer(object) && sliced_container(expr->lhs) != nullptr) {
         make_view(expr->lhs, nullptr, subscript_method(object, "as_slice"), "", expr->loc);
         object = expr->lhs->sem;
     }

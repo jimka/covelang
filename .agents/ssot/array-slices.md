@@ -142,6 +142,13 @@ From plan `output-buffer-slices` (2026-12-28), not the user's and open to change
 - Each function has a twin that takes the caller's line, and all report through `slice::_short_failed`, as `"the buffer"`. The number functions check in an `inline` function, which clang removes for an array, and call `_write_int` and its likes ([Asserts](asserts.md)).
 - The `out` of simdutf's conversions stays a pointer: the room they need depends on the text.
 
+From plan `beginner-error-notes` (2026-12-28; the user asked for the clearer message, the wording and design are the plan's and open to change):
+
+- A `List` or `SmallList` where a slice is wanted, or a pointer to one, keeps the conversion error and gets a note that shows `list[:]` or `(*p)[:]`, where that slice converts. A type the user writes cannot be sliced by `[:]`, so there is no other.
+- Inference matches such an argument with a `Slice<T>` parameter by its element, without the `const` of the container, so that a `const` list for a `Slice<T>` gets the error without the note: a copy for `const int` may not be possible. Such an argument decides only what no other argument that is not a constant does, so it never clashes with one.
+- A parameter declared as an array of lists gets no `(*lists)[:]`, which is the first list's, as for `(*p)[i]` (`array_parameter`).
+- No quick fix is offered.
+
 ## Known gaps
 
 - With a `List<Str> *names`, some uses of `names[i]` take a whole list without a message (`gap:container-pointer-subscript`): `names[i].len()`, `names[i][j]`, `names[i] = names[j]`, `&names[i]` and an argument for a `List<Str>` parameter. Cove cannot tell a pointer to one list from one to an array of lists, and the user decided against a warning.

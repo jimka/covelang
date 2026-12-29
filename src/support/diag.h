@@ -16,8 +16,8 @@ namespace cove {
 /** Thrown after a fatal diagnostic to abandon work on the current file. The diagnostic is already reported. */
 struct FatalError {};
 
-/** Report an error at a source location. */
-void error(const Loc &loc, const std::string &message);
+/** Report an error at a source location; `about` as Diagnostic::about. */
+void error(const Loc &loc, const std::string &message, std::vector<const void *> about = {});
 
 /** Report a warning at a source location. */
 void warning(const Loc &loc, const std::string &message);
@@ -40,6 +40,9 @@ struct Diagnostic {
 
     /** An error's or warning's notes and fixes, in order, while a list holds it. */
     std::vector<Diagnostic> notes{};
+
+    /** What an error is about, where one is enough wherever else it comes up: a type and the trait it lacks. */
+    std::vector<const void *> about{};
 };
 
 /** Report `diagnostic` with its notes, as error and its like do: to the scope that covers its place, or the report. */

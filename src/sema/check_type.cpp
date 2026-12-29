@@ -283,7 +283,8 @@ std::unordered_set<const ImplInfo *> *Checker::module_bound_impls() {
 /**
  * Report each of `args` that does not satisfy a bound of the type parameter of `generic` at its position (B2), each
  * bound's arguments read with `params` bound to `args` on top of `binding`, the parameters they may name besides:
- * a function's impl's, or a trait's `Self` and parameters. While lower_trait_arguments runs, the check waits.
+ * a function's impl's, or a trait's `Self` and parameters. A type that lacks a trait is reported once in the program,
+ * where it is first found (Diagnostic::about). While lower_trait_arguments runs, the check waits.
  */
 void Checker::check_bounds(std::span<const TypeParam> params, const std::vector<const SemType *> &args,
                            const Loc &loc, const std::string &generic, Substitution binding) {
@@ -314,12 +315,15 @@ void Checker::check_bounds(std::span<const TypeParam> params, const std::vector<
             std::optional<std::vector<const SemType *>> implemented =
                 implemented_arguments(_impls, _types, args[i], *trait);
             bool other = implemented.has_value() && !same_arguments(*implemented, required);
+            // Only `Float` asks about the qualifiers (satisfies).
+            std::vector<const void *> about{is_float_trait(*trait) ? args[i] : _types.without_quals(args[i]), trait};
+            about.insert(about.end(), required.begin(), required.end());
             error(loc, "'" + describe_type(args[i]) + "' does not satisfy the bound '" + trait->name +
                            spelled_args(required) + "' of type parameter '" + params[i].name.name + "' of '" +
                            generic + "'" +
                            (other ? ": it implements '" + trait->name + spelled_args(*implemented) + "'" : "") +
                            (is_float_trait(*trait) ? ": only 'float' and 'double', unqualified, satisfy it" : "") +
-                           (_impls.cut_off.empty() ? "" : ": " + _impls.cut_off) + " (spec 8.7)");
+                           (_impls.cut_off.empty() ? "" : ": " + _impls.cut_off) + " (spec 8.7)", about);
 
             if (_impls.cut_off.empty() && functions_of(_impls, args[i]).implemented(*trait) == nullptr) {
                 offer_impl(_program, *_at.module, loc, args[i], *trait, required);

@@ -1,0 +1,41 @@
+import other;
+import std::ops;
+import std::set { Set };
+
+trait Holds<T> { T held(); }
+
+struct Square { int x; int y; }
+struct Circle { int r; }
+struct Box { int n; }
+
+impl Holds<int> for Box { int held() { return self.n; } }
+
+bool same<T: ops::Eq>(T a, T b) { return a == b; }
+bool less<T: ops::Ord>(T a, T b) { return a < b; }
+void hold<T, X: Holds<T>>(X *x, T value) { (void)x; (void)value; }
+
+bool twice<T>(T a, T b) { return same(a, b) || same(b, a); }
+bool again<T>(T a, T b) { return same(a, b); }
+
+int main() {
+    Set<Square> seen = {};
+    defer seen.free();
+    (void)seen.insert((Square){ 1, 2 });
+    (void)seen.insert((Square){ 1, 3 });
+
+    // Another trait, another type, and another type of the same name in 'other' have errors of their own.
+    Square a = {};
+    Circle c = {};
+    (void)less(a, a);
+    (void)less<const Square>(a, a);
+    (void)same(c, c);
+    (void)other::same_square((other::Square){}, (other::Square){});
+
+    // So has the same trait with other arguments.
+    Box box = {};
+    hold<long, Box>(&box, 1);
+    hold<double, Box>(&box, 1);
+    hold<long, Box>(&box, 2);
+
+    return (int)seen.len();
+}

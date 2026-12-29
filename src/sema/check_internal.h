@@ -369,6 +369,12 @@ bool uses_macro(const Expr *expr);
 /** Advice to cast `value` to the pointer type `source` spells, `, as in '(int *)n'`; "" without a `source`. */
 std::string cast_example(const Expr *value, const std::optional<std::string> &source);
 
+/**
+ * How a note writes the struct that `value` is or points to, so that `.` may follow, or with `pointee` `[`: `x` for `x`
+ * and `&x`, `(*p)` for an array or, with `pointee`, a pointer, in parentheses what needs them, `(…)` for lines or a `?.`.
+ */
+std::string object_example(const Expr *value, bool pointee);
+
 /** What `expr` is, for a message, where C does not have it as written, by its form or what checking it found; or "". */
 std::string own_form(const Expr *expr);
 
@@ -778,6 +784,8 @@ private:
     bool convert_value(Expr *value, const SemType *target, const Loc &loc, bool argument = false);
     void note_slice_refusal(const Expr *value, const SemType *element, const Loc &loc);
     void note_slice_type(const SemType *type, const SemType *element, const Loc &loc);
+    std::string composed_part(const Expr *value, const SemType *target);
+    const SemType *sliced_container(const Expr *value);
     const SemType *pointed_element(const Expr *value);
     void note_element(const Expr *value, const Loc &loc, std::optional<bool> fits);
     static bool element_converts(const SemType *from, const SemType *to);

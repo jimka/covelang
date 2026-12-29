@@ -104,6 +104,7 @@ main.cove:131:7: error: cannot convert 'struct List<int>' to 'int': a structure 
 main.cove:132:7: error: cannot convert 'struct List<int>' to 'int': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
 main.cove:133:17: error: cannot convert 'struct List<int>' to 'struct Str': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
 main.cove:134:14: error: cannot convert 'struct List<int>' to 'struct Slice<const int>': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+main.cove:134:14: note: the slice of its elements is 'p[0][:]' (spec 7.14)
 main.cove:135:14: error: 'struct List<int>' has no member named 'lenn'
 main.cove:135:14: note: did you mean 'len'?
 main.cove:136:7: error: cannot convert 'struct List<int>' to 'int': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)

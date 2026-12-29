@@ -104,6 +104,7 @@ A generic is named with its type arguments, as many as it has parameters, or few
     | `Ref<T, I>` | `Ref<Item, uint32_t>` | `T = Item`, `I = unsigned int` |
     | `Slice<const T>` | `int arr[8]` | `T = int` |
     | `Slice<T>` | `const int arr[8]` | `T = const int` |
+    | `Slice<T>` | `List<int> list` or `&list`, `const` or not | `T = int`, where no other argument that is not a constant decides `T`; then the conversion error of 7.14, whose note shows `list[:]` |
     | `U (*f)(int)` | `half`, a `double (int)` | `U = double` |
     | `int (*)(const T *, const T *)` | `by_age`, an `int (const Person *, const Person *)` | `T = Person` |
     | `T *` | `5` | nothing |
@@ -470,6 +471,8 @@ A bound names a trait (3.3), possibly through its module; anything else is an er
 | `T: ops::Float` | yes | yes | yes | no | no |
 | `X: Matrix<float>` | no | no | no | no | yes |
 | `X: Matrix<double>` | no | no | no | no | no: it implements `Matrix<double>` |
+
+A type that lacks a trait is reported once in a program, at the first place Cove checks, which may stand after another in the file, since declarations are checked before function bodies. With `struct Square` and no impls for it, `Set<Square> s = {};`, `s.insert(q)` and `s.len()` give one error for `Hash` and one for `Eq`, though each method has the bounds too. Another type, another trait, and the same trait with other arguments have errors of their own.
 
 Any other type argument of `U: ops::Float`, `const float`, `long double`, `int` or `float<4>`, gets an error that says so: `'const float' does not satisfy the bound 'Float' of type parameter 'U' of 'half': only 'float' and 'double', unqualified, satisfy it (spec 8.7)`. A type argument keeps its qualifiers (8.3), while inference drops a value's own, so `half(cx)` with a `const float cx` infers `float`.
 
