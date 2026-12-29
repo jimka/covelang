@@ -50,9 +50,11 @@ std::string compiler_identity(const std::vector<std::string> &words);
  *
  * @param argv - the program's arguments, argv[0] being the name the program sees.
  * @param remove_dir - a directory to remove once `exe` is open, or "".
+ * @param restarts - whether its runtime may start it again, as ThreadSanitizer's does: it then inherits its descriptor.
  * Returns only on failure, after reporting "cannot run '<exe>': <reason>".
  */
-void exec_program(const std::string &exe, const std::vector<std::string> &argv, const std::string &remove_dir);
+void exec_program(const std::string &exe, const std::vector<std::string> &argv, const std::string &remove_dir,
+                  bool restarts);
 
 /**
  * Start a program in a child process without waiting for it, without a shell, through `posix_spawn`, whose cost does

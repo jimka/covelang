@@ -1069,10 +1069,11 @@ void count_run_growth(const fs::path &dir, std::uintmax_t size) {
  * `cove run` on a file: replace cove with the program, which gets the file's path as argv[0] and the program arguments
  * after it. Returns, with EXIT_COMPILE_ERROR, only when that fails.
  */
-int exec_script(const Options &opts, const BuildTarget &target) {
+int exec_script(const Options &opts, const BuildTarget &target, const cove::CcCommand &cmd) {
     std::vector<std::string> argv = {opts.entry};
     argv.insert(argv.end(), opts.program_args.begin(), opts.program_args.end());
-    cove::exec_program(target.exe, argv, target.temp_dir);
+    auto sanitizes = [](const std::string &flag) { return flag.starts_with("-fsanitize="); };
+    cove::exec_program(target.exe, argv, target.temp_dir, std::ranges::any_of(cmd.ldflags, sanitizes));
 
     return EXIT_COMPILE_ERROR;
 }
@@ -1238,7 +1239,7 @@ bool select_names(const Options &opts, const cove::Program &program, std::vector
 /** Run what build_target built, as far as the command asks (spec 7.8 for `cove test`); the exit status. */
 int run_built(const Options &opts, const BuildTarget &target, const BuildOutput &output, const fs::path &start_dir) {
     if (opts.command == "run") {
-        return opts.entry.empty() ? run_executable(opts, target, start_dir) : exec_script(opts, target);
+        return opts.entry.empty() ? run_executable(opts, target, start_dir) : exec_script(opts, target, output.cmd);
     }
 
     if (opts.command != "test") {
