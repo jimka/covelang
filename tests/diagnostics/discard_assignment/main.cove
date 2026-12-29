@@ -1,0 +1,88 @@
+import c "macros.h";
+import c "stdlib.h";
+
+struct Pair {
+    int a;
+    int (*made)();
+}
+
+impl Pair { int sum() const { return self.a; } }
+
+int one() { return 1; }
+void none() { }
+(int, bool) two() { return 1, true; }
+Pair pair() { return (Pair){}; }
+T same<T>(T value) { return value; }
+
+void copied<T>(T value) {
+    _ = same(value);
+}
+
+/** Where a call's result is dropped, and '(void)' does it. */
+void dropped(Pair p) {
+    _ = one();
+    _ = (one());
+    _ = two();
+    _ = pair();
+    _ = p.sum();
+    _ = p.made();
+    _ = same(3);
+    _ = atoi("3");
+
+    if (p.a > 0) _ = one();
+
+    defer _ = one();
+}
+
+/** Where '(void)' would be wrong or drop nothing. */
+int others(int x) {
+    _ = x;
+    _ = none();
+    _ = one() + 1;
+    _ = pair().a;
+    _ = (int)one();
+    _ = HALF(x);
+    _ += one();
+    _ = _ = one();
+    x = _;
+    _++;
+
+    for (_ = one(); x > 0; _ = one()) {
+        x--;
+    }
+
+    return x;
+}
+
+/** What the messages suggest, and '_' where it is valid. */
+void valid(Pair p) {
+    (void)one();
+    (void)(one());
+    (void)two();
+    (void)pair();
+    (void)p.sum();
+    (void)p.made();
+    (void)same(3);
+    (void)atoi("3");
+    defer (void)one();
+
+    _, _ = two();
+    _, bool ok = two();
+    (void)ok;
+}
+
+/** A variable of the name is an ordinary one. */
+int declared() {
+    int _ = 1;
+    _ = one();
+
+    return _;
+}
+
+int main() {
+    copied(1);
+    dropped(pair());
+    valid(pair());
+
+    return others(1) + declared();
+}

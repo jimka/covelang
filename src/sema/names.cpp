@@ -163,8 +163,16 @@ void report_unknown(const Program &program, const Module &module, const NameFind
     if (answer == CAnswer::CannotTell) {
         warning(path.loc(), "Cove cannot tell whether '" + name + "' is declared: " + UNPARSED_FLAGS + " (spec 2.4)");
     } else if (answer == CAnswer::Unknown) {
-        std::string what = finding.as_type ? "a declared type" : "declared";
+        std::string what = finding.as_type               ? "a declared type"
+                           : finding.discards != nullptr ? "declared; to drop a result, write '(void)', not '_ ='"
+                                                         : "declared";
         error(path.loc(), "'" + name + "' is not " + what + " (spec 2.4)");
+
+        if (finding.discards != nullptr) {
+            uint32_t through_equals = finding.discards->loc.offset + 1 - path.loc().offset;
+            offer(module, "Replace '_ =' with '(void)'", {{path.loc(), through_equals, "(void)"}});
+        }
+
         note_declaring_modules(program, module, path.segments.back(), finding.as_type ? NameUse::Type : NameUse::Value);
         suggest_name(module, finding);
 

@@ -11,7 +11,7 @@ source "$(dirname "$0")/lib.sh"
 fixes <<'PY'
 import os
 
-from fixes import NO_STR, apply, check, row, write
+from fixes import NO, NO_STR, apply, check, row, write
 
 # Modules whose path ends as the name's; the note on the missing index stays the last line.
 MAIN = 'int main() {\n    (void)io::printf("é\\n");\n\n    return 0;\n}\n'
@@ -196,6 +196,13 @@ for call, cast in [("g();", "(void)g();"), ("two();", "(void)two();"), ("p?.area
     row(CALLS % call, UNUSED, CAST, expect={CAST: "    " + cast + "\n"})
 for call in ("c ? g() : g();", "1, g();", "for (; c > 0; g()) { c--; }", "a + a;"):
     row(CALLS % call, UNUSED)
+
+# The same meant as an assignment to `_`, which nothing declares.
+DROP = "Replace '_ =' with '(void)'"
+for call, cast in [("_ = g();", "(void) g();"), ("_=two();", "(void)two();"),
+                   ("if (c) { _ = (g()); }", "if (c) { (void) (g()); }")]:
+    row(CALLS % call, NO % "_", DROP, expect={DROP: "    " + cast + "\n"})
+row(CALLS % "_ = c;", NO % "_")
 
 # An impl whose module only a hub imports.
 HUB = "import shape { P };\nimport hub;\nimport std::string { Str };\nimport tr;\n\nint length(Str s) {\n" \
