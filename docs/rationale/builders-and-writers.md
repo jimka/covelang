@@ -27,4 +27,5 @@ The appends are std's faster path. `string::Writer` is a context and a table of 
 - A buffer inside `Writer`, as Zig's `std.Io.Writer` and {fmt}'s internal `buffer` keep, so that most writes skip the indirect call: code that knows its sink calls it directly. Eight writes through `Writer` built the diagnostic line in 30.94 ns, against 9.75 for the builder's own appends, in plan `std-string-builder`'s measurements (2026-12-06, Ryzen 9 7900).
 - `printf` on `Writer`: `vsnprintf`'s output cannot be streamed, so its tail would still need a buffer of the text's size. One engine written against `Writer` took 41 to 46 ns where the builder's own took 25.58, in the same measurements.
 - Formats parsed at compile time, as Zig's `print` and {fmt}'s `FMT_COMPILE` do: Cove would have to lower a literal format to appends itself, a compiler feature, recorded in the roadmap.
+- Free functions for a `String`'s number appends, such as `fmt::append_int(&s, n)`, beside `Builder`'s methods: one operation would have two forms.
 - A `Builder` that wraps `String`: 1.63 to 1.71 times slower, in the same measurements.

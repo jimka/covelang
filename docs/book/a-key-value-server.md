@@ -453,7 +453,7 @@ A second `nc` in a third terminal finds Ada too. Ctrl-C ends each program.
 
 ## Exercises
 
-1. Add `COUNT`, which answers how many names there are. `fmt::append_uint(answer, count)` adds a number to a `String`. `COUNT` has no name, so look for it first.
+1. Add `COUNT`, which answers how many names there are. With `import std::fmt;`, `answer.append_uint(count)` adds a number to a `String`. `COUNT` has no name, so look for it first.
 2. Keep the values in a file. Add each `SET` and `DEL` that worked at its end, and call `file.flush()` each time. When the server starts, first run them all again with `run_command`. Where do you need a lock?
 
 [std::net](../std/net.md) and [std::thread](../std/thread.md) have the details. For servers with thousands of clients, there are [non-blocking sockets](../std/net.md#non-blocking-sockets-and-polling).

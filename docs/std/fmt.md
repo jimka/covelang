@@ -23,7 +23,7 @@ int main() {
 
     String s = {};
 
-    if (fmt::append_int(&s, -42).failed() || fmt::append_float(&s, 0.5f).failed()) {
+    if (s.append_int(-42).failed() || s.append_float(0.5f).failed()) {
         return 1;
     }
 
@@ -120,12 +120,16 @@ digits than needed: `0.10000000000000001` for `0.1`.
 
 ## Builders and writers
 
-`std::fmt` holds an inherent impl of [`string::Builder`](string.md#builder) and one of
+`std::fmt` holds inherent impls of [`string::String`](string.md), [`string::Builder`](string.md#builder) and
 [`string::Writer`](string.md#writer), so their methods are called where `std::fmt` is imported (spec 3.5): `std::fmt`
 imports `std::string`, which cannot import it back. They take the `int64_t`, `uint64_t`, `double` or `float` that the
 `format_` functions take.
 
-[The reference](../api/std/fmt.md#impl-Builder) gives each method.
+The number appends of a `String` each return the `Error` of `String::append`, which the caller must use. A `Builder`
+keeps its first failure instead, so it is checked once, at the end.
+
+The reference gives each method of [`String`](../api/std/fmt.md#impl-String),
+[`Builder`](../api/std/fmt.md#impl-Builder) and [`Writer`](../api/std/fmt.md#impl-Writer).
 
 ```cove
 // report.cove

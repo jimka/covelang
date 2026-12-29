@@ -19,6 +19,7 @@ Each table shows how C handles text, memory and collections, beside the Cove for
 | `strlen(p)` to view a C string | `p.to_str()` | [The standard library](../rationale/the-standard-library.md) |
 | `isdigit((unsigned char)c)` | `ascii::is_digit(c)`, `import std::text::ascii;` | [The standard library](../rationale/the-standard-library.md) |
 | `snprintf(buf, sizeof buf, "%.17g", x)` | `fmt::format_double(buf, x)`, shortest and exact, into a `char buf[fmt::BUFFER_SIZE]`, with `import std::fmt;`; a shorter buffer aborts at the call | [The standard library](../rationale/the-standard-library.md) |
+| `snprintf` of one number, then an append of the buffer to a string | `s.append_int(n)` on a `String`, with `import std::fmt;` | [Builders and writers](../rationale/builders-and-writers.md) |
 | `strtod(s, &end)`, then tests of `errno` and `*end` | `double x, fmt::Error e = fmt::parse_double(text);`, exact and locale-free, with `import std::fmt;` | [The standard library](../rationale/the-standard-library.md) |
 | `simdutf_validate_utf8(p, n)` from simdutf's C API | `simdutf::Utf8 text, bool ok = simdutf::validate(s);`, a checked `Utf8` and the valid prefix, `import std::text::simdutf;` | [The standard library](../rationale/the-standard-library.md) |
 | A pointer and `strlen("…")`, or a macro using `sizeof("…") - 1` | `"…"` where a `Str` is wanted, with `import std::string;` | [String literals as Str](../rationale/string-literals-as-str.md) |
