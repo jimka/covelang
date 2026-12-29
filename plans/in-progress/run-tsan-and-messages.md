@@ -88,3 +88,16 @@ The parser rejects the `,` before any type is known. Where every name after the 
 ## Notes
 
 [^path]: Starting a cached program by its path would also let ThreadSanitizer start it again, but another run may replace or remove the file between the two starts, and a temporary directory would have to outlive the program, which `cove`, replaced by it, cannot remove. Keeping the descriptor open for every program would pass it to programs that have no use for it, and to their children.
+
+---
+
+## Implementation Notes
+
+- **`int b, e = f();` is reported by the parser**, not by the checker once it knows `f`. Keeping the statement took more code than the budget allowed, so the message shows `b, e = f();` with an "if", and only in a function, after a plain declaration, where `e` is a name that is no type and the value starts with a call.
+- **Its test** is part of `tests/project/test_check.sh`, as `cove emit` stops at the first parse error while `cove check` goes on.
+- **`return nope(3);` and `_, e = gen(3);`** had false second errors too, from the same cause, and are fixed with the destructuring.
+- **The address note moved** from `check_conversion` to `convert_value`, where it holds for every object that has an address, not only for a variable of no struct type.
+- **`member_target` counts `Expr::auto_derefs` anew.** The trial call checks a copied callee a second time, and the doubled count crashed cove.
+- **A header's macro for a string in a `constexpr` object** stays the C compiler's error: asking what it expands to took more code than the budget allowed. It is a gap entry, with `?:` between addresses.
+- **The review** found the advice for `int b, e = f();` given at file scope and in structs, where it cannot stand, and for `q[f(1)]`, cut short. Both are fixed and tested. It found no valid program refused.
+- **Size:** `src/` grew by 75 lines of code, 105 with comments and blank lines.
