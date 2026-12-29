@@ -25,6 +25,7 @@
  */
 
 // It grows through list::_grow, as String does.
+import std::libc::assert;
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::libc::io { fprintf, stderr };
@@ -407,6 +408,43 @@ impl BitSet {
     }
 
     /**
+     * Adds an integer that only debug builds check. In a release build, a wrong integer writes outside the program's
+     * memory, or sets a bit past the size, which makes `count()`, `==`, `find` and the walk wrong. `insert`, which
+     * every build checks, is the usual form. Use this one only where the integer is proven and a measurement shows the
+     * check.
+     *
+     * Parameters:
+     * - `i`: the integer; below `size()`, which debug builds assert.
+     *
+     * Cost:
+     * A load, a shift and a store; debug builds add a compare.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::bitset { BitSet };
+     *
+     * const char text[] = "hello";
+     * BitSet bytes = {};
+     * defer bytes.free();
+     * bitset::Error e = bytes.resize(256);
+     * assert(!e.failed());
+     *
+     * for (size_t i = 0; i < 5; i++) {
+     *     bytes.insert_unchecked((unsigned char)text[i]);    // a byte is always below 256
+     * }
+     *
+     * assert(bytes.count() == 4);    // h, e, l and o
+     * ```
+     */
+    inline void insert_unchecked(size_t i) {
+        assert(i < self._size);    // debug builds only
+
+        self._words[i / WORD_BITS] |= (uint64_t)1 << (i % WORD_BITS);
+    }
+
+    /**
      * Removes an integer.
      *
      * Parameters:
@@ -563,6 +601,49 @@ impl BitSet {
         if (i >= self._size) {
             _integer_failed(i, self._size, file, line);
         }
+
+        return (self._words[i / WORD_BITS] >> (i % WORD_BITS) & 1) != 0;
+    }
+
+    /**
+     * Whether an integer that only debug builds check is in the set. In a release build, a wrong integer reads outside
+     * the program's memory, or a bit past the size. `contains`, which every build checks, is the usual form. Use this
+     * one only where the integer is proven and a measurement shows the check.
+     *
+     * Parameters:
+     * - `i`: the integer; below `size()`, which debug builds assert.
+     *
+     * Returns:
+     * - `bool`: true when `i` is in the set.
+     *
+     * Cost:
+     * A load, a shift and a test; debug builds add a compare.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::bitset { BitSet };
+     *
+     * const char text[] = "a cove";
+     * BitSet vowels = {};
+     * defer vowels.free();
+     * bitset::Error e = vowels.resize(256);
+     * assert(!e.failed());
+     * vowels.insert('a');
+     * vowels.insert('e');
+     * vowels.insert('o');
+     * int found = 0;
+     *
+     * for (size_t i = 0; i < 6; i++) {
+     *     found += vowels.contains_unchecked((unsigned char)text[i]);    // a byte is always below 256
+     * }
+     *
+     * assert(found == 3);
+     * ```
+     */
+    inline bool contains_unchecked(size_t i) const {
+        assert(i < self._size);    // debug builds only
 
         return (self._words[i / WORD_BITS] >> (i % WORD_BITS) & 1) != 0;
     }

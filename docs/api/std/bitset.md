@@ -41,7 +41,7 @@ WORD_BITS = 64
 
 bits per word: the words are `uint64_t`, the widest integer every target loads at once
 
-[lib/std/bitset.cove:44](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L44)
+[lib/std/bitset.cove:45](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L45)
 
 ## <a id="NOT_FOUND"></a>`NOT_FOUND`
 
@@ -51,7 +51,7 @@ NOT_FOUND = SIZE_MAX
 
 `find`'s result when no element is at or above its start: no set has that many bits
 
-[lib/std/bitset.cove:45](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L45)
+[lib/std/bitset.cove:46](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L46)
 
 ## <a id="SUBSET_BLOCK"></a>`SUBSET_BLOCK`
 
@@ -61,7 +61,7 @@ SUBSET_BLOCK = 16
 
 words `is_subset` tests at once, in vectors: fewer measured slower, as a word at a time
 
-[lib/std/bitset.cove:46](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L46)
+[lib/std/bitset.cove:47](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L47)
 
 ## <a id="Iter"></a>`Iter`
 
@@ -101,11 +101,11 @@ assert(n == 2 && taken[0] == 12 && taken[1] == 150);    // in increasing order
 
 Impls: [`impl Iter`](#impl-Iter).
 
-[lib/std/bitset.cove:131](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L131)
+[lib/std/bitset.cove:132](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L132)
 
 ## <a id="impl-Iter"></a>`impl Iter`
 
-[lib/std/bitset.cove:138](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L138)
+[lib/std/bitset.cove:139](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L139)
 
 ### <a id="Iter.next"></a>`Iter::next`
 
@@ -148,7 +148,7 @@ found = walk.next(&flag);
 assert(!found && flag == 7);    // after the last, flag is left alone
 ```
 
-[lib/std/bitset.cove:172](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L172)
+[lib/std/bitset.cove:173](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L173)
 
 ## <a id="BitSet"></a>`BitSet`
 
@@ -185,11 +185,11 @@ assert(50 - 2 - composite.count() == 15);    // 0 and 1 are no primes either
 
 Impls: [`impl BitSet`](#impl-BitSet), [`impl ops::Eq for BitSet`](#impl-ops.Eq-for-BitSet).
 
-[lib/std/bitset.cove:219](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L219)
+[lib/std/bitset.cove:220](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L220)
 
 ## <a id="impl-BitSet"></a>`impl BitSet`
 
-[lib/std/bitset.cove:226](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L226)
+[lib/std/bitset.cove:227](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L227)
 
 ### <a id="BitSet.make"></a>`BitSet::make`
 
@@ -231,7 +231,7 @@ assert(!e.failed());
 assert(visited.size() == 1000 && !visited.contains(3));
 ```
 
-[lib/std/bitset.cove:259](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L259)
+[lib/std/bitset.cove:260](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L260)
 
 ### <a id="BitSet.size"></a>`BitSet::size`
 
@@ -267,7 +267,7 @@ bool open = asked < days.size() && days.contains(asked);    // contains takes on
 assert(!open);
 ```
 
-[lib/std/bitset.cove:290](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L290)
+[lib/std/bitset.cove:291](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L291)
 
 ### <a id="BitSet.resize"></a>`BitSet::resize`
 
@@ -310,7 +310,7 @@ assert(!e.failed());
 assert(used.contains(5) && !used.contains(90));    // what a growth adds starts absent
 ```
 
-[lib/std/bitset.cove:327](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L327)
+[lib/std/bitset.cove:328](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L328)
 
 ### <a id="BitSet.insert"></a>`BitSet::insert`
 
@@ -347,7 +347,47 @@ for (size_t i = 0; i < 3; i++) {
 assert(numbers.count() == 2);    // the second 6 changed nothing
 ```
 
-[lib/std/bitset.cove:386](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L386)
+[lib/std/bitset.cove:387](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L387)
+
+### <a id="BitSet.insert_unchecked"></a>`BitSet::insert_unchecked`
+
+```cove
+inline void insert_unchecked(size_t i)
+```
+
+Adds an integer that only debug builds check. In a release build, a wrong integer writes outside the program's
+memory, or sets a bit past the size, which makes [`count()`](#BitSet.count), `==`, [`find`](#BitSet.find) and the walk wrong. [`insert`](#BitSet.insert), which
+every build checks, is the usual form. Use this one only where the integer is proven and a measurement shows the
+check.
+
+Parameters:
+
+- `i`: the integer; below [`size()`](#BitSet.size), which debug builds assert.
+
+Cost:  
+A load, a shift and a store; debug builds add a compare.
+
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::bitset { BitSet };
+
+const char text[] = "hello";
+BitSet bytes = {};
+defer bytes.free();
+bitset::Error e = bytes.resize(256);
+assert(!e.failed());
+
+for (size_t i = 0; i < 5; i++) {
+    bytes.insert_unchecked((unsigned char)text[i]);    // a byte is always below 256
+}
+
+assert(bytes.count() == 4);    // h, e, l and o
+```
+
+[lib/std/bitset.cove:441](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L441)
 
 ### <a id="BitSet.remove"></a>`BitSet::remove`
 
@@ -384,7 +424,7 @@ free_slots.remove(0);       // was not in the set: nothing changes
 assert(slot == 3 && free_slots.count() == 1);
 ```
 
-[lib/std/bitset.cove:437](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L437)
+[lib/std/bitset.cove:475](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L475)
 
 ### <a id="BitSet.flip"></a>`BitSet::flip`
 
@@ -421,7 +461,7 @@ for (size_t i = 0; i < 3; i++) {
 assert(!lit.contains(4) && lit.contains(7));    // on and off again; on
 ```
 
-[lib/std/bitset.cove:488](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L488)
+[lib/std/bitset.cove:526](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L526)
 
 ### <a id="BitSet.contains"></a>`BitSet::contains`
 
@@ -464,7 +504,54 @@ for (size_t i = 0; i < 5; i++) {
 assert(repeats == 2);
 ```
 
-[lib/std/bitset.cove:544](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L544)
+[lib/std/bitset.cove:582](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L582)
+
+### <a id="BitSet.contains_unchecked"></a>`BitSet::contains_unchecked`
+
+```cove
+inline bool contains_unchecked(size_t i) const
+```
+
+Whether an integer that only debug builds check is in the set. In a release build, a wrong integer reads outside
+the program's memory, or a bit past the size. [`contains`](#BitSet.contains), which every build checks, is the usual form. Use this
+one only where the integer is proven and a measurement shows the check.
+
+Parameters:
+
+- `i`: the integer; below [`size()`](#BitSet.size), which debug builds assert.
+
+Returns:
+
+- `bool`: true when `i` is in the set.
+
+Cost:  
+A load, a shift and a test; debug builds add a compare.
+
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::bitset { BitSet };
+
+const char text[] = "a cove";
+BitSet vowels = {};
+defer vowels.free();
+bitset::Error e = vowels.resize(256);
+assert(!e.failed());
+vowels.insert('a');
+vowels.insert('e');
+vowels.insert('o');
+int found = 0;
+
+for (size_t i = 0; i < 6; i++) {
+    found += vowels.contains_unchecked((unsigned char)text[i]);    // a byte is always below 256
+}
+
+assert(found == 3);
+```
+
+[lib/std/bitset.cove:645](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L645)
 
 ### <a id="BitSet.count"></a>`BitSet::count`
 
@@ -502,7 +589,7 @@ assert(attended.count() == 100);
 assert(attended.size() - attended.count() == 200);    // those who stayed away
 ```
 
-[lib/std/bitset.cove:599](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L599)
+[lib/std/bitset.cove:680](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L680)
 
 ### <a id="BitSet.find"></a>`BitSet::find`
 
@@ -543,7 +630,7 @@ assert(stops.find(floor + 1) == 17);    // the next stop above it
 assert(stops.find(18) == bitset::NOT_FOUND);
 ```
 
-[lib/std/bitset.cove:634](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L634)
+[lib/std/bitset.cove:715](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L715)
 
 ### <a id="BitSet.iter"></a>`BitSet::iter`
 
@@ -585,7 +672,7 @@ for (auto walk = packed.iter(); walk.next(&item);) {
 assert(total == 13);
 ```
 
-[lib/std/bitset.cove:690](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L690)
+[lib/std/bitset.cove:771](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L771)
 
 ### <a id="BitSet.union_with"></a>`BitSet::union_with`
 
@@ -623,7 +710,7 @@ mine.union_with(&library);
 assert(mine.count() == 2 && mine.contains(9));
 ```
 
-[lib/std/bitset.cove:724](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L724)
+[lib/std/bitset.cove:805](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L805)
 
 ### <a id="BitSet.intersect_with"></a>`BitSet::intersect_with`
 
@@ -662,7 +749,7 @@ ada.intersect_with(&bob);    // leaves the hours when both are free
 assert(ada.count() == 1 && ada.contains(14));
 ```
 
-[lib/std/bitset.cove:783](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L783)
+[lib/std/bitset.cove:864](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L864)
 
 ### <a id="BitSet.difference_with"></a>`BitSet::difference_with`
 
@@ -701,7 +788,7 @@ tasks.difference_with(&done);
 assert(tasks.count() == 1 && tasks.contains(1));    // what is left to do
 ```
 
-[lib/std/bitset.cove:842](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L842)
+[lib/std/bitset.cove:923](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L923)
 
 ### <a id="BitSet.is_subset"></a>`BitSet::is_subset`
 
@@ -744,7 +831,7 @@ assert(needed.is_subset(&granted));     // the command may run
 assert(!granted.is_subset(&needed));    // the other way round, 5 is missing
 ```
 
-[lib/std/bitset.cove:904](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L904)
+[lib/std/bitset.cove:985](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L985)
 
 ### <a id="BitSet.clear"></a>`BitSet::clear`
 
@@ -775,7 +862,7 @@ assert(letters.count() == 0);
 assert(letters.size() == 26);    // kept for the next word
 ```
 
-[lib/std/bitset.cove:976](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L976)
+[lib/std/bitset.cove:1057](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L1057)
 
 ### <a id="BitSet.free"></a>`BitSet::free`
 
@@ -808,11 +895,11 @@ assert(!marks.contains(42));
 marks.free();
 ```
 
-[lib/std/bitset.cove:1007](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L1007)
+[lib/std/bitset.cove:1088](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L1088)
 
 ## <a id="impl-ops.Eq-for-BitSet"></a>`impl ops::Eq for BitSet`
 
-[lib/std/bitset.cove:1018](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L1018)
+[lib/std/bitset.cove:1099](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L1099)
 
 ### <a id="BitSet.Eq.equals"></a>`BitSet::Eq::equals`
 
@@ -858,4 +945,4 @@ assert(typed.equals(&stored));    // the bytes are compared, not the addresses
 assert(typed == stored);          // calls equals
 ```
 
-[lib/std/bitset.cove:1025](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L1025)
+[lib/std/bitset.cove:1106](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L1106)
