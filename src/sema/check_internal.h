@@ -173,6 +173,7 @@ struct MacroQuestion {
     const Checking *checking = nullptr;  // the operator asked about, marked, and what holds it; for `standing`
     const Initializer *counted = nullptr;  // the brace list it asks the number of items of; null in its designators
     bool unaligned = false;          // an object in it may have an alignment that its stand-in lacks
+    bool folds = false;              // clang may fold what it asks about, so a `const` number has its initializer
     bool declaring = false;          // about a call that declares names, whose unknown arguments are `__cove_any__`
     const SemType *blocking = nullptr;  // the unknown or generic type of what the question cannot write
 
@@ -675,7 +676,7 @@ private:
     const SemType *refuse_branches(const Expr *a, const Expr *b, const Loc &loc, const std::string &problem);
     const SemType *common_slice(const SemType *a, const SemType *b);
     std::optional<bool> null_pointer_constant(const Expr *expr);
-    bool runtime_operand(const Expr *expr);
+    bool runtime_operand(const Expr *expr, bool folds = false);
     const SemType *coalesce_type(Expr *expr);
     const SemType *chain_type(Expr *chain);
     void note_temporary(const Expr *expr);
@@ -825,6 +826,7 @@ private:
     void check_exact_argument(const Expr *arg, const SemType *param, const ExactNames &names);
     void check_adopted_literal(const Expr *leaf, const SemType *param, const ExactNames &names);
     void check_exact_branches(const Expr *leaf, const SemType *param, const ExactNames &names);
+    bool fits_lanes(const Expr *scalar, const SemType *lane);
     bool fits_as_constant(const Expr *leaf, const SemType *to, const ExactNames &names);
     const SemType *untold_constant_type(const Expr *name);
 
@@ -862,6 +864,7 @@ private:
     ConstantValue called_constant(const Expr *use);
     ConstantValue asked_constant(const Expr *use, const NamePath &path);
     std::string written_constant(const Expr *expr, MacroQuestion &question);
+    std::string folded_value(const SemType *type, const Decl *decl, MacroQuestion &question);
     std::string written_form(const Expr *expr, MacroQuestion &question);
     bool names_param(const Expr *expr);
     std::optional<std::string> standing_operand(const Expr *expr, MacroQuestion &question);

@@ -1,0 +1,95 @@
+// A number beside a vector (spec 7.11): an error where clang does not convert it to the lanes by itself, also where
+// clang would read its bytes as lanes, as a double's beside a `float<2>`, and any conversion between a vector and a
+// number or a pointer. tests/run/vector_scalars has the numbers that do convert.
+import c "lanes.h";
+import std::ops;
+
+typedef float<2> Vec2;
+typedef float<3> Vec3;
+
+enum Side { LEFT, RIGHT };
+
+const double TENTH_HERE = 0.1;
+
+struct Box<T> {
+    float<4> v;
+    double scale;
+    T item;
+}
+
+impl<T> Box<T> {
+    float<4> scaled() const {
+        return self.v * self.scale;
+    }
+}
+
+float<4> wide<T: ops::Float>(float<4> v, const T *p) {
+    return v * (double)*p;
+}
+
+Vec3 filled(float x) {
+    return x;
+}
+
+void take(Vec3 v) {
+    (void)v;
+}
+
+void operators(Vec3 day, Vec2 uv, int<4> n, int<2> pair, unsigned<4> u, long<2> wide, double share, int count) {
+    const double tenth = 0.1;
+    const double copied = share;
+    enum Side side = LEFT;
+    Vec3 now = day * share;
+    now = share - day;
+    now = day + count;
+    now = day / 16777217;
+    now = day * 0.1;
+    now = day * -0.1;
+    now = day * tenth;
+    now = day * copied;
+    now = day * TENTH_HERE;
+    now = day * TENTH;
+    now = day * (share + 1);
+    now = day * 0.5L * 0.1L;
+    now = day * (float complex)share;
+    now *= share;
+    now.xy *= share;
+    Vec2 cut = uv * 0.1;
+    cut = uv * share;
+    pair = pair + 1L * count;
+    pair += (long)count;
+    n = n & 3u * count;
+    n = n + share;
+    n = n % side;
+    u = u | side;
+    wide = wide + 1LL * count;
+    bool same = day == share;
+    int<3> mask = day < share;
+    (void)now, (void)cut, (void)same, (void)mask;
+}
+
+void macros(float<4> v, X4f x, struct shape s) {
+    v = v * SUM;
+    x = x * s.scale;
+    s.place = s.place * s.scale;
+    s.place = 1;
+}
+
+void conversions(Vec3 day, double x, float *p) {
+    day = 5;
+    day = x;
+    day = p;
+    day = nullptr;
+    Vec3 made = 0;
+    Vec3 list[2] = { { 1 }, day };
+    float<8> eight = 1.0f;
+    take(1.0f);
+    x = day;
+    p = day;
+    float lanes[3] = { day };
+    bool later = day > 5;
+    int first = day == day;
+    bool some = day;
+    day.xy = 1;
+    (void)made, (void)list, (void)eight, (void)lanes, (void)later, (void)first, (void)some;
+}

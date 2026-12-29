@@ -365,7 +365,7 @@ bool is_value(const Expr *expr) {
 
 std::string cast_example(const Expr *value, const std::optional<std::string> &source) {
     const Expr *bare = strip_parens(value);
-    bool literal = bare->kind == ExprKind::IntLiteral || bare->kind == ExprKind::CharLiteral;
+    bool literal = bare->kind >= ExprKind::IntLiteral && bare->kind <= ExprKind::CharLiteral;
     bool named = bare->kind == ExprKind::Name && bare->name.type_args.empty() && bare->name.rare->head_type_args.empty();
     std::string text = literal ? std::string(bare->text) : named ? "" : "…";
 
@@ -438,9 +438,11 @@ void report_operands(const OperatorRules &rules, const std::string &op, const Se
  * out from the operator, up to what encloses it, as parentheses do, and on through each macro call that has it in an
  * argument. The test of a statement or a destructuring's target, in no expression, is `operand`, which `op` names.
  * `op` is "branches" for the types of the branches of a `?:`, "lanes" for two vectors' lane types and "pointers" for a
- * pointer from another type or a number, on which Cove is stricter than clang, as on a comparison. With `told`, which
- * gets the answer where the type is C's, no operand is in question, but the type of the expression, which what encloses
- * it does not change. In a copy being judged (Place::copy_args), the question has the copy's types and C file.
+ * pointer from another type or a number, on which Cove is stricter than clang, as on a comparison; it is "a scalar" to
+ * ask whether clang converts the number beside a vector to its lanes, also where no macro is about (spec 7.11). With
+ * `told`, which gets the answer where the type is C's, no operand is in question, but the type of the expression, which
+ * what encloses it does not change. In a copy being judged (Place::copy_args), the question has the copy's types and C
+ * file.
  */
 const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op, const MacroAnswer **told) {
     const Expr *whole = _at.checking != nullptr ? _at.checking->expr : operand;
@@ -448,6 +450,7 @@ const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op, c
     question.subject = "an operand beside a macro";
     question.locals = "    " + std::string(UNTOLD_VALUE) + "\n";
     question.standing = true;
+    question.folds = op == "a scalar";
     question.checking = _at.checking;
     bool bare = true;      // an operator around it may take an operand of what is reached so far
     bool written = true;   // as an operand at each step
@@ -470,16 +473,18 @@ const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op, c
         whole = bare ? outer : whole;
     }
 
-    if (!uses_macro(whole)) {
+    if (!uses_macro(whole) && !question.folds) {
         return nullptr;
     }
 
+    whole = _at.checking == nullptr || uses_macro(whole) ? whole : _at.checking->expr;
     std::string text = written_constant(whole, question);
 
     if (question.blocking != nullptr) {
         // No question can hold a type parameter, but where no macro is around the operator or takes it apart, C groups
         // it as Cove does.
-        if (!op.empty() && _at.checking != nullptr && whole == _at.checking->expr && taken_apart(whole) == nullptr) {
+        if (!op.empty() && !question.folds && _at.checking != nullptr && whole == _at.checking->expr &&
+            taken_apart(whole) == nullptr) {
             return nullptr;
         }
 
@@ -500,7 +505,7 @@ const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op, c
     bool compares = std::ranges::any_of(OPERATORS, [&](const OperatorRules &entry) {
         return entry.op == op && entry.rules[0].result == Compared;
     });
-    bool stricter = compares || op == "branches" || op == "lanes" || op == "pointers";
+    bool stricter = compares || op == "branches" || op == "lanes" || op == "pointers" || question.folds;
     asked.warnings = stricter ? CWarnings::Stricter : CWarnings::None;
 
     size_t start = asked.text.find(OPERATOR_MARK);  // which every step out to `whole` writes
