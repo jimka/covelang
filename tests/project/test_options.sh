@@ -12,7 +12,7 @@ fails "'--root' needs a source file; a project's sources are in source/" "$COVE"
 [ "$status" -eq 2 ]
 fails "'clean' takes no file" "$COVE" clean x.cove
 [ "$status" -eq 2 ]
-fails "'--release' needs a project; a single file has no profiles" "$COVE" build --release x.cove
+fails "'--release' needs a project; a single file has no profiles; '--cflag -O2' builds one optimized" "$COVE" build --release x.cove
 [ "$status" -eq 2 ]
 fails "'--c-visibility' needs 'strict' or 'transitive', not 'loose'" "$COVE" build --c-visibility loose
 [ "$status" -eq 2 ]

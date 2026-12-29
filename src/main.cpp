@@ -296,8 +296,8 @@ void reject_cc(Options & /*opts*/, const std::string & /*value*/) {
 
 /** Every option (docs/build/commands.md, Options), in the order the usage text lists them. */
 constexpr auto OPTIONS = std::to_array<Option>({
-    {"--release", "", "deps emit check build run test query fmt", OptionMode::Project, "a single file has no profiles",
-     set_flag<&Options::release>,
+    {"--release", "", "deps emit check build run test query fmt", OptionMode::Project,
+     "a single file has no profiles; '--cflag -O2' builds one optimized", set_flag<&Options::release>,
      "build the project's release profile instead of debug"},
     {"--no-debug-info", "", "build run test", OptionMode::Any, "", set_flag<&Options::no_debug_info>,
      "leave out debug information, whatever the profile's debug_info says"},
