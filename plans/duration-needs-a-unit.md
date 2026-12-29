@@ -1,6 +1,6 @@
 # A duration needs a unit — Implementation Plan
 
-**Not to be implemented without the user's word.** On 2026-12-29 the user chose `plans/sleep-takes-a-unit.md` instead; this plan is kept as an idea.
+**Not to be implemented without the user's word.** On 2026-12-29 the user chose `plans/sleep-takes-a-unit.md` instead; this plan is kept as an idea. Its text describes `time::sleep` as it was before that change, with one parameter.
 
 ## Overview
 
