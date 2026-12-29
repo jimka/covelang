@@ -135,7 +135,7 @@ The **compiler**, the part that makes the machine code, removes work that it fin
 
 To measure something else, copy the loops, and change what stands between the two `keep`s and what you give them.
 
-Measure before you try to make a program faster, as the slow part is often not where you think. Part 6 will say more.
+Measure before you try to make a program faster, as the slow part is often not where you think. [Finding the slow part](finding-the-slow-part.md) says more.
 
 ## Exercises
 

@@ -118,6 +118,16 @@ nav:
           - book/waiting-for-another-thread.md
           - book/a-server-and-a-client.md
           - book/a-key-value-server.md
+      - Going further:
+          - book/calling-c.md
+          - book/a-c-library.md
+          - book/vectors.md
+          - book/many-numbers-at-once.md
+          - book/matrices.md
+          - book/the-release-build.md
+          - book/finding-the-slow-part.md
+          - book/a-faster-log-analyser.md
+          - book/where-to-go-next.md
   - A Tour of Cove:
       - tour.md
       - tour/modules.md

@@ -458,4 +458,6 @@ A second `nc` in a third terminal finds Ada too. Ctrl-C ends each program.
 
 [std::net](../std/net.md) and [std::thread](../std/thread.md) have the details. For servers with thousands of clients, there are [non-blocking sockets](../std/net.md#non-blocking-sockets-and-polling).
 
-That is the end of Part 5. Part 6, which is not written yet, is about going further: calling C, measuring speed, and vectors and matrices. There you will make the log analyser faster.
+That is the end of Part 5. Part 6 is about going further: calling C, vectors and matrices, and measuring speed. There you will make the log analyser faster.
+
+Next: [Calling C](calling-c.md)

@@ -25,7 +25,7 @@ Then check that your terminal finds it. `cove help` lists its commands. The [REA
 
 ## The chapters
 
-The book is being written. Chapters with a link are ready; the others are planned and may change.
+The book has six parts. Each leads up to a larger program that uses what you have learned.
 
 ### Part 1: First steps
 
@@ -91,8 +91,16 @@ The book is being written. Chapters with a link are ready; the others are planne
 7. [A server and a client](book/a-server-and-a-client.md)
 8. [A key-value server](book/a-key-value-server.md)
 
-### Part 6: Going further (not written yet)
+### Part 6: Going further
 
-Calling C, measuring speed, and vectors and matrices. You will make the log analyser faster.
+1. [Calling C](book/calling-c.md)
+2. [A C library](book/a-c-library.md)
+3. [Vectors](book/vectors.md)
+4. [Many numbers at once](book/many-numbers-at-once.md)
+5. [Matrices](book/matrices.md)
+6. [The release build](book/the-release-build.md)
+7. [Finding the slow part](book/finding-the-slow-part.md)
+8. [A faster log analyser](book/a-faster-log-analyser.md)
+9. [Where to go next](book/where-to-go-next.md)
 
 Next: [Hello, Cove](book/hello-cove.md)
