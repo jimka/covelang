@@ -1,0 +1,34 @@
+// Impls that the program loads and main.cove does not import.
+import p { Point };
+
+int one() {
+    return 1;
+}
+
+impl int {
+    int _method() const {
+        return *self;
+    }
+
+    static int _static() {
+        return 1;
+    }
+}
+
+impl int * {
+    int _pointed() const {
+        return **self;
+    }
+}
+
+impl Point {
+    int _composed() const {
+        return self.x;
+    }
+}
+
+impl Point * {
+    int far() const {
+        return (*self)->x;
+    }
+}

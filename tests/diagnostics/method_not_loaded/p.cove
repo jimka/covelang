@@ -1,0 +1,20 @@
+// The types whose impls ext.cove and other.cove hold.
+struct Point {
+    int x;
+}
+
+struct [[export("Twin")]] Twin {
+    int x;
+}
+
+struct Holder {
+    compose Point base;
+}
+
+struct Box<T> {
+    T item;
+}
+
+trait Show {
+    int show() const;
+}

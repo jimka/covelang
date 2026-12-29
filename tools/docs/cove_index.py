@@ -23,7 +23,7 @@ RECORD = "nnntfnnttt"
 KINDS = {
     "top": RECORD, "decl": RECORD, "use": RECORD, "made": "nnnfnnt", "word": "nnnt", "block": "nnnnt", "partial": "nn",
     "dot": "nnft", "argument": "nnttfnn", "member": "tttfnntnbtbt", "shadowed": "tftfnn", "module": "t", "test": "",
-    "binding": "tf", "import": "ttfnnb", "export": "ttfnnb", "passes": "f", "scope": "f", "tag": "ttfnn",
+    "binding": "tf", "import": "ttfnnb", "export": "ttfnnb", "extends": "t", "passes": "f", "scope": "f", "tag": "ttfnn",
     "cname": "ttfnn", "cprivate": "ttfnn", "importstmt": "nnnnnnnnnnttnnt", "importentry": "nnnnnntnnnn",
     "exportstmt": "nnnnnnnnt", "unused": "nnnnttnnnnnnnn",
     "implements": "nnfnn", "impl": "nnfnnfnn", "alias": "nnfnntb",

@@ -73,11 +73,11 @@ Effect own_effect(const Expr &e, bool addressed);
 std::optional<std::pair<const char *, const CName *>> c_declared(const CMeaning &c);
 
 /**
- * Write what each of `modules` declares for its importers, for ModuleNames: sections with `module`, `export` and
- * `place` lines, as write_index's, but an `export` line for a name that `m::name` reaches (spec 2.5) only if the
- * module, or an `import c` header of its own, declares it, or if the module declares nothing and only passes names on,
- * but for a C name whose header one of its submodules imports; none for a static or a Cove name that starts with `_`.
- * Needs collected declarations only.
+ * Write what each of `modules` declares for its importers, for ModuleNames: sections as write_index's, with `module`,
+ * `place` and `export` lines, and an `extends` line per impl function (function_keys). A name that `m::name`
+ * reaches (spec 2.5) is exported only if the module or an `import c` header of its own declares it, or if the module
+ * declares nothing and only passes names on, but for a C name whose header one of its submodules imports. A static, and
+ * a Cove name that starts with `_`, has no line. Needs collected declarations only.
  */
 void write_names(Program &program, const std::vector<const Module *> &modules, std::ostream &out);
 

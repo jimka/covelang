@@ -652,7 +652,7 @@ public:
         }
     }
 
-    /** Keep `module`'s `module` and `export` lines and its declarations' `span` and `doc` lines, for write_names. */
+    /** Keep `module`'s `module`, `export`, `extends`, `span` and `doc` lines, for write_names. */
     void names(const Module &module) {
         _module = &module;
         std::set<const Module *> visited;
@@ -687,6 +687,16 @@ public:
 
                 if (own->type_params() != nullptr) {
                     own_type_params(*own->type_params(), declared_at(*own));
+                }
+            }
+        }
+
+        for (const ImplInfo &impl : _program.impls.all) {
+            for (const auto &[name, function] : impl.defined) {
+                if (impl.module == &module && !name.starts_with("_")) {
+                    auto kind = function->decl->has_self ? ImplFunctionKind::Method : ImplFunctionKind::Static;
+                    const SemType *owner = owner_type(_program.types, *impl.type);
+                    keep("extends", module.file->path, function_keys(owner, name, kind).front());
                 }
             }
         }

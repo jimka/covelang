@@ -1,0 +1,47 @@
+// Impls that main.cove does not import.
+import p { Box, Point, Show };
+import c "one.h";
+
+impl Point {
+    int doubled() const {
+        return 2 * self.x;
+    }
+
+    static Point origin() {
+        return (Point){ 0 };
+    }
+
+    int _hidden() const {
+        return self.x;
+    }
+}
+
+impl<T> Box<T> {
+    int got() const {
+        return 1;
+    }
+}
+
+impl Box<int> {
+    int only_int() const {
+        return self.item;
+    }
+}
+
+impl Show for int {
+    int show() const {
+        return *self;
+    }
+}
+
+impl int * {
+    int deref() const {
+        return **self;
+    }
+}
+
+impl struct node {
+    int count() const {
+        return self.value;
+    }
+}

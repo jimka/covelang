@@ -54,6 +54,24 @@ const Symbol *twin_symbol(const ImplTable &table, const SemType *type) {
     return twin == table.c_types.end() || defined_twice(type) ? nullptr : twin->second;
 }
 
+/** Which declaration `tag` is, the same in every program: `p::Point`, or `struct node@./node.h:1` for a C tag. */
+std::string tag_identity(const TagInfo &tag) {
+    return tag.sym != nullptr && tag.sym->module != nullptr
+               ? tag.sym->module->name + "::" + tag.sym->name
+               : tag.name() + "@" + tag.c_place.file + ":" + std::to_string(tag.c_place.line);
+}
+
+/** The identity of each tag that `type` is or holds, each after an `@`. */
+std::string tag_identities(const SemType *type) {
+    std::string all = type->kind == SemKind::Tag ? "@" + tag_identity(*type->tag) : "";
+
+    for (const SemType *part : type_parts(type)) {
+        all += tag_identities(part);
+    }
+
+    return all;
+}
+
 /** The lane of the vector `type` or the element of the matrix `type`; null for any other type. */
 const SemType *lane_type(const SemType *type) {
     return type->kind == SemKind::Vector ? type->base : type->kind == SemKind::Matrix ? type->base->base : nullptr;
@@ -364,6 +382,26 @@ bool is_family(const Symbol &owner) {
     const SemType *lane = owner.type != nullptr ? lane_type(owner.type) : nullptr;
 
     return lane != nullptr && lane->kind == SemKind::Param;
+}
+
+std::vector<std::string> function_keys(const SemType *type, const std::string &name, ImplFunctionKind kind) {
+    if (is_unknown(type)) {
+        return {};
+    }
+
+    const SemType *lane = lane_type(type);
+    std::string function = (kind == ImplFunctionKind::Method ? "." : "::") + name;
+    std::string text = describe_type(type->unqualified);
+    bool own = type->kind == SemKind::Tag && type->tag->type_args.empty();
+    std::vector<std::string> keys{(own ? tag_identity(*type->tag) : text + tag_identities(type)) + function};
+
+    if (type->kind == SemKind::Tag && !own) {
+        keys.push_back(tag_identity(*type->tag) + function);  // the generic's
+    } else if (lane != nullptr && is_float_or_double(lane)) {
+        keys.push_back("T" + text.substr(text.find('<')) + function);  // as describe_type gives a family's own type
+    }
+
+    return keys;
 }
 
 const SemType *owner_instance(TypeTable &types, const Symbol &owner, const std::vector<const SemType *> &args) {
@@ -767,8 +805,9 @@ const Decl *find_trait_function(const TraitDecl &trait, const std::string &name)
     return nullptr;
 }
 
-std::string out_of_scope_hint(const std::string &name, const Module &impl_module) {
-    return "; '" + name + "' is defined in an impl in module '" + impl_module.name +
+std::string out_of_scope_hint(const std::string &name, const std::vector<std::string> &impl_modules) {
+    return "; '" + name + "' is defined in " +
+           (impl_modules.size() == 1 ? "an impl in module '" : "impls in modules '") + join_path(impl_modules, "', '") +
            "', which this file does not import (spec 3.5)";
 }
 

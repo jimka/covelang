@@ -1,0 +1,37 @@
+main.cove:8:14: error: 'struct Point' has no member named 'doubled'; 'doubled' is defined in an impl in module 'ext', which this file does not import (spec 3.5)
+main.cove:9:15: error: 'struct Point' has no member named 'doubled'; 'doubled' is defined in an impl in module 'ext', which this file does not import (spec 3.5)
+main.cove:10:15: error: 'struct Point' has no member named 'doubled'; 'doubled' is defined in an impl in module 'ext', which this file does not import (spec 3.5)
+main.cove:11:21: error: 'struct Point' has no member named 'doubled'; 'doubled' is defined in an impl in module 'ext', which this file does not import (spec 3.5)
+main.cove:12:14: error: 'struct Point' has no member named 'origin'; 'origin' is defined in an impl in module 'ext', which this file does not import (spec 3.5)
+main.cove:13:13: error: 'struct Holder' has no member named 'doubled'; 'doubled' is defined in an impl in module 'ext', which this file does not import (spec 3.5)
+main.cove:14:13: error: 'struct Holder' has no member named 'origin'
+main.cove:15:14: error: 'struct Point' has no member named '_hidden'
+main.cove:16:14: error: 'struct Point' has no member named 'nope'
+main.cove:17:18: error: 'struct Point' has no member named 'doubled'
+main.cove:21:14: error: 'struct Box<int>' has no member named 'got'; 'got' is defined in an impl in module 'ext', which this file does not import (spec 3.5)
+main.cove:22:14: error: 'struct Box<int>' has no member named 'only_int'; 'only_int' is defined in an impl in module 'ext', which this file does not import (spec 3.5)
+main.cove:23:14: error: 'struct Box<long>' has no member named 'only_int'; 'only_int' is defined in an impl in module 'other', which this file does not import (spec 3.5)
+main.cove:24:14: error: 'struct Box<long>' has no member named 'got'; 'got' is defined in impls in modules 'ext', 'other', which this file does not import (spec 3.5)
+main.cove:25:14: error: 'struct Box<char>' has no member named 'only_int'
+main.cove:29:13: error: 'int' has no method named 'show'; 'show' is defined in an impl in module 'ext', which this file does not import (spec 3.5)
+main.cove:30:14: error: 'int *' has no method named 'show'; 'show' is defined in an impl in module 'ext', which this file does not import (spec 3.5)
+main.cove:31:15: error: 'int *' has no method named 'show'; 'show' is defined in an impl in module 'ext', which this file does not import (spec 3.5)
+main.cove:32:14: error: 'int *' has no method named 'deref'; 'deref' is defined in an impl in module 'ext', which this file does not import (spec 3.5)
+main.cove:33:15: error: '->deref' needs a pointer to a struct or union, but the operand has type 'int *' (C23 6.5.3.4)
+main.cove:34:13: error: 'char *' has no method named 'to_str'; 'to_str' is defined in an impl in module 'std::string', which this file does not import (spec 3.5)
+main.cove:38:13: error: 'float<3>' has no method named 'length'; 'length' is defined in an impl in module 'std::math', which this file does not import (spec 3.5)
+main.cove:39:13: error: 'double<3>' has no method named 'length'; 'length' is defined in an impl in module 'std::math', which this file does not import (spec 3.5)
+main.cove:40:13: error: 'int<3>' has no method named 'length' (spec 3.8)
+main.cove:44:14: error: 'struct node' has no member named 'count'
+main.cove:49:17: error: '->to_str' needs a pointer to a struct or union, but the operand has type 'char * *' (C23 6.5.3.4)
+main.cove:50:16: error: '->deref' needs a pointer to a struct or union, but the operand has type 'int * *' (C23 6.5.3.4)
+main.cove:51:16: error: 'int * *' has no method named 'deref'; 'deref' is defined in an impl in module 'ext', which this file does not import (spec 3.5)
+main.cove:56:13: error: 'int' has no method named '_method'; '_method' is defined in an impl in module 'loaded', which this file does not import (spec 3.5)
+main.cove:57:13: error: 'int' has no method named '_static'; '_static' is defined in an impl in module 'loaded', which this file does not import (spec 3.5)
+main.cove:58:14: error: 'int *' has no method named '_pointed'; '_pointed' is defined in an impl in module 'loaded', which this file does not import (spec 3.5)
+main.cove:59:14: error: 'struct Point' has no member named 'far'; 'far' is defined in an impl in module 'loaded', which this file does not import (spec 3.5)
+main.cove:60:13: error: 'struct Holder' has no member named '_composed'; '_composed' is defined in an impl in module 'loaded', which this file does not import (spec 3.5)
+main.cove:65:13: error: 'struct Twin' has no member named 'twin'
+main.cove:70:14: error: 'struct Point[3] *' has no method named 'deref' (spec 3.8)
+main.cove:71:14: error: 'int[3] *' has no method named 'deref' (spec 3.8)
+main.cove:72:19: error: 'nullptr_t' has no method named 'show' (spec 3.8)

@@ -1237,7 +1237,7 @@ private:
         }
 
         if (rest.size() == 1) {
-            resolve_type_function(path, functions, rest[0].name);
+            resolve_type_function(path, type, functions, rest[0].name);
         } else {
             resolve_trait_function_of_type(path, functions, rest);
         }
@@ -1263,7 +1263,8 @@ private:
      * `T::f`: the static function `name`, inherent first, then exactly one trait impl (spec 3.4); as mock's target, a
      * method if there is no such static function (spec 7.9).
      */
-    void resolve_type_function(NamePath &path, const TypeFunctions &functions, const std::string &name) {
+    void resolve_type_function(NamePath &path, const SemType *type, const TypeFunctions &functions,
+                               const std::string &name) {
         ImplLookup found = lookup_impl_function(functions, name, _module, ImplFunctionKind::Static);
 
         if (_names_target && found.outcome == ImplLookup::Outcome::NotFound) {
@@ -1278,14 +1279,14 @@ private:
             report_ambiguous_static(path, name, found.candidates);
             break;
         case ImplLookup::Outcome::NotFound:
-            report_no_static_function(path, functions, name, found.out_of_scope);
+            report_no_static_function(path, type, functions, name);
             break;
         }
     }
 
     /** `T::f` found no static function: explain a method of that name, else report it missing (spec 3.1, 3.5). */
-    void report_no_static_function(const NamePath &path, const TypeFunctions &functions, const std::string &name,
-                                   const Symbol *out_of_scope) const {
+    void report_no_static_function(const NamePath &path, const SemType *type, const TypeFunctions &functions,
+                                   const std::string &name) const {
         ImplLookup methods = lookup_impl_function(functions, name, _module, ImplFunctionKind::Method);
         const Symbol *method = methods.any();
 
@@ -1295,13 +1296,13 @@ private:
             error(path.loc(), "'" + name + "' is a method of '" + written_type(path, 1) + "', not a static function; "
                               "call it on a value, as in 'x." + name + "()' (spec 3.4)");
         } else {
-            const Symbol *hidden = out_of_scope != nullptr ? out_of_scope : methods.out_of_scope;
+            std::vector<std::string> modules = missing_impl_modules(
+                _program, _module, {{type, ImplFunctionKind::Static}, {type, ImplFunctionKind::Method}}, name);
             std::string kind = _names_target ? "method or static function" : "static function";
             error_out_of_scope(_module, path.loc(), "'" + written_type(path, 1) + "' has no " + kind + " named '" +
-                                                        name + "'", name,
-                               hidden != nullptr ? hidden->impl->module : nullptr);
+                                                        name + "'", name, modules);
 
-            if (hidden == nullptr) {
+            if (modules.empty()) {
                 suggest_spelling(_module, path.segments.back(), {}, [&](const std::string &meant) {
                     return lookup_impl_function(functions, meant, _module, ImplFunctionKind::Static).function != nullptr;
                 });
@@ -1353,7 +1354,8 @@ private:
         if (scope == nullptr || !impl_in_scope(_module, *scope->module)) {
             error_out_of_scope(_module, path.loc(),
                                "'" + written_type(path, rest.size()) + "' does not implement trait '" + trait->name +
-                                   "'", name, scope != nullptr ? scope->module : nullptr);
+                                   "'", name,
+                               scope != nullptr ? std::vector{scope->module->name} : std::vector<std::string>{});
 
             return;
         }

@@ -1,0 +1,6 @@
+// Loads loaded.cove without bringing its impls into main.cove's scope.
+import loaded;
+
+int unused() {
+    return loaded::one();
+}

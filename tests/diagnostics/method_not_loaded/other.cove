@@ -1,0 +1,18 @@
+// More impls that main.cove does not import.
+import p { Box, Point };
+
+impl Box<long> {
+    int got() const {
+        return 2;
+    }
+
+    int only_int() const {
+        return 3;
+    }
+}
+
+impl Point * {
+    int far() const {
+        return 1;
+    }
+}

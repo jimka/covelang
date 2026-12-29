@@ -919,12 +919,32 @@ void offer_declared_name(const Module &module, const Import &import, const Ident
 }
 
 void error_out_of_scope(const Module &module, const Loc &loc, const std::string &message, const std::string &name,
-                        const Module *impl_module) {
-    error(loc, message + (impl_module != nullptr ? out_of_scope_hint(name, *impl_module) : ""));
+                        const std::vector<std::string> &impl_modules) {
+    error(loc, message + (impl_modules.empty() ? "" : out_of_scope_hint(name, impl_modules)));
 
-    if (impl_module != nullptr) {
-        offer_import(module, impl_module->name);
+    for (const std::string &target : impl_modules) {
+        offer_import(module, target);
     }
+}
+
+std::vector<std::string> missing_impl_modules(const Program &program, const Module &module,
+                                              const std::vector<SearchedOwner> &owners, const std::string &name) {
+    for (const auto &[type, kind] : owners) {
+        if (auto *hidden = lookup_impl_function(functions_of(program.impls, type), name, module, kind).out_of_scope) {
+            return {hidden->impl->module->name};
+        }
+    }
+
+    std::set<std::string> modules;
+
+    for (const auto &[type, kind] : owners) {
+        for (const std::string &key : function_keys(type, name, kind)) {
+            std::ranges::copy(program.module_names->declaring(key, NameUse::Any, module.is_test_module),
+                              std::inserter(modules, modules.end()));
+        }
+    }
+
+    return {modules.begin(), modules.end()};
 }
 
 void offer_missing_functions(const Program &program, const ImplInfo &impl, const std::vector<const Decl *> &missing) {
