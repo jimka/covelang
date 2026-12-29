@@ -111,7 +111,20 @@ On a `List`, `list[i]` was timed against the unchecked `list.data()[i]` in a pro
 | `push` of the sum of the last two, 4,094 times | 3.6 to 3.8 µs | 3.5 to 3.7 µs |
 | binary search in 4,096, per key | 7.4 to 8.5 ns | 7.4 to 8.4 ns |
 
-In each run, the sum took the same time both ways within 1 ns. The spread is between builds, which place the loop differently. The matrix product takes twice as long, because clang does not vectorize an inner loop with a check in it. A slice of the row, taken once before that loop, gives the vector code back.
+In each run, the sum took the same time both ways within 1 ns. The spread is between builds, which place the loop differently. The matrix product takes twice as long at this size.
+
+The check costs the product 4 to 5 ns a row, about the same for a row of 16 as for one of 512. clang vectorizes the inner loop with the check in it too. But the loop can then also end at a failed check, so clang leaves the last one to eight elements of each row to scalar code, and sets up more before the loop. The longer the row, the less that matters. A slice of the row, taken once before the loop, removes nearly all of it. These are times per row in a release build with the default flags (2026-12-29, the same machine):
+
+| Elements in a row | Unchecked | Checked | Row slices | Checked against unchecked |
+| --- | --- | --- | --- | --- |
+| 16 | 1.8 ns | 5.8 ns | 2.1 ns | 3.2 times |
+| 64 | 3.9 ns | 8.0 ns | 4.4 ns | 2.1 times |
+| 65 | 4.7 ns | 6.4 ns | 5.3 ns | 1.4 times |
+| 128 | 7.1 ns | 11.3 ns | 7.8 ns | 1.6 times |
+| 256 | 14.2 ns | 19.0 ns | 15.6 ns | 1.3 times |
+| 512 | 32.2 ns | 36.7 ns | 33.2 ns | 1.1 times |
+
+A row of 65 loses only 1.7 ns, as it leaves one element to scalar code where a row of 64 leaves eight.
 
 The other three containers were timed in the same way (2026-12-27), and so were the methods that insert and remove. Both builds came from one source with `c[i]`, and std's `at` and methods checked nothing in the first. Each figure is the median of six runs, each of which kept the best of up to 4,000 rounds. The runs of one build mostly lay within 10% of each other, so smaller differences mean nothing:
 
