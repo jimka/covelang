@@ -142,7 +142,7 @@ int main() {
     return p == nullptr || q == nullptr;
 }
 $ cove check main.cove
-$ cove build main.cove
+$ cove build --cflag -fsigned-char main.cove
 main.cove:5:...: warning: self-comparison always evaluates to false [-Wtautological-compare]
 main.cove:6:...: warning: incompatible pointer types initializing 'typeof(__attribute__((__vector_size__(2 * sizeof(long)))) long) *' with an expression of type '__attribute__((__vector_size__(2 * sizeof(long long)))) long long *' [-Wincompatible-pointer-types]
 main.cove:7:...: warning: initializing 'typeof(__attribute__((__vector_size__(16 * sizeof(signed char)))) signed char) *' with an expression of type '__attribute__((__vector_size__(16 * sizeof(char)))) char *' converts between pointers to integer types with different sign [-Wpointer-sign]
