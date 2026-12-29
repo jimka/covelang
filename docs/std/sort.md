@@ -18,11 +18,8 @@ the stack when that holds it, else from an [`Allocator`](mem.md), so it returns 
 caller with a pointer passes `(Slice<int>){ p, n }`. A module that writes `values[:n]` or `Slice` itself also has
 `import std::slice { Slice };`. `import std::sort;` gives `sort::sort`, `sort::sort_with`,
 `sort::search`, `sort::search_with`, `sort::sort_stable`, `sort::sort_stable_with`, `sort::sort_stable_scratch`,
-`sort::heapsort`, `sort::small_sort` and `sort::less`, and passes on `size_t` and `Error`. The same functions are
-methods of a slice, for a caller that already has a slice expression, as in `list[1:].sort()`: `s.sort()`,
-`s.search(key)`, `s.sort_stable()`, `s.sort_stable_with(alloc, compare)`, `s.sort_with(compare)`, `s.search_with<K>(key,
-compare)`, `s.sort_stable_scratch(scratch, compare)`, `s.heapsort(compare)` and `s.small_sort(compare)`. An array
-reaches them through its slice `a[:]`, as in `a[:].sort()`, since a receiver does not convert.
+`sort::heapsort`, `sort::small_sort` and `sort::less`, and passes on `size_t` and `Error`. A part of an
+array or a list is a slice too: `sort::sort(list[1:])`.
 
 ```cove
 // words.cove
@@ -146,7 +143,7 @@ static int age_is(const Person *p, const int *age) {
     return ops::compare(p.age, *age);
 }
 
-people[:].sort();    // people is a List<Person>; by name
+sort::sort(people[:]);    // people is a List<Person>; by name
 sort::sort_with(people[:], by_age);
 size_t at, bool found = sort::search_with(people[:], 42, age_is);    // the first aged 42 or more
 ```
@@ -155,7 +152,7 @@ size_t at, bool found = sort::search_with(people[:], 42, age_is);    // the firs
 `compare`, which the C compiler inlines when the impl is `inline`, or, with a comparator, one call of it, which the C
 compiler inlines where it sees its body.
 
-[The `std::sort` reference](../api/std/sort.md) gives each function and method with what it does and costs.
+[The `std::sort` reference](../api/std/sort.md) gives each function with what it does and costs.
 
 - `sort` and `sort_with` are unstable: equal elements may change order, the same way for the same input. Use
   `sort_stable` when their order matters, or break ties in `compare` (by a second field, or by an index stored in the

@@ -42,6 +42,7 @@ On one run, ascending or strictly descending, it makes `n - 1` comparisons. `sor
 
 **Not chosen.**
 
+- Methods on `Slice` beside the functions, such as `s.sort()`, which std had until 2026-12-29: one operation had two forms. An array does not convert to a receiver, so the method did not work on the most common case, `values.sort()`.
 - `sort::sort` taking a pointer and a length, as `qsort` does and as it did at first: the length is written by hand beside an array that has one. The slice compiles to the same instructions.
 - An in-place stable sort, Zig's block sort after WikiSort or Go's `SortStableFunc`: it needs no buffer, but moves the elements many more times than a buffered merge. `OUT_OF_MEMORY` with the elements unchanged, or `sort_stable_scratch`, covers the case where memory is short.
 - Insertion up to 20 elements, as Rust's stable sort does: from 12 to 20 `int`s it took 1.37 to 1.96 times the small sort's time in plan `std-stable-sort`'s measurements (2026-12-06, Ryzen 9 7900). So the stable sort inserts only below 8.

@@ -10,10 +10,8 @@ An array converts to a slice where one is wanted, `Slice<int> s = a;` ([spec 7.1
 `a[1:3]` is a sub-slice of an array or a slice, a slice is written as a brace list, `Slice<int> s = { p, n };`, or
 taken from a [`List`](list.md) or a `SmallList` as `list[:]` and `small[:]`. These two and an arena's
 [`Builder`](mem.md) also give one with `as_slice()`, read-only, or `as_slice_mut()`. [std::sort](sort.md) sorts and
-searches one with `s.sort()`,
-`s.search(key)`, `s.sort_stable()`, `s.sort_stable_with(alloc, compare)`, `s.sort_with(compare)`,
-`s.search_with<K>(key, compare)`, `s.sort_stable_scratch(scratch, compare)`, `s.heapsort(compare)` and
-`s.small_sort(compare)`. `import std::slice;` gives `slice::Slice`, and passes on `size_t`.
+searches one: `sort::sort(s)` and `sort::search(s, key)`. `import std::slice;` gives `slice::Slice`, and passes on
+`size_t`.
 
 ```cove
 // totals.cove
@@ -53,8 +51,8 @@ int main() {
     }
 
     Slice<int> mine = scores.as_slice_mut();
-    mine.sort();
-    size_t at, bool found = mine.search(8);
+    sort::sort(mine);
+    size_t at, bool found = sort::search(mine, 8);
 
     io::printf("array %ld, list %ld, middle four %ld\n", total(all), total(scores.as_slice()), total(mine[1:5]));
     io::printf("8 at %zu, %s\n", at, found ? "found" : "not found");
@@ -87,19 +85,16 @@ which the C compiler inlines.
 - A slice is its own walk: `for (const int *x = s.next(); x != nullptr; x = s.next())` uses up `s`, so walk a copy
   (`s.iter()`) to keep it. At `-O2` the loop compiles to the instructions of an index loop over `s.data`, vectorized
   where an index loop is.
-- Every method of `Slice` but `next`, `std::sort`'s included, is const, and `at` returns a `T *`: the elements
-  are not the slice's own, so a `const Slice<int>` cannot point elsewhere but its elements stay writable and sortable,
-  as with C's `int *const` and C++'s `const std::span<int>`. Read-only access is the element type's: a `Slice<const int>`'s `at` gives `const int *`.
+- Every method of `Slice` but `next` is const, and `at` returns a `T *`: the elements are not the slice's own, so a
+  `const Slice<int>` cannot point elsewhere but its elements stay writable and sortable, as with C's `int *const` and
+  C++'s `const std::span<int>`. Read-only access is the element type's: a `Slice<const int>`'s `at` gives
+  `const int *`.
   An array and a `Slice<T>` convert to a `Slice<const T>` where one is the target, as an argument, initializer, return
   value or right operand of `=` ([spec 7.14](../spec/7-14-arrays-as-slices.md)); `as_const()` stays for other places,
   and on a `Slice<const int>` gives a `Slice<const int>` again.
 - `slice(0, 0)` on an empty slice whose `data` is null gives null and 0: it adds `start` only when `start` is not 0,
   since C23 leaves `null + 0` undefined.
-- `import std::sort;` adds `s.sort()`, `s.search(key)` and `s.sort_stable()` to every `Slice<T>` whose `T` has
-  `ops::Ord`, and `s.sort_stable_with(alloc, compare)` to every `Slice<T>`, with the type argument taken from the
-  slice: `v.as_slice_mut().sort()`. Its `alloc` defaults to null, `mem::heap`, and a call leaves it out by naming
-  `compare`: `s.sort_stable_with(.compare = by_name)` ([spec 7.16](../spec/7-16-named-arguments.md)). A `Slice` of
-  another type keeps its other methods; `.sort()` on it is Cove's bound error. Sorting a `Slice<const T>` would write
+- `std::sort`'s functions take a slice: `sort::sort(v.as_slice_mut())`. Sorting a `Slice<const T>` would write
   through `const T *`, which Cove reports at the call, naming the line of `std::sort` that writes
   ([spec 8.4](../spec/8-generics.md#84-checking-generic-bodies)).
 - `List<T>::as_slice()`, `SmallList<T, C>::as_slice()` and `Builder<T>::as_slice()` give the elements in use as a
