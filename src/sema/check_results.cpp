@@ -31,6 +31,23 @@ void Checker::check_for_init(Stmt *init) {
     warn_if_discarded(init->expr);
 }
 
+/**
+ * If the checked `stmt` is `_ = f();`, record it on the finding of its `_` (spec 6.3), unless `f` is known to return
+ * nothing or is a macro, whose expansion a cast could split.
+ */
+void Checker::note_discard(const Stmt &stmt) {
+    const Expr *expr = stmt.kind == StmtKind::Expr && stmt.expr->kind == ExprKind::Assign ? stmt.expr : nullptr;
+    const Expr *call = expr != nullptr && expr->op == "=" && is_discard(expr->lhs) ? strip_parens(expr->rhs) : nullptr;
+    bool drops = call != nullptr && call->kind == ExprKind::Call && !is_void(call->sem);
+    const CName *c_name = drops ? call->called->callee.c_name : nullptr;
+
+    if (drops && (c_name == nullptr || c_name->kind != CKind::Macro)) {
+        for (NameFinding &found : _program.modules[static_cast<size_t>(_at.module->index)]->name_findings) {
+            found.discards = found.path == &expr->lhs->name ? expr : found.discards;
+        }
+    }
+}
+
 /** Check a statement's own expression, allowing the one multi-value call the statement may hold (spec 6.4). */
 void Checker::check_statement_expr(Stmt *stmt) {
     const SemType *results = function_results();
@@ -52,6 +69,7 @@ void Checker::check_statement_expr(Stmt *stmt) {
     }
 
     check_expr_allowing(stmt->expr, stmt->kind == StmtKind::Expr ? discarded_call(stmt->expr) : nullptr);
+    note_discard(*stmt);
 
     if (stmt->kind == StmtKind::Return && stmt->expr != nullptr && function_return() != nullptr) {
         convert_value(stmt->expr, function_return(), stmt->expr->loc);

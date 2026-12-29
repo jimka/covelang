@@ -118,6 +118,9 @@ impl hash::Hash for Node * {
   `'h'`, the first byte. Write `((const void *)p).hash(seed)` to hash the address, or hash a `Str` for the text.
 - An enum takes no impl (spec 3.8), so key a map by the enum's integer type. `float`, `double`, `bitint(N)` and complex
   types have no impl: a key bounded on `Hash` of one of them is a compile-time error that names the bound.
+- A floating-point type has no hash because equal values must hash equally, and `0.0 == -0.0` although their bits
+  differ. A NaN does not equal itself, so no lookup would find it. Key by an integer, such as a price in cents, or, if
+  no key is a NaN, use the maps and sets of [std::ordered](ordered.md), which need a total order and no hash.
 
 ## Keys from untrusted input
 

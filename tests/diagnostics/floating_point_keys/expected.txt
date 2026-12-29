@@ -1,0 +1,12 @@
+main.cove:15:60: error: 'const double' has no method named 'hash': a floating-point type has no hash, as 0.0 equals -0.0, whose bits differ, and a NaN does not equal itself; use an integer, such as a price in cents, or, without NaN keys, a map or set of 'std::ordered' (spec 3.8)
+main.cove:25:5: error: 'T' does not satisfy the bound 'Hash' of type parameter 'K' of 'Set': a floating-point type has no hash, as 0.0 equals -0.0, whose bits differ, and a NaN does not equal itself; use an integer, such as a price in cents, or, without NaN keys, a map or set of 'std::ordered' (spec 8.7)
+main.cove:31:5: error: 'double' does not satisfy the bound 'Hash' of type parameter 'K' of 'Set': a floating-point type has no hash, as 0.0 equals -0.0, whose bits differ, and a NaN does not equal itself; use an integer, such as a price in cents, or, without NaN keys, a map or set of 'std::ordered' (spec 8.7)
+main.cove:32:5: error: 'float' does not satisfy the bound 'Hash' of type parameter 'K' of 'Map': a floating-point type has no hash, as 0.0 equals -0.0, whose bits differ, and a NaN does not equal itself; use an integer, such as a price in cents, or, without NaN keys, a map or set of 'std::ordered' (spec 8.7)
+main.cove:33:5: error: 'const long double' does not satisfy the bound 'Hash' of type parameter 'K' of 'Set': a floating-point type has no hash, as 0.0 equals -0.0, whose bits differ, and a NaN does not equal itself; use an integer, such as a price in cents, or, without NaN keys, a map or set of 'std::ordered' (spec 8.7)
+main.cove:36:13: error: 'double' has no method named 'hash': a floating-point type has no hash, as 0.0 equals -0.0, whose bits differ, and a NaN does not equal itself; use an integer, such as a price in cents, or, without NaN keys, a map or set of 'std::ordered' (spec 3.8)
+main.cove:37:28: error: 'double' does not implement trait 'Hash': a floating-point type has no hash, as 0.0 equals -0.0, whose bits differ, and a NaN does not equal itself; use an integer, such as a price in cents, or, without NaN keys, a map or set of 'std::ordered'
+main.cove:38:13: error: 'double' has no method named 'length' (spec 3.8)
+main.cove:41:5: error: 'struct Plain' does not satisfy the bound 'Hash' of type parameter 'K' of 'Set' (spec 8.7)
+main.cove:41:5: error: 'struct Plain' does not satisfy the bound 'Eq' of type parameter 'K' of 'Set' (spec 8.7)
+main.cove:42:5: error: 'double complex' does not satisfy the bound 'Hash' of type parameter 'K' of 'Set' (spec 8.7)
+main.cove:43:28: error: 'struct Set<struct Plain>' does not implement trait 'Hash'

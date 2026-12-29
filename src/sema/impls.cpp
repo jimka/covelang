@@ -412,6 +412,15 @@ const OperatorTrait *find_operator_trait(const Symbol &trait) {
     return in_std_ops(trait) && row != OPERATORS.end() ? &*row : nullptr;
 }
 
+std::string why_lacking(const SemType *type, const Symbol *trait) {
+    if (is_std(trait, "std::hash", "Hash") && is_arithmetic(type) && !is_integer(type) && !is_complex(type)) {
+        return ": a floating-point type has no hash, as 0.0 equals -0.0, whose bits differ, and a NaN does not equal "
+               "itself; use an integer, such as a price in cents, or, without NaN keys, a map or set of 'std::ordered'";
+    }
+
+    return trait != nullptr && is_float_trait(*trait) ? ": only 'float' and 'double', unqualified, satisfy it" : "";
+}
+
 bool is_float_trait(const Symbol &trait) {
     return in_std_ops(trait) && trait.name == "Float";
 }

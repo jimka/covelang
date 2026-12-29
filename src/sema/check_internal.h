@@ -965,6 +965,7 @@ private:
     const SemType *function_results();
     void check_results_return(Stmt *stmt, const SemType *results);
     void check_destructuring_declaration(Stmt *stmt);
+    void note_discard(const Stmt &stmt);
     bool check_destructuring_assignment(Stmt *stmt);
     static void check_destructured_count(const Expr *call, const SemType *results, size_t count);
     const SemType *multi_value_result(const Expr *call, const SemType *result);

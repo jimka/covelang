@@ -320,9 +320,8 @@ void Checker::check_bounds(std::span<const TypeParam> params, const std::vector<
             about.insert(about.end(), required.begin(), required.end());
             error(loc, "'" + describe_type(args[i]) + "' does not satisfy the bound '" + trait->name +
                            spelled_args(required) + "' of type parameter '" + params[i].name.name + "' of '" +
-                           generic + "'" +
+                           generic + "'" + why_lacking(args[i], trait) +
                            (other ? ": it implements '" + trait->name + spelled_args(*implemented) + "'" : "") +
-                           (is_float_trait(*trait) ? ": only 'float' and 'double', unqualified, satisfy it" : "") +
                            (_impls.cut_off.empty() ? "" : ": " + _impls.cut_off) + " (spec 8.7)", about);
 
             if (_impls.cut_off.empty() && functions_of(_impls, args[i]).implemented(*trait) == nullptr) {

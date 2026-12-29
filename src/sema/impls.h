@@ -344,6 +344,9 @@ bool callable_on_bound(const Symbol &trait);
  */
 const Decl *bound_function(const NamePath &bound, const std::string &name);
 
+/** Why no impl can give `type` the trait `trait`, null for none, as the end of an error; empty for no reason. */
+std::string why_lacking(const SemType *type, const Symbol *trait);
+
 /** True if `trait` is std::ops' `Float` (spec 8.8). */
 bool is_float_trait(const Symbol &trait);
 

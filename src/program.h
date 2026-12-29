@@ -121,6 +121,9 @@ struct NameFinding {
 
     /** UntoldArgument: the call's callee. */
     const NamePath *callee = nullptr;
+
+    /** Unknown: of a `_`, its statement's `_ = f()` that means `(void)f()` (Checker::note_discard). */
+    const Expr *discards = nullptr;
 };
 
 struct Module;
