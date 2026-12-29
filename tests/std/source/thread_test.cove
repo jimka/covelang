@@ -322,7 +322,7 @@ static Flagger flagger;
 
     // At most five seconds, a millisecond at a time.
     for (int i = 0; i < 5000 && thread::load(&detached_ran, thread::ACQUIRE) == 0; i++) {
-        time::sleep(time::MILLISECOND);
+        time::sleep(1, time::MILLISECOND);
     }
 
     test::equal<int>(thread::load(&detached_ran, thread::ACQUIRE), 1);
@@ -527,7 +527,7 @@ impl thread::Task for TurnTaker {
     test::check(!e.failed());
 
     while (thread::load(&gate.opened._waiters, thread::RELAXED) == 0) {
-        time::sleep(time::MILLISECOND);
+        time::sleep(1, time::MILLISECOND);
     }
 
     gate.lock.lock();
@@ -553,7 +553,7 @@ impl thread::Task for TurnTaker {
 
     // CONTENDED once the adder is in the slow path, which sleeps until the unlock wakes it.
     while (thread::load(&counter.lock._state, thread::RELAXED) != thread::CONTENDED) {
-        time::sleep(time::MILLISECOND);
+        time::sleep(1, time::MILLISECOND);
     }
 
     counter.lock.unlock();

@@ -1030,7 +1030,7 @@ int main() {
     assert(!e.failed());
 
     while (!thread::load(&forecast.ready, thread::ACQUIRE)) {    // the release's partner
-        time::sleep(time::MILLISECOND);
+        time::sleep(1, time::MILLISECOND);
     }
 
     assert(forecast.degrees == 21);    // RELAXED on either side would be a data race
@@ -1623,7 +1623,7 @@ int main() {
     assert(!e.failed());
 
     while (thread::load(&table.state, thread::RELAXED) == 0) {
-        time::sleep(time::MILLISECOND);
+        time::sleep(1, time::MILLISECOND);
     }
 
     thread::fence(thread::ACQUIRE);    // once, after the loop, not on every load in it

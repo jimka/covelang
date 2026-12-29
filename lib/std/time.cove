@@ -86,7 +86,7 @@ static constexpr int64_t SHIFT_SECONDS = (int64_t)SHIFT_DAYS * SECONDS_PER_DAY;
  * import std::time;
  *
  * time::Instant frame = time::Instant::now();
- * time::sleep(time::MILLISECOND);    // the work on a frame
+ * time::sleep(1, time::MILLISECOND);    // the work on a frame
  * time::Instant next = time::Instant::now();
  *
  * time::Duration taken = next.since(frame);
@@ -150,9 +150,9 @@ impl Instant {
      * import std::time;
      *
      * time::Instant opened = time::Instant::now();
-     * time::sleep(time::MILLISECOND);
+     * time::sleep(1, time::MILLISECOND);
      * time::Instant parsed = time::Instant::now();
-     * time::sleep(time::MILLISECOND);
+     * time::sleep(1, time::MILLISECOND);
      * time::Instant done = time::Instant::now();
      *
      * time::Duration parse = parsed.since(opened);    // two parts from three readings
@@ -181,7 +181,7 @@ impl Instant {
      * import std::time;
      *
      * time::Instant start = time::Instant::now();
-     * time::sleep(3 * time::MILLISECOND);    // the work to time
+     * time::sleep(3, time::MILLISECOND);    // the work to time
      *
      * time::Duration taken = start.elapsed();
      * assert(taken >= 3 * time::MILLISECOND);
@@ -194,14 +194,19 @@ impl Instant {
 }
 
 /**
- * Suspends the calling thread for at least a duration. After a signal handler runs, it sleeps for the rest.
+ * Suspends the calling thread for at least `count` units of time. After a signal handler runs, it sleeps for the rest.
+ * A `Duration` is a count of nanoseconds, so sleep one with `time::sleep(pause, time::NANOSECOND)`. Any other unit
+ * multiplies it once more, and no message says so: `time::sleep(pause, time::MILLISECOND)` with a `pause` of 250 ms
+ * sleeps almost three days.
  *
  * Parameters:
- * - `duration`: how long to sleep; zero or less returns at once.
+ * - `count`: how many units to sleep; zero or less returns at once. `count * unit` past ±292 years, a `Duration`'s
+ *   span, is undefined behaviour.
+ * - `unit`: the length of one unit, a constant such as `MILLISECOND`; a plain number counts nanoseconds.
  *
  * Cost:
- * One `nanosleep` system call, and one more after each signal handler that interrupts it; none for zero or less. The
- * kernel decides how long past `duration` the thread wakes.
+ * A multiply, then one `nanosleep` system call, and one more after each signal handler that interrupts it; no call for
+ * zero or less. The kernel decides how long past the time asked for the thread wakes.
  *
  * Example:
  * ```cove
@@ -209,17 +214,19 @@ impl Instant {
  * import std::time;
  *
  * time::Instant start = time::Instant::now();
- * time::Duration pause = time::MILLISECOND;
+ * int pause = 1;    // in milliseconds
  *
  * for (int attempt = 0; attempt < 3; attempt++) {    // waits 1, 2 and 4 ms
- *     time::sleep(pause);
+ *     time::sleep(pause, time::MILLISECOND);
  *     pause *= 2;
  * }
  *
  * assert(start.elapsed() >= 7 * time::MILLISECOND);
  * ```
  */
-void sleep(Duration duration) {
+void sleep(int64_t count, Duration unit) {
+    Duration duration = count * unit;
+
     if (duration <= 0) {
         return;
     }
