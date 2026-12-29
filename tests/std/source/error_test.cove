@@ -47,7 +47,7 @@ static (int32_t, Error) parse(const char *text) {
     int32_t n, Error e = parse("42");
     test::equal<int32_t>(n, 42);
     test::check(!e.failed());
-    test::equal_c_text(error::message(e), "no error");
+    test::equal_c_text(e.message(), "no error");
 }
 
 [[test]] void errno_failures_keep_code_and_domain() {
@@ -55,7 +55,7 @@ static (int32_t, Error) parse(const char *text) {
     test::equal<int32_t>(n, 0);
     test::check(e.failed());
     test::check(e.is(ERANGE, ERRNO));
-    test::equal_c_text(error::message(e), strerror(ERANGE));
+    test::equal_c_text(e.message(), strerror(ERANGE));
 
     _, e = parse("4x");
     test::check(e.is(EINVAL, ERRNO));
@@ -66,14 +66,14 @@ static (int32_t, Error) parse(const char *text) {
 [[test]] void a_library_domain_gets_the_generic_text() {
     _, Error e = parse("");
     test::check(e.is(EMPTY, NUMBERS));
-    test::equal_c_text(error::message(e), "error 1 in domain 1597673922");
+    test::equal_c_text(e.message(), "error 1 in domain 1597673922");
 }
 
 [[test]] void from_errno_reads_errno() {
     errno = ENOENT;
     Error opened = error::from_errno();
     test::check(opened.is(ENOENT, ERRNO));
-    test::equal_c_text(error::message(opened), strerror(ENOENT));
+    test::equal_c_text(opened.message(), strerror(ENOENT));
 }
 
 [[test]] void from_errno_with_errno_unset_is_unknown() {
@@ -81,7 +81,7 @@ static (int32_t, Error) parse(const char *text) {
     Error unset = error::from_errno();
     test::check(unset.failed());
     test::check(unset.is(UNKNOWN, STD));
-    test::equal_c_text(error::message(unset), "unknown error");
+    test::equal_c_text(unset.message(), "unknown error");
 }
 
 [[test]] void from_code_takes_a_returned_error_number() {
@@ -89,7 +89,7 @@ static (int32_t, Error) parse(const char *text) {
 
     Error again = error::from_code(EAGAIN);
     test::check(again.is(EAGAIN, ERRNO));
-    test::equal_c_text(error::message(again), strerror(EAGAIN));
+    test::equal_c_text(again.message(), strerror(EAGAIN));
     test::check(error::from_code(ENOMEM).is(ENOMEM, ERRNO));
 }
 
@@ -106,32 +106,32 @@ static (int32_t, Error) parse(const char *text) {
 }
 
 [[test]] void messages_of_std_codes() {
-    test::equal_c_text(error::message((Error){ 0, ERRNO }), "no error");
-    test::equal_c_text(error::message((Error){ END_OF_FILE, STD }), "end of file");
-    test::equal_c_text(error::message((Error){ OUT_OF_MEMORY, STD }), "out of memory");
-    test::equal_c_text(error::message((Error){ INVALID_ENCODING, STD }), "invalid encoding");
-    test::equal_c_text(error::message((Error){ INVALID_BASE64, STD }), "invalid base64");
-    test::equal_c_text(error::message((Error){ INVALID_NUMBER, STD }), "invalid number");
-    test::equal_c_text(error::message((Error){ OUT_OF_RANGE, STD }), "out of range");
-    test::equal_c_text(error::message((Error){ INVALID_RADIX, STD }), "invalid radix");
-    test::equal_c_text(error::message((Error){ INVALID_PATH, STD }), "null byte in path");
-    test::equal_c_text(error::message((Error){ NULL_BYTE, STD }), "text holds a null byte");
-    test::equal_c_text(error::message((Error){ INVALID_ADDRESS, STD }), "invalid network address");
-    test::equal_c_text(error::message((Error){ INVALID_TIME, STD }), "invalid date or time");
-    test::equal_c_text(error::message((Error){ EARLIER_FAILURE, STD }), "an earlier read or write failed");
+    test::equal_c_text((Error){ 0, ERRNO }.message(), "no error");
+    test::equal_c_text((Error){ END_OF_FILE, STD }.message(), "end of file");
+    test::equal_c_text((Error){ OUT_OF_MEMORY, STD }.message(), "out of memory");
+    test::equal_c_text((Error){ INVALID_ENCODING, STD }.message(), "invalid encoding");
+    test::equal_c_text((Error){ INVALID_BASE64, STD }.message(), "invalid base64");
+    test::equal_c_text((Error){ INVALID_NUMBER, STD }.message(), "invalid number");
+    test::equal_c_text((Error){ OUT_OF_RANGE, STD }.message(), "out of range");
+    test::equal_c_text((Error){ INVALID_RADIX, STD }.message(), "invalid radix");
+    test::equal_c_text((Error){ INVALID_PATH, STD }.message(), "null byte in path");
+    test::equal_c_text((Error){ NULL_BYTE, STD }.message(), "text holds a null byte");
+    test::equal_c_text((Error){ INVALID_ADDRESS, STD }.message(), "invalid network address");
+    test::equal_c_text((Error){ INVALID_TIME, STD }.message(), "invalid date or time");
+    test::equal_c_text((Error){ EARLIER_FAILURE, STD }.message(), "an earlier read or write failed");
 }
 
 [[test]] void resolve_codes_get_gai_strerrors_text() {
-    test::equal_c_text(error::message((Error){ EAI_NONAME, RESOLVE }), netdb::gai_strerror(EAI_NONAME));
-    test::equal_c_text(error::message((Error){ EAI_AGAIN, RESOLVE }), netdb::gai_strerror(EAI_AGAIN));
+    test::equal_c_text((Error){ EAI_NONAME, RESOLVE }.message(), netdb::gai_strerror(EAI_NONAME));
+    test::equal_c_text((Error){ EAI_AGAIN, RESOLVE }.message(), netdb::gai_strerror(EAI_AGAIN));
 }
 
 [[test]] void codes_outside_the_table_get_the_generic_text() {
-    test::equal_c_text(error::message((Error){ 99, STD }), "error 99 in domain 2");
+    test::equal_c_text((Error){ 99, STD }.message(), "error 99 in domain 2");
     // Just past the end of std's table, and below its start, give the generic text too.
-    test::equal_c_text(error::message((Error){ 14, STD }), "error 14 in domain 2");
-    test::equal_c_text(error::message((Error){ -1, STD }), "error -1 in domain 2");
-    test::equal_c_text(error::message((Error){ INT32_MIN, UINT32_MAX }), "error -2147483648 in domain 4294967295");
+    test::equal_c_text((Error){ 14, STD }.message(), "error 14 in domain 2");
+    test::equal_c_text((Error){ -1, STD }.message(), "error -1 in domain 2");
+    test::equal_c_text((Error){ INT32_MIN, UINT32_MAX }.message(), "error -2147483648 in domain 4294967295");
 }
 
 [[test]] void success_is_zero() {

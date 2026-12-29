@@ -252,7 +252,7 @@ static void record(Str line) {
  *
  * Cost:
  * C's `fflush` of `stdout`; for a failure no report printed yet, one to four `fprintf`s to `stderr` and, after a
- * failed `succeeded`, what `error::message` costs; for `FATAL`, `_Exit`. The C library decides the costs of `fflush`,
+ * failed `succeeded`, what `Error::message` costs; for `FATAL`, `_Exit`. The C library decides the costs of `fflush`,
  * `fprintf` and `_Exit`.
  */
 [[gnu::cold, gnu::noinline]] void _print_failure(Outcome outcome, const char *file, int line, const char *text) {
@@ -271,7 +271,7 @@ static void record(Str line) {
         // Last, as a test may mock what message calls: the failure is counted and printed by now.
         if (stopped_by.code != 0) {
             fprintf(stderr, "  error: ");
-            fprintf(stderr, "%s\n", error::message(stopped_by) ?? "(null)");
+            fprintf(stderr, "%s\n", stopped_by.message() ?? "(null)");
         }
     }
 
@@ -295,7 +295,7 @@ static void record(Str line) {
  *
  * Cost:
  * A compare. An outcome other than `PASSED` adds C's `fflush` of `stdout`; for a failure no report printed yet, one
- * to four `fprintf`s to `stderr` and, after a failed `succeeded`, what `error::message` costs; for `FATAL`, `_Exit`.
+ * to four `fprintf`s to `stderr` and, after a failed `succeeded`, what `Error::message` costs; for `FATAL`, `_Exit`.
  * The C library decides the costs of `fflush`, `fprintf` and `_Exit`.
  *
  * Example:
@@ -432,7 +432,7 @@ static void record(Str line) {
 }
 
 /**
- * Stops the test, with the error's message, if an error is a failure. The message is `error::message(e)`.
+ * Stops the test, with the error's message, if an error is a failure. The message is `e.message()`.
  *
  * Parameters:
  * - `e`: the error.

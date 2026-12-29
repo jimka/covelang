@@ -97,7 +97,7 @@ int main() {
     counts.free();
 
     if (e.failed()) {
-        io::printf("%s\n", error::message(e));
+        io::printf("%s\n", e.message());
 
         return 1;
     }

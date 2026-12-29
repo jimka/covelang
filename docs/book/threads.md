@@ -43,7 +43,7 @@ int main() {
     thread::Thread helper, Error e = thread::spawn(&low);
 
     if (e.failed()) {
-        stderr.printf("Cannot start: %s\n", error::message(e));
+        stderr.printf("Cannot start: %s\n", e.message());
 
         return 1;
     }

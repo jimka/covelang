@@ -14,7 +14,6 @@ import std::io;
 import std::string { Str, Builder };
 import std::slice { Slice };
 import std::fmt;
-import std::error;
 import std::bench;
 import std::test;
 import std::types;
@@ -34,7 +33,7 @@ static char writer_buffer[WRITE_BUFFER];
 /** Ends the process with a message naming what failed, when `e` is a failure: a loop cannot go on without its file. */
 static void ensure(io::Error e, const char *what, const Inputs *in) {
     if (e.failed()) {
-        fprintf(stderr, "io_test: cannot %s %s: %s\n", what, in.sink, error::message(e));
+        fprintf(stderr, "io_test: cannot %s %s: %s\n", what, in.sink, e.message());
         abort();
     }
 }

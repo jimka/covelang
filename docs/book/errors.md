@@ -57,7 +57,7 @@ int main() {
         int64_t minutes, Error e = minutes_between("7:45", arrivals[i]);
 
         if (e.failed()) {
-            io::printf("Trip %zu: %s\n", i + 1, error::message(e));
+            io::printf("Trip %zu: %s\n", i + 1, e.message());
             continue;
         }
 
@@ -88,7 +88,7 @@ The caller must not use the first result when there is an error, so any number w
 
 If all went well, the error is `(Error){}`. Its code is 0, and `failed()` is false.
 
-[The list of codes](../api/std/error.md#STD) has a few more, such as `error::OUT_OF_RANGE`. A code brings its message along, which `error::message` gives you. The message knows nothing of your program, so print beside it what you were doing, as `Trip 2:` does here.
+[The list of codes](../api/std/error.md#STD) has a few more, such as `error::OUT_OF_RANGE`. A code brings its message along, which `e.message()` gives you. The message knows nothing of your program, so print beside it what you were doing, as `Trip 2:` does here.
 
 ## Handing an error on
 

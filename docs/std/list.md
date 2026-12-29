@@ -31,7 +31,7 @@ int main() {
         Error pushed = out[edges[i].from].push(edges[i].to);
 
         if (pushed.failed()) {
-            io::printf("%s\n", error::message(pushed));
+            io::printf("%s\n", pushed.message());
 
             return 1;
         }
@@ -40,7 +40,7 @@ int main() {
     Arena arena, Error reserved = Arena::reserve((size_t)1 << 20);
 
     if (reserved.failed()) {
-        io::printf("%s\n", error::message(reserved));
+        io::printf("%s\n", reserved.message());
 
         return 1;
     }
@@ -251,7 +251,7 @@ int main() {
     Arena arena, Error reserved = Arena::reserve((size_t)1 << 20);
 
     if (reserved.failed()) {
-        io::printf("%s\n", error::message(reserved));
+        io::printf("%s\n", reserved.message());
 
         return 1;
     }
@@ -265,7 +265,7 @@ int main() {
         Node *node, Error pushed = nodes.push((Node){ i, i == 0 ? nullptr : made[(i - 1) / 2] });
 
         if (pushed.failed()) {
-            io::printf("%s\n", error::message(pushed));
+            io::printf("%s\n", pushed.message());
 
             return 1;
         }

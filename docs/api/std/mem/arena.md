@@ -906,7 +906,7 @@ stops.push(40);
 stops.finish();
 
 arena::Slice<const int> all = stops.as_slice();    // for functions that take a Slice
-size_t at, bool found = all.search(25);
+size_t at, bool found = sort::search(all, 25);
 assert(found && at == 1);
 ```
 
@@ -942,7 +942,7 @@ Builder<int> times = Builder<int>::start(&arena);
 times.push(31);
 times.push(12);
 times.push(25);
-times.as_slice_mut().sort();    // in place, before finish or after
+sort::sort(times.as_slice_mut());    // in place, before finish or after
 times.finish();
 assert(times.data()[0] == 12 && times.data()[2] == 31);
 ```

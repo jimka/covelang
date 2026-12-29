@@ -402,7 +402,7 @@ int main(int argc, char **argv) {
     }
 
     if (e.failed()) {
-        stderr.printf("logstats: %s\n", error::message(e));
+        stderr.printf("logstats: %s\n", e.message());
 
         return 1;
     }

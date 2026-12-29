@@ -78,8 +78,8 @@ literal or a `String`, and `String`'s `compare_key` orders against a `Str` by wo
 
 - A failed allocation returns `(Error){ error::OUT_OF_MEMORY, error::STD }` and leaves the `String` as it was. The
   result is must-use (spec 6.1), so ignoring it warns, and `-Werror` makes that an error. Nothing aborts. `reserve`
-  also fails for a capacity of `PTRDIFF_MAX` or more. `std::string` passes on `Error`, so `.failed()` needs no other
-  import; the codes and `error::message` need `import std::error;`.
+  also fails for a capacity of `PTRDIFF_MAX` or more. `std::string` passes on `Error`, so `.failed()` and
+  `.message()` need no other import; the codes need `import std::error;`.
 - A `String` keeps the `const Allocator *` it was made with and calls it only to grow and in `free()`, with alignment 1;
   the allocator must outlive it. `free()` keeps the allocator, so the `String` can be reused with it. From an arena of
   `std::mem::arena`, `free()` gives the block back only while it is the arena's latest allocation, and a `String` that

@@ -26,7 +26,7 @@ int main() {
         _, Error e = words.insert(word);
 
         if (e.failed()) {
-            io::printf("%s\n", error::message(e));
+            io::printf("%s\n", e.message());
             words.free();
 
             return 1;

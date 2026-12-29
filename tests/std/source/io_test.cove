@@ -169,7 +169,7 @@ static bool closes_on_exec(io::File *file) {
     test::equal_text((Str){ buffer, 3 }, "sec");
     e = file.read_exact(buffer[:4]);
     test::check(e.is(error::END_OF_FILE, error::STD));
-    test::equal_c_text(error::message(e), "end of file");
+    test::equal_c_text(e.message(), "end of file");
     test::succeeded(file.close());
 }
 

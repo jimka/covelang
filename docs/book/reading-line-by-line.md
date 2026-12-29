@@ -48,7 +48,7 @@ int main(int argc, char **argv) {
     Error e = print_numbered(arg.text);
 
     if (e.failed()) {
-        stderr.printf("Cannot read the file: %s\n", error::message(e));
+        stderr.printf("Cannot read the file: %s\n", e.message());
 
         return 1;
     }

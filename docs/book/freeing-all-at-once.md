@@ -18,7 +18,7 @@ int main() {
     defer arena.release();
 
     if (arena_error.failed()) {
-        stderr.printf("No memory: %s\n", error::message(arena_error));
+        stderr.printf("No memory: %s\n", arena_error.message());
 
         return 1;
     }

@@ -26,7 +26,7 @@ int main() {
     String name, Error e = ask("What is your name?");
 
     if (e.failed()) {
-        stderr.printf("No name: %s\n", error::message(e));
+        stderr.printf("No name: %s\n", e.message());
 
         return 1;
     }

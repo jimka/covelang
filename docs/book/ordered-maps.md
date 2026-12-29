@@ -30,7 +30,7 @@ int main() {
         Error e = table.put(buses[i].time, buses[i].town);
 
         if (e.failed()) {
-            stderr.printf("Cannot add: %s\n", error::message(e));
+            stderr.printf("Cannot add: %s\n", e.message());
 
             return 1;
         }

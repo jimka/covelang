@@ -102,7 +102,7 @@ public declaration of each module, with its signature, its doc comment and its c
 - Threads: std's types lock nothing. A value that one thread changes while another reads or changes it needs a
   [`thread::Mutex`](thread.md) or atomic operations; a value only read may be shared. `mem::heap` may be called from
   any thread, as `malloc` may; an `Arena`, a container, a `String` and a `Builder` belong to one thread at a time.
-  `error::message`'s text is per thread, and `std::io`'s streams lock as C's do.
+  `Error::message`'s text is per thread, and `std::io`'s streams lock as C's do.
 - Walks: a container's elements are walked with `iter()`, which gives read-only elements, or `iter_mut()`, which gives
   writable ones. Each returns a walk, a small value that holds what the loop needs. Its `next()` gives each element's
   address, then null: `auto it = m.iter(); for (const Entry<Str, int> *e = it.next(); e != nullptr; e = it.next())`.

@@ -5,7 +5,7 @@
 /**
  * Failures: `Error`, a code and a domain, which every std function that can fail returns after its values, by the error
  * convention std's modules follow; std's domains, `ERRNO`, `STD` and `RESOLVE`, and its codes; `from_errno` and
- * `from_code`, for a C call that failed; `from_std`, for one of std's codes; and `message`, an error's text.
+ * `from_code`, for a C call that failed; `from_std`, for one of std's codes; and `Error::message`, an error's text.
  *
  * Example:
  * ```cove
@@ -14,7 +14,7 @@
  *
  * void report(const char *what, Error e) {
  *     if (e.failed()) {
- *         io::printf("%s: %s\n", what, error::message(e));
+ *         io::printf("%s: %s\n", what, e.message());
  *     }
  * }
  * ```
@@ -73,7 +73,7 @@ enum : uint32_t {
     RESOLVE = 3,    // `code` is a `getaddrinfo` `EAI_` value (`EAI_NONAME`, `EAI_AGAIN`, …); std::net gives it
 };
 
-/** std's codes, in domain `STD`, numbered from 1 without gaps: each has an entry in `message`'s table. */
+/** std's codes, in domain `STD`, numbered from 1 without gaps: each has an entry in `_message`'s table. */
 enum : int32_t {
     END_OF_FILE = 1,         // a read found no more input
     OUT_OF_MEMORY = 2,       // an allocation failed
@@ -210,37 +210,19 @@ inline Error from_std(int32_t code) {
 }
 
 /**
- * The text of an error. std's texts are `"end of file"`, `"out of memory"`, `"unknown error"`, `"invalid encoding"`,
- * `"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"`, `"null byte in path"`,
- * `"text holds a null byte"`, `"invalid network address"`, `"invalid date or time"` and
- * `"an earlier read or write failed"`.
+ * `Error::message`'s work, on an `Error` by value: `message` is `inline` and calls it, so a caller's `Error` stays in a
+ * register, where a method that is not `inline` would take its address and so put it in memory.
  *
  * Parameters:
  * - `e`: the error.
  *
  * Returns:
- * - `const char *`: `"no error"` for code 0, `strerror`'s for `ERRNO`, std's own for `STD`, `gai_strerror`'s for
- *   `RESOLVE`, else
- *   `error <code> in domain <domain>`, which stays valid until the next such text on the same thread.
+ * - `const char *`: `message`'s result.
  *
  * Cost:
- * A call, then `strerror`, a table read, `gai_strerror`, or `snprintf` into a thread-local buffer.
- *
- * Example:
- * ```cove
- * import std::error;
- * import std::io;
- * import std::libc::assert;
- * import std::libc::string { strlen };
- *
- * error::Error e = { error::OUT_OF_RANGE, error::STD };
- * const char *text = error::message(e);
- * io::stderr.printf("cannot read the port: %s\n", text);    // the program says what it was doing
- *
- * assert(strlen(text) > 0);
- * ```
+ * `message`'s.
  */
-const char *message(Error e) {
+const char *_message(Error e) {
     static const char *const std_messages[] = {
         [END_OF_FILE] = "end of file",
         [OUT_OF_MEMORY] = "out of memory",
@@ -373,5 +355,41 @@ impl Error {
      */
     inline bool is_not_found() const {
         return self.is(ENOENT, ERRNO);
+    }
+
+    /**
+     * The text of the error. std's texts are `"end of file"`, `"out of memory"`, `"unknown error"`,
+     * `"invalid encoding"`, `"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"`,
+     * `"null byte in path"`, `"text holds a null byte"`, `"invalid network address"`, `"invalid date or time"` and
+     * `"an earlier read or write failed"`.
+     *
+     * Returns:
+     * - `const char *`: `"no error"` for code 0, `strerror`'s for `ERRNO`, std's own for `STD`, `gai_strerror`'s for
+     *   `RESOLVE`, else `error <code> in domain <domain>`, which stays valid until the next such text on the same
+     *   thread.
+     *
+     * Cost:
+     * A call, then `strerror`, a table read, `gai_strerror`, or `snprintf` into a thread-local buffer.
+     *
+     * Example:
+     * ```cove
+     * import std::fmt;
+     * import std::io;
+     * import std::libc::assert;
+     * import std::libc::string { strcmp };
+     * import std::types { int64_t };
+     *
+     * int64_t port, fmt::Error e = fmt::parse_int("80a");
+     *
+     * if (e.failed()) {
+     *     io::stderr.printf("cannot read the port: %s\n", e.message());    // the program says what it was doing
+     *     port = 8080;
+     * }
+     *
+     * assert(port == 8080 && strcmp(e.message(), "invalid number") == 0);
+     * ```
+     */
+    inline const char *message() const {
+        return _message(*self);
     }
 }

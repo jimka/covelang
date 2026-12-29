@@ -20,13 +20,12 @@ stays in `std::libc::io` and `std::libc`.
 ```cove
 // notes.cove
 import std::io;
-import std::error;
 
 int main() {
     io::File *file, io::Error e = io::open_file("notes.txt", io::WRITE_NEW);    // fails if notes.txt exists
 
     if (e.failed()) {
-        stderr.printf("notes.txt: %s\n", error::message(e));
+        stderr.printf("notes.txt: %s\n", e.message());
 
         return 1;
     }
@@ -70,7 +69,6 @@ A multi-value call cannot be a condition (spec 6.4), so a read loop takes the re
 ```cove
 // lines.cove
 import std::io;
-import std::error;
 import std::string;
 
 /**
@@ -114,7 +112,7 @@ int main(int argc, char **argv) {
         long lines, io::Error e = count_lines(argv[i].to_str());
 
         if (e.failed()) {
-            stderr.printf("%s: %s\n", argv[i], error::message(e));
+            stderr.printf("%s: %s\n", argv[i], e.message());
             continue;
         }
 
@@ -170,10 +168,10 @@ int main() {
 
 - Errors follow [std::error](error.md): every function that can fail returns its values, then an `io::Error`,
   `(Error){}` on success and on failure `errno`'s code in `error::ERRNO`, read only after the C call failed. A value
-  beside a failed `Error` is what the C call returned (`NULL`, `EOF`, -1 or a short count). `import std::error;`
-  gives `error::message(e)` and the codes. `e.is_not_found()` tests for a missing file, and `import std::libc::errno;`
-  gives the codes for other tests, such as `e.is(EACCES, error::ERRNO)`. A destructuring with `_`,
-  `io::File *f, _ = …;`, drops the `Error` with no warning (spec 6.4).
+  beside a failed `Error` is what the C call returned (`NULL`, `EOF`, -1 or a short count). `e.message()`
+  gives the text, and `import std::error;` the codes. `e.is_not_found()` tests for a missing file, and
+  `import std::libc::errno;` gives the codes for other tests, such as `e.is(EACCES, error::ERRNO)`. A destructuring
+  with `_`, `io::File *f, _ = …;`, drops the `Error` with no warning (spec 6.4).
 - End of file is not an error: `read_byte`, `read_line` and `read_bytes` give `EOF`, an empty `Str` or a short count
   with a success `Error`. They call `ferror` only after the C call reported end of file or an error, so a normal read
   costs its C call and one compare. `read_exact` is the one read for which an early end of file is an error,

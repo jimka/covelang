@@ -55,7 +55,7 @@ int main() {
         bool been_here, Error e = cleaned.insert(robot);
 
         if (e.failed()) {
-            stderr.printf("Cannot add: %s\n", error::message(e));
+            stderr.printf("Cannot add: %s\n", e.message());
 
             return 1;
         }

@@ -19,7 +19,7 @@ import c "pthread.h";
 /** Ends the process with a message naming what failed, when `e` is a failure: a loop cannot go on without it. */
 static void ensure(thread::Error e, const char *what) {
     if (e.failed()) {
-        fprintf(stderr, "thread_test: cannot %s: %s\n", what, error::message(e));
+        fprintf(stderr, "thread_test: cannot %s: %s\n", what, e.message());
         abort();
     }
 }

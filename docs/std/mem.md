@@ -56,7 +56,7 @@ int main() {
     Arena arena, Error e = Arena::reserve((size_t)1 << 30);
 
     if (e.failed()) {
-        io::printf("no arena: %s\n", error::message(e));
+        io::printf("no arena: %s\n", e.message());
 
         return 1;
     }

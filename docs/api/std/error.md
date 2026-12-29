@@ -4,7 +4,7 @@
 
 Failures: [`Error`](#Error), a code and a domain, which every std function that can fail returns after its values, by the error
 convention std's modules follow; std's domains, [`ERRNO`](#ERRNO), [`STD`](#STD) and [`RESOLVE`](#RESOLVE), and its codes; [`from_errno`](#from_errno) and
-[`from_code`](#from_code), for a C call that failed; [`from_std`](#from_std), for one of std's codes; and [`message`](#message), an error's text.
+[`from_code`](#from_code), for a C call that failed; [`from_std`](#from_std), for one of std's codes; and [`Error::message`](#Error.message), an error's text.
 
 Example:
 
@@ -14,7 +14,7 @@ import std::error { Error };
 
 void report(const char *what, Error e) {
     if (e.failed()) {
-        io::printf("%s: %s\n", what, error::message(e));
+        io::printf("%s: %s\n", what, e.message());
     }
 }
 ```
@@ -368,50 +368,9 @@ int main() {
 
 [lib/std/error.cove:208](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L208)
 
-## <a id="message"></a>`message`
-
-```cove
-const char *message(Error e)
-```
-
-The text of an error. std's texts are `"end of file"`, `"out of memory"`, `"unknown error"`, `"invalid encoding"`,
-`"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"`, `"null byte in path"`,
-`"text holds a null byte"`, `"invalid network address"`, `"invalid date or time"` and
-`"an earlier read or write failed"`.
-
-Parameters:
-
-- `e`: the error.
-
-Returns:
-
-- `const char *`: `"no error"` for code 0, `strerror`'s for [`ERRNO`](#ERRNO), std's own for [`STD`](#STD), `gai_strerror`'s for
-[`RESOLVE`](#RESOLVE), else
-`error <code> in domain <domain>`, which stays valid until the next such text on the same thread.
-
-Cost:  
-A call, then `strerror`, a table read, `gai_strerror`, or `snprintf` into a thread-local buffer.
-
-Example:
-
-```cove
-import std::error;
-import std::io;
-import std::libc::assert;
-import std::libc::string { strlen };
-
-error::Error e = { error::OUT_OF_RANGE, error::STD };
-const char *text = error::message(e);
-io::stderr.printf("cannot read the port: %s\n", text);    // the program says what it was doing
-
-assert(strlen(text) > 0);
-```
-
-[lib/std/error.cove:243](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L243)
-
 ## <a id="impl-Error"></a>`impl Error`
 
-[lib/std/error.cove:284](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L284)
+[lib/std/error.cove:266](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L266)
 
 ### <a id="Error.failed"></a>`Error::failed`
 
@@ -445,7 +404,7 @@ if (e.failed()) {
 assert(port == 8080);
 ```
 
-[lib/std/error.cove:310](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L310)
+[lib/std/error.cove:292](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L292)
 
 ### <a id="Error.is"></a>`Error::is`
 
@@ -484,7 +443,7 @@ if (e.is(error::OUT_OF_RANGE, error::STD)) {
 assert(limit == UINT64_MAX);
 ```
 
-[lib/std/error.cove:343](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L343)
+[lib/std/error.cove:325](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L325)
 
 ### <a id="Error.is_not_found"></a>`Error::is_not_found`
 
@@ -520,4 +479,45 @@ assert(!e.failed());
 assert(settings == "theme=dark");
 ```
 
-[lib/std/error.cove:374](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L374)
+[lib/std/error.cove:356](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L356)
+
+### <a id="Error.message"></a>`Error::message`
+
+```cove
+inline const char *message() const
+```
+
+The text of the error. std's texts are `"end of file"`, `"out of memory"`, `"unknown error"`,
+`"invalid encoding"`, `"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"`,
+`"null byte in path"`, `"text holds a null byte"`, `"invalid network address"`, `"invalid date or time"` and
+`"an earlier read or write failed"`.
+
+Returns:
+
+- `const char *`: `"no error"` for code 0, `strerror`'s for [`ERRNO`](#ERRNO), std's own for [`STD`](#STD), `gai_strerror`'s for
+[`RESOLVE`](#RESOLVE), else `error <code> in domain <domain>`, which stays valid until the next such text on the same
+thread.
+
+Cost:  
+A call, then `strerror`, a table read, `gai_strerror`, or `snprintf` into a thread-local buffer.
+
+Example:
+
+```cove
+import std::fmt;
+import std::io;
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::types { int64_t };
+
+int64_t port, fmt::Error e = fmt::parse_int("80a");
+
+if (e.failed()) {
+    io::stderr.printf("cannot read the port: %s\n", e.message());    // the program says what it was doing
+    port = 8080;
+}
+
+assert(port == 8080 && strcmp(e.message(), "invalid number") == 0);
+```
+
+[lib/std/error.cove:392](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L392)

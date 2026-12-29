@@ -465,7 +465,7 @@ defer sizes.free();
 list::Error e = sizes.extend(limits);
 assert(!e.failed());
 
-size_t at, bool found = sizes.as_slice().search(50);    // what works on a Slice works on a list
+size_t at, bool found = sort::search(sizes.as_slice(), 50);    // what takes a Slice takes a list's
 assert(found && at == 1);
 assert(sizes.as_slice()[1:].len == 2);    // or on a part of one
 ```
@@ -500,7 +500,7 @@ defer times.free();
 list::Error e = times.extend(finish);
 assert(!e.failed());
 
-times.as_slice_mut().sort();    // sorts the list's own elements
+sort::sort(times.as_slice_mut());    // sorts the list's own elements
 assert(times[0] == 12 && times[2] == 31);
 ```
 
@@ -1572,7 +1572,7 @@ defer roll.free();
 list::Error e = roll.extend(dice);
 assert(!e.failed());
 
-roll.as_slice_mut()[1:].sort();    // leaves the first die where it is
+sort::sort(roll.as_slice_mut()[1:]);    // leaves the first die where it is
 assert(roll[0] == 5 && roll[1] == 2 && roll[3] == 6);
 ```
 

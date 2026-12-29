@@ -13,7 +13,6 @@ block. `import std::heap;` gives these names as `heap::name`, and passes on `siz
 ```cove
 // routes.cove
 import std::io;
-import std::error;
 import std::ops;
 import std::heap { Heap };
 
@@ -74,7 +73,7 @@ int main() {
     queue.free();
 
     if (e.failed()) {
-        io::printf("%s\n", error::message(e));
+        io::printf("%s\n", e.message());
 
         return 1;
     }
@@ -112,7 +111,6 @@ same comparator. Here jobs come out by the hour they are due:
 ```cove
 // deadlines.cove
 import std::io;
-import std::error;
 import std::heap;
 import std::ops;
 
@@ -159,7 +157,7 @@ int main() {
     queue.free();
 
     if (e.failed()) {
-        io::printf("%s\n", error::message(e));
+        io::printf("%s\n", e.message());
 
         return 1;
     }

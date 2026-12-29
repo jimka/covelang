@@ -641,30 +641,6 @@ static bool search_gives(Slice<const int> data, int key, size_t at, bool found) 
     }
 }
 
-[[test]] void a_slice_sorts_and_searches() {
-    List<int> v = {};
-
-    for (int i = 3; i > 0; i--) {
-        test::succeeded(v.push(i));
-    }
-
-    // sort() is const, as at() is: the elements are not the slice's own.
-    const Slice<int> all = v.as_slice_mut();
-    all.sort();
-    test::equal<int>(*v.at(0), 1);
-
-    size_t at, bool found = v.as_slice().search(2);
-    test::equal<size_t>(at, 1);
-    test::check(found);
-
-    Slice<int> none = {};
-    none.sort();
-    size_t none_at, bool none_found = none.search(3);
-    test::equal<size_t>(none_at, 0);
-    test::check(!none_found);
-    v.free();
-}
-
 /** The pairs a stable sort sorts, and the order `qsort` gives them by key and id, the oracle. */
 static Pair stable_input[LARGE];
 
@@ -776,17 +752,14 @@ static bool quicksort_stable_with_limit_sorts_stably(size_t limit, Pattern patte
 [[test]] void sort_stable_with_defaults_its_allocator_when_compare_is_named() {
     Pair a[PAIRS];
     Pair b[PAIRS];
-    Pair c[PAIRS];
 
     fill_pairs(a);
     memcpy(b, a, sizeof(a));
-    memcpy(c, a, sizeof(a));
     Error by_position = sort::sort_stable_with<Pair>(a, nullptr, by_key_descending);
     Error by_name = sort::sort_stable_with<Pair>(b, .compare = by_key_descending);
-    Error by_slice = (Slice<Pair>){ c, PAIRS }.sort_stable_with(.compare = by_key_descending);
 
-    test::check(!by_position.failed() && !by_name.failed() && !by_slice.failed());
-    test::check(memcmp(a, b, sizeof(a)) == 0 && memcmp(a, c, sizeof(a)) == 0);
+    test::check(!by_position.failed() && !by_name.failed());
+    test::check(memcmp(a, b, sizeof(a)) == 0);
 }
 
 /** The calls `counting` has had. */
@@ -1014,23 +987,15 @@ static int never_called_pairs([[maybe_unused]] const Pair *a, [[maybe_unused]] c
 [[test]] void a_stable_sort_checks_that_its_scratch_holds_48() {
     int items[8] = {};
     int scratch[47];
-    test::expect_abort("sort_test.cove:1018: the scratch has length 47 and needs at least 48");
+    test::expect_abort("sort_test.cove:991: the scratch has length 47 and needs at least 48");
     sort::sort_stable_scratch<int>(items, scratch, sort::less<int>);
 }
 
 [[test]] void a_stable_sort_checks_that_its_scratch_holds_half() {
     int items[101] = {};
     int scratch[50];
-    test::expect_abort("sort_test.cove:1025: the scratch has length 50 and needs at least 51");
+    test::expect_abort("sort_test.cove:998: the scratch has length 50 and needs at least 51");
     sort::sort_stable_scratch<int>(items, scratch, sort::less<int>);
-}
-
-[[test]] void a_slices_stable_sort_checks_its_scratch() {
-    int items[8] = {};
-    int scratch[47];
-    Slice<int> all = items;
-    test::expect_abort("sort_test.cove:1033: the scratch has length 47 and needs at least 48");
-    all.sort_stable_scratch(scratch, sort::less<int>);
 }
 
 [[test]] void functions_take_an_array_a_part_and_a_list() {
@@ -1064,20 +1029,6 @@ static int never_called_pairs([[maybe_unused]] const Pair *a, [[maybe_unused]] c
     test::check(memcmp(grid, (int[2][3]){ { 3, 2, 1 }, { 4, 5, 6 } }, sizeof grid) == 0);
 }
 
-[[test]] void a_slice_sorts_stably() {
-    prepare_pairs(PAIRS, BELOW_100, by_key_then_id);
-    Slice<Pair> pairs = { stable_output, PAIRS };
-    test::succeeded(pairs.sort_stable(nullptr));
-    test::check(pairs_are_expected(PAIRS));
-
-    prepare_pairs(PAIRS, BELOW_100, by_key_descending_then_id);
-    test::succeeded(pairs.sort_stable_with(nullptr, by_key_descending));
-    test::check(pairs_are_expected(PAIRS));
-
-    Slice<int> none = {};
-    test::succeeded(none.sort_stable(nullptr));
-}
-
 [[test]] void sort_stable_defaults_to_the_heap() {
     int a[] = { 3, 1, 2, 1 };
     test::succeeded(sort::sort_stable<int>(a));
@@ -1089,7 +1040,7 @@ static int never_called_pairs([[maybe_unused]] const Pair *a, [[maybe_unused]] c
         test::succeeded(v.push(50 - i));
     }
 
-    test::succeeded(v.as_slice_mut().sort_stable());
+    test::succeeded(sort::sort_stable(v[:]));
     test::equal<int>(*v.at(0), 1);
     test::equal<int>(*v.at(49), 50);
     v.free();
@@ -1100,13 +1051,13 @@ static int ascending(const int *a, const int *k) {
     return (*a > *k) - (*a < *k);
 }
 
-[[test]] void slice_methods_sort_an_array() {
+[[test]] void functions_sort_parts_of_an_array() {
     int a[] = { 5, 3, 8, 1, 9, 2 };
-    a[:].sort_with(descending);
+    sort::sort_with(a, descending);
     test::check(memcmp(a, (int[]){ 9, 8, 5, 3, 2, 1 }, sizeof a) == 0);
-    a[2:].heapsort(sort::less<int>);
+    sort::heapsort(a[2:], sort::less<int>);
     test::check(memcmp(a, (int[]){ 9, 8, 1, 2, 3, 5 }, sizeof a) == 0);
-    a[:3].small_sort(sort::less<int>);
+    sort::small_sort(a[:3], sort::less<int>);
     test::check(memcmp(a, (int[]){ 1, 8, 9, 2, 3, 5 }, sizeof a) == 0);
 
     int c[40];
@@ -1116,13 +1067,13 @@ static int ascending(const int *a, const int *k) {
         c[i] = (i * 17) % 40;
     }
 
-    c[:].sort_stable_scratch(scratch, sort::less<int>);
+    sort::sort_stable_scratch(c, scratch, sort::less<int>);
 
     for (int i = 0; i < 40; i++) {
         test::equal<int>(c[i], i);
     }
 
-    size_t at, bool found = c[:].search_with<int>(31, ascending);
+    size_t at, bool found = sort::search_with(c, 31, ascending);
     test::equal<size_t>(at, 31);
     test::check(found);
 }

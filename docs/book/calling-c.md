@@ -30,7 +30,7 @@ int main(int argc, char **argv) {
         bool found, Error e = matches(arg.text, "*.txt");
 
         if (e.failed()) {
-            stderr.printf("pick: %s\n", error::message(e));
+            stderr.printf("pick: %s\n", e.message());
 
             return 1;
         }

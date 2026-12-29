@@ -41,7 +41,7 @@ int main() {
     }
 
     if (e.failed()) {
-        stderr.printf("guests.txt: %s\n", error::message(e));
+        stderr.printf("guests.txt: %s\n", e.message());
 
         return 1;
     }

@@ -20,7 +20,6 @@ the paths themselves, with no system call.
 import std::fs;
 import std::path;
 import std::io;
-import std::error;
 import std::string { Str, String };
 import std::types { size_t };
 
@@ -79,7 +78,7 @@ int main(int argc, char **argv) {
     }
 
     if (e.failed()) {
-        stderr.printf("count_sources: %s\n", error::message(e));
+        stderr.printf("count_sources: %s\n", e.message());
 
         return 1;
     }

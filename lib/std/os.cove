@@ -1274,7 +1274,6 @@ static (io::Fd, io::Fd, Error) make_pipe() {
  *
  * Example (not run):
  * ```cove
- * import std::error;
  * import std::fs;
  * import std::io;
  * import std::os;
@@ -1286,7 +1285,7 @@ static (io::Fd, io::Fd, Error) make_pipe() {
  *     e = os::exec(program, args);    // this process is ls from here
  * }
  *
- * io::stderr.printf("cannot run ls: %s\n", error::message(e));    // reached only on failure
+ * io::stderr.printf("cannot run ls: %s\n", e.message());    // reached only on failure
  * os::exit(127);
  * ```
  */

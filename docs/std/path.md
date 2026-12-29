@@ -13,7 +13,6 @@ types they take and return, as `path::Error`, `path::Str` and `path::String`.
 ```cove
 // object_path.cove
 import std::io;
-import std::error;
 import std::path { Str, String };
 
 /**
@@ -53,7 +52,7 @@ int main() {
     path::Error e = object_path("source/net/../lib/x.cove", &object);
 
     if (e.failed()) {
-        stderr.printf("object_path: %s\n", error::message(e));
+        stderr.printf("object_path: %s\n", e.message());
 
         return 1;
     }

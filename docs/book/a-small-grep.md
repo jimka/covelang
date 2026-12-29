@@ -203,7 +203,7 @@ static int search_files(Args *args, Options options) {
         matches += count;
 
         if (e.failed()) {
-            stderr.printf("minigrep: %.*s: %s\n", (int)arg.text.len, arg.text.data, error::message(e));
+            stderr.printf("minigrep: %.*s: %s\n", (int)arg.text.len, arg.text.data, e.message());
             failed = true;
         }
     }

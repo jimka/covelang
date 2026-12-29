@@ -45,7 +45,7 @@ int main() {
         Error push_error = prices.push(price);
 
         if (push_error.failed()) {
-            stderr.printf("Cannot add: %s\n", error::message(push_error));
+            stderr.printf("Cannot add: %s\n", push_error.message());
 
             return 1;
         }

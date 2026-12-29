@@ -115,6 +115,10 @@ Not the user's; open to change (`plans/implemented/loop-variable-types.md`):
 - Three questions in this order decide a loop variable's type: whether it is used in a subscript or passed as a `size_t`, else `int`; whether the code needs it as an `int`, then `int` without a cast; otherwise `size_t`. An example imports `size_t` only where no import of its own brings it.
 - No check in `make test` keeps the rule: the second question is a judgement about what the code means, and the index does not record which uses are subscripts.
 
+Not the user's wording; open to change (`plans/implemented/error-message-and-sort-forms.md`). The user was told that a rule would be written, and did not object (2026-12-29):
+
+- A function that works on one value of a struct type is a method of that type, as `e.message()`. A function on text or on a slice stays a function, since a literal or an array converts to a parameter but not to a receiver, and so does one that needs its module's name to say what it does, as `path::join`. A new function gets one of the two forms, not both. std still has second forms from before the rule: `string::view(text)` beside `text.to_str()`, and `std::io`'s short forms for standard output, such as `io::write(text)` beside `stdout.write(text)`.
+
 ## Known gaps
 
 - `std::posix::stat::getumask` and `std::posix::in::bindresvport6` have no example: glibc declares them, `getumask` under `-D_GNU_SOURCE` only, and defines neither, so a program that calls one does not link (`gap:declared-but-not-defined`) (glibc 2.39, 2026-12-24).

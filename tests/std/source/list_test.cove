@@ -412,7 +412,7 @@ static List<int> three_digits() {
 
     // GUARD_SIZE bytes hold 262144 ints; the failed push changes nothing.
     test::equal<size_t>(n, 262144);
-    test::equal_c_text(error::message(e), "out of memory");
+    test::equal_c_text(e.message(), "out of memory");
     test::equal<size_t>(w.len(), 262144);
     test::equal<int>(w.data()[w.len() - 1], 262143);
     test::equal<size_t>(w.capacity(), 262144);

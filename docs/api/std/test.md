@@ -249,7 +249,7 @@ Returns:
 
 Cost:  
 A compare. An outcome other than [`PASSED`](#PASSED) adds C's `fflush` of `stdout`; for a failure no report printed yet, one
-to four `fprintf`s to `stderr` and, after a failed [`succeeded`](#succeeded), what [`error::message`](error.md#message) costs; for [`FATAL`](#FATAL), `_Exit`.
+to four `fprintf`s to `stderr` and, after a failed [`succeeded`](#succeeded), what [`Error::message`](error.md#Error.message) costs; for [`FATAL`](#FATAL), `_Exit`.
 The C library decides the costs of `fflush`, `fprintf` and `_Exit`.
 
 Example:
@@ -385,7 +385,7 @@ int main() {
 [[discardable]] Outcome succeeded(Error e)
 ```
 
-Stops the test, with the error's message, if an error is a failure. The message is `error::message(e)`.
+Stops the test, with the error's message, if an error is a failure. The message is `e.message()`.
 
 Parameters:
 

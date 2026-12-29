@@ -80,7 +80,7 @@ int main() {
     int n, Error e = shortest();
 
     if (e.failed()) {
-        io::printf("%s\n", error::message(e));
+        io::printf("%s\n", e.message());
 
         return 1;
     }
@@ -99,7 +99,7 @@ It prints:
 
 The elements run from the front to the end of the block, then on from its start. `d.as_slices()` gives the two runs,
 front to back, the second empty unless the elements wrap. `d.make_contiguous()` moves them into one run without
-allocating and returns it, so `d.make_contiguous().sort()` sorts a deque with [std::sort](sort.md) imported.
+allocating and returns it, so `sort::sort(d.make_contiguous())` sorts a deque with [std::sort](sort.md) imported.
 
 [The `std::deque` reference](../api/std/deque.md) gives each name.
 

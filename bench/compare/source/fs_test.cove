@@ -46,7 +46,7 @@ static constexpr uint64_t NORMALIZED_BYTES = 17 + 25 + 17 + 16 + 39 + 33 + 27 + 
 /** Ends the process with a message naming what failed, when `e` is a failure: a loop cannot go on without its files. */
 static void ensure(fs::Error e, const char *what) {
     if (e.failed()) {
-        fprintf(stderr, "fs_test: cannot %s: %s\n", what, error::message(e));
+        fprintf(stderr, "fs_test: cannot %s: %s\n", what, e.message());
         abort();
     }
 }

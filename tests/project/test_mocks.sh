@@ -740,7 +740,7 @@ static ssize_t no_write([[maybe_unused]] int fd, [[maybe_unused]] const void *p,
 static void *no_memory([[maybe_unused]] size_t size) { return nullptr; }
 static char *no_text([[maybe_unused]] int code) { return nullptr; }
 static bool succeeds([[maybe_unused]] const error::Error *e) { return false; }
-static const char *no_message([[maybe_unused]] error::Error e) { return nullptr; }
+static const char *no_message([[maybe_unused]] const error::Error *e) { return nullptr; }
 
 static void mock_all() {
     test::mock(fprintf, no_print);
@@ -752,7 +752,7 @@ static void mock_all() {
     test::mock(malloc, no_memory);
     test::mock(strerror, no_text);
     test::mock(error::Error::failed, succeeds);
-    test::mock(error::message, no_message);
+    test::mock(error::Error::message, no_message);
 }
 
 [[test]] void check_fails() { mock_all(); test::check(test::opaque<int>(1) == 2); }

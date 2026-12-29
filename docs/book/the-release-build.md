@@ -25,7 +25,7 @@ int main(int argc, char **argv) {
     int64_t lines, Error e = fmt::parse_int(arg.text);
 
     if (e.failed()) {
-        stderr.printf("big_log: %s\n", error::message(e));
+        stderr.printf("big_log: %s\n", e.message());
 
         return 2;
     }

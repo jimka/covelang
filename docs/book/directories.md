@@ -54,7 +54,7 @@ int main(int argc, char **argv) {
     int64_t total, Error e = total_size(arg.text);
 
     if (e.failed()) {
-        stderr.printf("Cannot add up: %s\n", error::message(e));
+        stderr.printf("Cannot add up: %s\n", e.message());
 
         return 1;
     }

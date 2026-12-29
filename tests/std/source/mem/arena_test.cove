@@ -534,7 +534,7 @@ static const size_t COPY_LENGTHS[] = { 1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 64 };
     more, e = sa.allocate(1, 16);
     test::check(more == nullptr);
     test::check(e.is(OUT_OF_MEMORY, STD));
-    test::equal_c_text(error::message(e), "out of memory");
+    test::equal_c_text(e.message(), "out of memory");
 
     more, e = sa.resize(all, GUARD_SIZE, GUARD_SIZE + 1, 16);
     test::check(more == nullptr);
