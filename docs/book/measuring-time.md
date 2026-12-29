@@ -5,7 +5,6 @@ Another program is making a report, and yours needs the file. It should wait, bu
 ```cove
 // await.cove
 import std::cli { Arg, Args };
-import std::error { Error };
 import std::fs;
 import std::io;
 import std::string { Str };
@@ -17,19 +16,15 @@ constexpr time::Duration LIMIT = 500 * time::MILLISECOND;
 bool wait_for_file(Str path) {
     time::Instant start = time::Instant::now();
 
-    while (true) {
-        _, Error e = fs::metadata(path);
-
-        if (!e.failed()) {
-            return true;
-        }
-
+    while (!fs::exists(path)) {
         if (start.elapsed() >= LIMIT) {
             return false;
         }
 
         time::sleep(10 * time::MILLISECOND);
     }
+
+    return true;
 }
 
 int main(int argc, char **argv) {
@@ -63,7 +58,7 @@ $ cove run await.cove report.txt
 The file is there
 ```
 
-`fs::metadata` tells about a file, and fails as long as there is none. That is all this program needs to know. It can't tell whether the other program is done writing.
+`fs::exists` tells whether there is something with that name, a file or a directory. It also says no when your program isn't allowed to look. And it can't tell whether the other program is done writing.
 
 ## A clock that only goes forward
 

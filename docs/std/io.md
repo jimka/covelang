@@ -379,28 +379,28 @@ buffer is in its frame rather than in every caller's.
 Code that calls C with a path of its own does the same:
 
 ```cove
-// exists.cove
+// readable.cove
 import std::io;
 import std::posix::unistd;
 
 /**
- * Whether a file exists.
+ * Whether the user who started the program may read a file.
  *
  * Parameters:
  * - `path`: the file's path.
  *
  * Returns:
- * - `bool`: true when it exists; false too for a path that `to_c_path` refuses.
+ * - `bool`: true when the user may; false too for a path that `to_c_path` refuses.
  */
-bool exists(io::Str path) {
+bool readable(io::Str path) {
     io::PathBuffer buffer;
     const char *c_path, io::Error e = io::to_c_path(path, &buffer);
 
-    return !e.failed() && access(c_path, F_OK) == 0;
+    return !e.failed() && access(c_path, R_OK) == 0;
 }
 
 int main() {
-    return exists("/") ? 0 : 1;
+    return readable("/") ? 0 : 1;
 }
 ```
 

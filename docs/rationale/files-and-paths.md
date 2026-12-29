@@ -24,11 +24,21 @@ A path is a `Str` too, as Zig's and Go's are. A function that takes one copies i
 
 `std::path` works on a path's text alone, with no system call. Its splitting functions return views into the path, and `join` and `normalize` write a `String` from the caller's allocator, so a program that builds paths in an arena passes the arena. `std::fs` holds every operation by path. `fs::read_file` reads a whole file with one allocation of its exact size, as Rust's `std::fs::read` does, since a compiler reads every source, cache and record that way. `fs::Dir` walks one directory level, and a program recurses itself, so each of its own rules, such as which links to follow, is an `if` in its own loop. Every POSIX name `std::fs` uses comes from the system's headers, which Cove reads with `_DEFAULT_SOURCE`, so each system's values hold.
 
+`fs::exists` returns a `bool` and no `Error`. Its caller wants a yes or a no, and one that needs the reason calls `fs::metadata`. It asks as the effective user, as opening a file does. C's `access` asks as the real user, and in a set-user-ID program the two differ.
+
 **Cost.** A path costs a `memchr` and a `memcpy` of its bytes, about 6 ns, and 4 KiB of stack in the frame of the function that takes it. That function is not `inline`, so that its callers' frames stay small. A write tests the text's length, which the C compiler drops for a literal, and `read_line` adds a `strlen`.
 
 A `FileWriter` is 40 bytes on 64-bit targets, with the caller's buffer beside it. Its write is a compare and a `memcpy`, and its byte a compare and a store, with a call of an out-of-line function when the buffer must drain. A drain is one `write(2)` per buffer, after an `fflush` and a lock of the stream, which cost no system call when nothing else wrote to it. `std::io` reads `unistd.h` for it: about 30 to 40 ms of a cold build's first header read, and nothing once the header cache holds it (plan `std-filewriter-drain`'s measurements).
 
 `fs::read_file` costs `open`, `fstat`, two `read`s and `close` for a regular file, with one allocation of the size `fstat` reports; the second `read`, of up to 32 bytes into a stack array, tells that the file ended. A file whose size the system does not report, such as a pipe, grows its `String` by doubling. A `Dir` entry costs one `readdir`, which reads many entries per system call, and its kind comes from the listing with no `stat`. Its metadata cost one `fstatat` and no path. `fs::remove_all` costs, per directory, an `openat`, the C library's `fdopendir` with its `fstat` and two `fcntl` calls, and an `unlinkat`, and per other entry an `unlinkat`. It builds no path, so depth has no path-length limit, only the process's limit of open descriptors.
+
+`fs::exists` costs the path's copy and one `faccessat`. That call is faster than the `fstatat` of `fs::metadata` where the file exists, and as fast where it does not (2026-12-29, Ryzen 9 7900, WSL2, the best of 15 runs of 100,000 calls):
+
+| Path | `faccessat` | `fstatat` |
+| --- | --- | --- |
+| `/etc/passwd` | 899 ns | 1,103 ns |
+| `/usr/share/doc` | 939 ns | 1,126 ns |
+| `/no-such-file` | 673 ns | 661 ns |
 
 **Not chosen.**
 
@@ -55,7 +65,7 @@ A `FileWriter` is 40 bytes on 64-bit targets, with the caller's buffer beside it
 - Re-exporting all of `stdio.h` from `std::io`: `std::io` is an API of its own, so it passes on only the six names that its functions and methods need with no other import (`FILE`, `stdout`, `EOF`, `size_t`, …).
 - A path type for `std::path`, or its functions as `Str` methods: a path is one use of a `Str`, and `parent` and `extension` would appear on every string in completion wherever `std::path` is imported. The module prefix carries the meaning: `path::parent(p)`.
 - A recursive walk in `std::fs`, as C++'s `recursive_directory_iterator`: a compiler's walks differ in following links, skipping unreadable directories, pruning names and detecting loops, so std would need an option for each. With one level in std, each rule is an `if` in the caller's recursion.
-- A function of its own for new files, or an `exists` to call first: the function would need a twin for `io::File` and another for reading and writing, where a mode serves `io::open_file`, `fs::open` and `fs::write_file`. Between an `exists` and the creation, another program can make the file.
+- A function of its own for new files, or a call of `fs::exists` before making one: the function would need a twin for `io::File` and another for reading and writing, where a mode serves `io::open_file`, `fs::open` and `fs::write_file`. Between an `exists` and the creation, another program can make the file. `fs::exists` is for asking, not for guarding a creation.
 - A modification time in `fs::Metadata`: nothing in the compiler compares times, only content digests, and std has no wall-clock type yet to give one a meaning. A later change can add the field.
 - Metadata of a link itself from `Dir::metadata`, as Rust's `DirEntry::metadata` gives: `fs::metadata` follows links, and one name would mean two things. `entry.kind` already says `SYMLINK`, and the link's size is only the length of the path it holds. What the link leads to would again need a path built by hand.
 - `remove_all` by path, building each child's path and calling `unlink` and `rmdir` on it: a link that replaces a directory between the check of its kind and the removal of its contents is followed, and files outside the tree are removed, as in Rust's CVE-2022-21658. Removing through each directory's descriptor, with `O_NOFOLLOW`, never enters a link.
