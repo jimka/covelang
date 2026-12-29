@@ -27,6 +27,7 @@ struct InferredTypeArgs {
     std::vector<size_t> by;              // per parameter: the index in Expr::args of the argument that decided it
     std::vector<bool> fixed;             // per parameter: decided by the first pass, which the second does not change
     std::vector<std::pair<size_t, size_t>> fitting;  // per fitted constant: its index in Expr::args, its parameter's
+    std::vector<size_t> objects{};       // the arguments that have an address where their parameter is a pointer
     size_t clash = SIZE_MAX;              // the first parameter two arguments decide differently
     size_t clash_by = 0;                  // the second of those arguments, an index in Expr::args
     const SemType *clash_type = nullptr;  // the type it gives
@@ -166,6 +167,10 @@ bool Checker::infer_type_args(const Expr &call, const SemType *function, const s
 
             if (pass != (container != nullptr ? 1 : decides_late(arg) ? 2 : 0)) {
                 continue;
+            }
+
+            if (is_pointer(params[at]) && !is_pointer(_types.decayed(arg->sem)) && !address_example(arg).empty()) {
+                inferred.objects.push_back(i);
             }
 
             size_t fitted = pass == 2 ? own_index(own, _types.without_quals(params[at])) : SIZE_MAX;
@@ -328,6 +333,28 @@ std::string undecided_by_bounds(const ImplTable &table, TypeTable &types, const 
     return "it has no default";
 }
 
+/** The addresses of the arguments `objects` of `call`, or "" where the call with them, checked, has a problem. */
+std::string Checker::call_with_addresses(const Expr &call, const std::vector<size_t> &objects) {
+    auto copy = [this](const Expr &expr) { return &(*made_expr(expr.kind, expr.loc) = expr); };
+    Expr *tried = copy(call);
+    tried->lhs = copy(*call.lhs);
+    tried->sem = tried->lhs->sem = nullptr;
+    std::string shown;
+
+    for (size_t i : objects) {
+        Expr *address = tried->args.edit()[i] = made_expr(ExprKind::Unary, call.args[i]->loc);
+        address->op = "&";
+        address->lhs = call.args[i];
+        shown += (shown.empty() ? "" : " and ") + address_example(call.args[i]);
+    }
+
+    std::vector<Diagnostic> found;
+    DiagnosticScope scope(found, loc_at(*call.loc.file, call.begin), loc_at(*call.loc.file, call.end));
+    Scoped allowed(_at.multi_value_call, tried);
+
+    return !shown.empty() && !is_unknown(check_expr(tried)) && found.empty() ? shown : "";
+}
+
 /**
  * Finish the inference of `inferred` for `call` of the function `name` (spec 8.3): each parameter no argument decided
  * takes its default; then the first of these is reported, with the call to write: an argument whose type Cove cannot
@@ -366,9 +393,10 @@ bool Checker::settle_type_args(const Expr &call, InferredTypeArgs &inferred, con
         return "'" + name + "<" + list + ">(…)'";
     };
 
-    auto fail = [&](const Loc &loc, size_t i, const std::string &why) {
+    auto fail = [&](const Loc &loc, size_t i, const std::string &why, const std::string &addresses = "") {
         error(loc, "cannot infer type parameter '" + inferred.own[i].name.name + "' of '" + name + "': " + why +
-                       "; write the type arguments after its name, as in " + example() + " (spec 8.3)");
+                       (addresses.empty() ? "; write the type arguments after its name, as in " + example()
+                                          : "; where the parameter is a pointer, pass " + addresses) + " (spec 8.3)");
 
         return false;
     };
@@ -398,7 +426,8 @@ bool Checker::settle_type_args(const Expr &call, InferredTypeArgs &inferred, con
         auto open = static_cast<size_t>(missing - types.begin());
 
         return fail(callee_ident(&call).loc, open,
-                    "no argument decides it, and " + undecided_by_bounds(_impls, _types, inferred.own, types, open));
+                    "no argument decides it, and " + undecided_by_bounds(_impls, _types, inferred.own, types, open),
+                    call_with_addresses(call, inferred.objects));
     }
 
     for (size_t i = 0; i < types.size(); i++) {

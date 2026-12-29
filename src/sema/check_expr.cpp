@@ -627,15 +627,13 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
                         : address(to) ? "only a pointer or a null pointer constant converts to a pointer without a cast"
                                       : "a pointer converts to no number but a 'bool' without a cast") +
                        (cast ? cast_example(written, source_type(_program, *_at.module, to)) : "") + " (C23 6.5.17.2)");
-        bool plain = is_pointer(to) && written != nullptr && !uses_macro(written);
-        const Expr *bare = plain ? strip_parens(written) : nullptr;
-        bool address_of = plain && bare->kind == ExprKind::Unary && bare->op == "&";
+        const Expr *bare = written != nullptr ? strip_parens(written) : nullptr;
+        bool address_of = is_pointer(to) && bare != nullptr && !uses_macro(bare) && bare->kind == ExprKind::Unary &&
+                          bare->op == "&";
         const SemType *meant = address_of ? _types.decayed(bare->lhs->sem) : from;
 
-        // `f(n)` for an `int *` parameter usually means `&n`, and `f(&array)` means `array`, which a cast is not.
-        if (plain && bare->kind == ExprKind::Name && !is_value(bare) && adds_qualifiers(bare->sem, to->base)) {
-            note(loc, "the address of '" + bare->name.spelling() + "' is '&" + bare->name.spelling() + "'");
-        } else if (address_of && is_pointer(meant) && adds_qualifiers(meant->base, to->base)) {
+        // `f(&array)` means `array`, which a cast is not.
+        if (address_of && is_pointer(meant) && adds_qualifiers(meant->base, to->base)) {
             note(loc, "without the '&', the value has the type '" + describe_type(_types.without_quals(meant)) + "'");
         }
 
@@ -699,13 +697,17 @@ std::string Checker::composed_part(const Expr *value, const SemType *target) {
 
 /**
  * Convert `value` to `target` (convert_to_item) and check the conversion (check_conversion), an error at `loc`, with a
- * note showing a part it composes that would convert (composed_part), one saying why the value is no slice where the
- * target is one, and one that shows the element where that converts (note_element, spec 7.14); `argument` for an
- * argument of a call. True after an error, as check_conversion.
+ * note showing its address (address_example) or a part it composes (composed_part) where that converts, one saying why
+ * the value is no slice where the target is one, and one that shows the element where that converts (note_element, spec
+ * 7.14); `argument` for an argument of a call. True after an error, as check_conversion.
  */
 bool Checker::convert_value(Expr *value, const SemType *target, const Loc &loc, bool argument) {
     convert_to_item(value, target);
     bool refused = check_conversion(target, value->sem, loc, argument, value);
+
+    if (refused && is_pointer(target) && adds_qualifiers(value->sem, target->base) && !address_example(value).empty()) {
+        note(loc, "the address of '" + address_example(value).substr(2) + " is " + address_example(value));
+    }
 
     if (std::string part = refused ? composed_part(value, target) : ""; !part.empty()) {
         note(loc, "a struct does not convert to one that it composes; write its part, " + part + " (spec 5.6)");
@@ -2714,8 +2716,7 @@ const SemType *Checker::member_target(Expr *expr, const SemType *object) {
 
     const SemType *target = object;
 
-    while (target->kind == SemKind::Pointer) {
-        target = target->base;
+    for (expr->auto_derefs = 0; target->kind == SemKind::Pointer; target = target->base) {
         expr->auto_derefs++;
     }
 

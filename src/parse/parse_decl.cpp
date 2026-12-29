@@ -454,7 +454,7 @@ void Parser::parse_one_declarator(DeclGroup *group, DeclContext ctx) {
             return;
         }
 
-        reject_declarator_list(ctx);
+        reject_declarator_list(*decl, ctx);
     }
 
     expect_semicolon("after declaration");
@@ -462,16 +462,27 @@ void Parser::parse_one_declarator(DeclGroup *group, DeclContext ctx) {
 }
 
 /**
- * Reject the `,` at the cursor, which would start a second declarator (spec 7.3).
+ * Reject the `,` at the cursor, which would start a second declarator (spec 7.3) after `decl`, also showing the
+ * destructuring assignment that `int b, e = f();` may mean with a local `e`.
  *
  * @param ctx - where the declaration appears; in the first clause of a `for`, the hint says to declare the other
  * names before the loop, since the clause holds only one declaration.
  */
-void Parser::reject_declarator_list(DeclContext ctx) const {
+void Parser::reject_declarator_list(const Decl &decl, DeclContext ctx) const {
     std::string name = name_after_comma();
     bool in_for = ctx == DeclContext::ForInit;
     std::string what = !name.empty() ? "'" + name + "'" : in_for ? "the other names" : "each name";
     std::string where = in_for ? " before the loop" : " in a separate declaration";
+    size_t value = declarator_name(1) + 2;  // after its `=`
+    std::string_view rest = std::string_view(peek().loc.file->text).substr(peek(value).loc.offset);
+    std::string call(rest.substr(0, rest.find_first_of("( ;\n[+-*/%&|^") + 1));
+    bool settable = !decl.has_init && decl.type->quals == 0 && decl.type->kind != TypeKind::Array &&
+                    decl.type->kind != TypeKind::Inferred && decl.group->storage == 0 && ctx == DeclContext::Block;
+
+    if (settable && local_is_type(name) == false && at("=", value - 1) && at_identifier(value) && call.ends_with('(')) {
+        where += ", or, if '" + call + "…)' returns a value for each name, declare '" + decl.name.name +
+                 "' alone and then write '" + decl.name.name + ", " + name + " = " + call + "…);'";
+    }
 
     fail_here("a declaration declares only one name in Cove (spec 7.3); declare " + what + where);
 }
@@ -547,7 +558,7 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
             // Pass 1 skipped to the `;`, so pass 2 finds a second declarator (spec 7.3); a body leaves its `,` to
             // parse_one_declarator, as it may go on with a destructuring (spec 6.3).
             if (!p._in_body && p.at(",")) {
-                p.reject_declarator_list(ctx);
+                p.reject_declarator_list(*decl, ctx);
             }
         });
     }

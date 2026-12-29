@@ -1,0 +1,92 @@
+// A value for a pointer to its type: the message shows its address only where that converts and, in a call whose type
+// arguments are inferred, where the whole call is then right (spec 7.1, 8.3).
+import c "values.h";
+
+trait Named { int id() const; }
+struct Low { int n; int bits : 3; int cells[2]; Low *next; };
+struct Box<T> { T value; };
+struct Pair { Low first; Low second; };
+
+impl Named for Low { int id() const { return self.n; } }
+impl Low {
+    void method<T>(T *value) { self.n = value != nullptr; }
+    static void function<T>(T *value) { (void)value; }
+}
+
+void low_of(Low *p) { p.n++; }
+void box_of(Box<int> *p) { p.value++; }
+void int_of(int *p) { *p = 1; }
+void any<T>(T *p) { (void)p; }
+void box<T>(Box<T> *p) { (void)p; }
+void swap<T>(T *a, T *b) { (void)a; (void)b; }
+void with<T>(T *a, T b) { (void)a; (void)b; }
+void bounded<T: Named>(T *a) { (void)a; }
+void counted<T>(const T *a, int n) { (void)a; (void)n; }
+void nested<T>(T **a) { (void)a; }
+void defaulted<T, U = int>(T *a, U *b = nullptr) { (void)a; (void)b; }
+(int, bool) several<T>(T *a) { return a != nullptr, true; }
+T *same<T>(T *p) { return p; }
+Low made() { return (Low){}; }
+
+void converted(Low low, Box<int> number, Low *p) {
+    const Low fixed = {};
+    Pair pair = {};
+    float<4> lanes = {};
+    low_of(low);
+    low_of(pair.first);
+    low_of(p.next.next[0]);
+    box_of(number);
+    int_of(low.cells[1]);
+    Low *kept = low;
+    kept = pair.second;
+    // None: a value without an address, a const object, another type, a bit-field, a macro.
+    low_of(made());
+    low_of(fixed);
+    low_of(number);
+    int_of(low.bits);
+    int_of(MACRO_OF(low.n));
+    (void)lanes;
+}
+
+void inferred(Low low, Box<int> number, Low *p) {
+    const Low fixed = {};
+    Pair pair = {};
+    int n = 1;
+    any(low);
+    any(fixed);
+    any((low));
+    any(p.next.cells[0]);
+    box(number);
+    swap(pair.first, pair.second);
+    swap(p, low);
+    with(low, low);
+    bounded(low);
+    counted(low, 3);
+    low.method(low);
+    p.method(n);
+    Low::function(low);
+    any(.p = low);
+    int a, bool ok = several(low);
+    any(same(low));
+    defaulted(low);
+    // None: the call would still be wrong.
+    any(made());
+    any(5);
+    any(low.bits);
+    box(low);
+    swap(low, n);
+    swap(low, fixed);
+    bounded(n);
+    counted(low, "text");
+    nested(low);
+}
+
+void generic<T: Named>(T value, T *p) {
+    any(value);
+    bounded(value);
+    bounded(p);
+}
+
+int main() {
+    return 0;
+}

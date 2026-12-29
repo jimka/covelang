@@ -369,6 +369,9 @@ bool uses_macro(const Expr *expr);
 /** Advice to cast `value` to the pointer type `source` spells, `, as in '(int *)n'`; "" without a `source`. */
 std::string cast_example(const Expr *value, const std::optional<std::string> &source);
 
+/** How a message writes the address of `value`, checked, `'&x.a'`; "" for what has none, a macro or one over lines. */
+std::string address_example(const Expr *value);
+
 /**
  * How a note writes the struct that `value` is or points to, so that `.` may follow, or with `pointee` `[`: `x` for `x`
  * and `&x`, `(*p)` for an array or, with `pointee`, a pointer, in parentheses what needs them, `(…)` for lines or a `?.`.
@@ -547,6 +550,8 @@ private:
         const Decl *in_header = nullptr;
         /** Whether the expressions being checked are in `in_header`'s initializer, which only a definition prints. */
         bool in_initializer = false;
+        /** The `constexpr` object whose initializer is checked, until a value in it is refused (spec 7.1); or null. */
+        const DeclGroup *constexpr_object = nullptr;
         /** True while the expressions of an `[[inline]]` statement are checked. */
         bool in_inline_statement = false;
         /** The one call the statement being checked may hold with several values (spec 6.4), or null. */
@@ -615,6 +620,7 @@ private:
     void check_base_exprs(Type *type);     // mirrors Resolver::resolve_base
     void check_tag(TagDecl *tag);          // member groups and enumerator values
     void check_initializer(Initializer *init, const SemType *target);
+    void refuse_constexpr_address(const Expr *value, const SemType *target);
     void check_stmt(Stmt *stmt);
     const Decl *header_declaration(const Decl &decl);
     void report_repeated_tag(const Decl &decl);
@@ -825,6 +831,7 @@ private:
     // check_infer.cpp: type-argument inference (spec 8.3)
     bool infer_type_args(const Expr &call, const SemType *function, const std::vector<TypeParam> &own,
                          const Decl &names, std::vector<const SemType *> &out);
+    std::string call_with_addresses(const Expr &call, const std::vector<size_t> &objects);
     bool settle_type_args(const Expr &call, InferredTypeArgs &inferred, const std::string &name,
                           std::vector<const SemType *> &out);
     bool decides_late(const Expr *arg);

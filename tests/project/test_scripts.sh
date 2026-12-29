@@ -167,6 +167,83 @@ fds=$("$COVE" run fds.cove)
 fds=$(env -u XDG_CACHE_HOME HOME=/dev/null TMPDIR="$PWD/tmp" "$COVE" run fds.cove)
 [[ $fds == *' 0 -> '* && $fds != *bin/fds* ]] || { printf '%s\n' "$fds"; exit 1; }
 
+# A program built with ThreadSanitizer, whose runtime starts it again where the addresses are too random for it or the
+# stack has no limit, runs from the cache and from a temporary directory, with its name, exit status and signal. A run
+# may miss the race that `race` asks for, so only the program's own ending or the report's status, 66, is required.
+cat >threads.cove <<'END'
+import std::io;
+import std::error;
+import std::libc;
+import std::string;
+import std::thread;
+
+struct Adder {
+    int *total;
+};
+
+impl thread::Task for Adder {
+    void run() {
+        *self.total += 1;
+    }
+}
+
+int main(int argc, char **argv) {
+    int totals[2] = { 0 };
+    bool race = argc > 1 && string::view(argv[1]) == "race";
+    Adder first = { &totals[0] };
+    Adder second = { &totals[race ? 0 : 1] };
+    thread::Thread a, error::Error e = thread::spawn(&first);
+    thread::Thread b, error::Error f = thread::spawn(&second);
+
+    if (e.failed() || f.failed()) {
+        return 1;
+    }
+
+    a.join();
+    b.join();
+
+    if (argc > 1 && !race) {
+        abort();
+    }
+
+    io::printf("%s %d\n", argv[0], argc);
+
+    return 3;
+}
+END
+
+# threads PROGRAM...: PROGRAM, which `cove run` of threads.cove is, does as its arguments ask.
+threads() {
+    status=0
+    out=$("$@") || status=$?
+    [[ $status = 3 && $out = 'threads.cove 1' ]]
+    status=0
+    out=$("$@" race 2>race.err) || status=$?
+    [[ $out = 'threads.cove 2' ]]
+    [[ $status = 3 ]] || { [[ $status = 66 ]] && grep -q 'WARNING: ThreadSanitizer: data race' race.err; }
+    status=0
+    (ulimit -Sc 0; exec "$@" abort) 2>/dev/null || status=$?
+    test "$status" = 134
+}
+
+# A machine may lack the runtime or refuse the memory layout it needs, as an empty program shows.
+printf 'int main(void) {\n    return 0;\n}\n' >empty.cove
+if "$COVE" build --cflag -fsanitize=thread empty.cove -o empty >/dev/null 2>&1 && ./empty >/dev/null 2>&1; then
+    for stack in "$(ulimit -Ss)" "$(ulimit -Hs)"; do
+        # AddressSanitizer, in a checked cove, refuses to start with an unlimited stack.
+        (ulimit -Ss "$stack"; "$COVE" help) >/dev/null 2>&1 || continue
+        (
+            ulimit -Ss "$stack"
+            threads "$COVE" run --cflag -fsanitize=thread threads.cove
+            threads env -u XDG_CACHE_HOME HOME=/dev/null TMPDIR="$PWD/tmp" "$COVE" run --cflag -fsanitize=thread \
+                threads.cove
+        )
+        test -z "$(ls -A tmp)"
+    done
+else
+    echo 'skipped: ThreadSanitizer is not available'
+fi
+
 # A program the kernel starts through an interpreter runs, from the cache and from a temporary directory: here a shell
 # script that a linker of the test's writes in place of the executable, as QEMU's user mode starts one built for another
 # architecture through binfmt_misc. A dynamic loader that does not exist is an error saying so.

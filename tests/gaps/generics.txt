@@ -209,3 +209,21 @@ main__Box__with__long__fn__main__down
 main__Box__with__long__fn__main__down__copy__
 main__Box__with__long__fn__main__up
 main__Box__with__long__fn__main__up__copy__
+
+== address-of-a-named-argument
+-- main.cove
+struct Low { int n; }
+
+void take<T>(T *p, int n) {
+    (void)p;
+    (void)n;
+}
+
+int main() {
+    Low low = {};
+    take(.n = 3, .p = low);
+    return 0;
+}
+$ cove check main.cove
+main.cove:10:5: error: cannot infer type parameter 'T' of 'take': no argument decides it, and it has no default; write the type arguments after its name, as in 'take<int>(…)' (spec 8.3)
+[1]

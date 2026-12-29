@@ -1,0 +1,47 @@
+// A call that has an error gets no second one for having no several values (spec 6.3), and a value that is no such call
+// has that one.
+
+struct Low { int n; };
+struct Failure { int code; }
+
+impl Low { (int, Failure) read(int a) { return a, (Failure){}; } }
+
+int single(int a) { return a; }
+(int, Failure) two(int a) { return a, (Failure){}; }
+(T, Failure) made<T>(int a) { T t = {}; return t, (Failure){ a }; }
+
+(int, Failure) returned_undeclared() { return nope(3); }
+(int, Failure) returned_member(Low low) { return low.nope(3); }
+(int, Failure) returned_open() { return made(3); }
+(int, Failure) returned_single() { return single(3); }
+
+void declared(Low low, Low *p) {
+    int a, Failure e = nope(5);
+    int b, Failure f = low.nope(3);
+    int c, Failure g = made(3);
+    int d, Failure h = nope.read(3);
+    int i, Failure j = low.n(3);
+    int k, Failure l = p->read(nope);
+    int m, Failure n = low?.read(3);
+    int o, _ = made<Nope>(3);
+    int q, Failure r = p.read;
+    int s, Failure t = two();
+}
+
+void assigned(Low low) {
+    int a = 0;
+    Failure e = {};
+    a, e = nope(5);
+    a, e = low.nope(3);
+    _, e = made(3);
+}
+
+void no_call_of_several(Low low) {
+    int a, Failure e = low.n;
+    int b, Failure f = single(3);
+    int c, Failure g = (single(3), low.n);
+}
+
+int main() {
+    return 0;
+}

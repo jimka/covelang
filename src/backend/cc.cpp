@@ -586,10 +586,11 @@ int run_captured(const std::vector<std::string> &argv, std::string &out, std::st
     return status;
 }
 
-void exec_program(const std::string &exe, const std::vector<std::string> &argv, const std::string &remove_dir) {
-    // Opened first, so the program still runs once its directory is removed. Not inherited by a program the kernel
-    // starts itself (below).
-    int fd = open(exe.c_str(), O_RDONLY | O_CLOEXEC);
+void exec_program(const std::string &exe, const std::vector<std::string> &argv, const std::string &remove_dir,
+                  bool restarts) {
+    // Opened first, so the program still runs once its directory is removed. Inherited only by a program that an
+    // interpreter starts (below), or that `restarts` by the path the kernel gave it, `/dev/fd/<fd>`.
+    int fd = open(exe.c_str(), O_RDONLY | (restarts ? 0 : O_CLOEXEC));
 
     if (fd < 0) {
         error_general("cannot run '" + exe + "': " + std::strerror(errno));

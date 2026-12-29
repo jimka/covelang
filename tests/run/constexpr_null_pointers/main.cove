@@ -1,0 +1,45 @@
+// A constexpr object holds null pointers and strings in arrays, and what a program writes for one that would hold an
+// address (tests/diagnostics/constexpr_addresses).
+import std::io;
+import std::slice { Slice };
+import std::string { Str };
+import c "values.h";
+
+struct Named { const char *name; int n; };
+
+int number = 1;
+int numbers[3] = { 1, 2, 3 };
+int one() { return 1; }
+
+static const Str STR = "a.txt";
+static const Named ROWS[2] = { [1] = { "a", 1 } };
+static const Slice<int> SLICE = numbers;
+static const char *MACRO = VERSION;
+static int *OBJECT = &number;
+static int (*FUNCTION)() = one;
+
+constexpr char LETTERS[] = "abc";
+constexpr char ROWS_OF_LETTERS[2][4] = { "ab", "cd" };
+constexpr int *NULLPTR = nullptr;
+constexpr int *ZERO = 0;
+constexpr const char *HEADER_NULL = NOTHING;
+constexpr const char *NULL_ROW = NO_ROW;
+constexpr int *COPIED = NULLPTR;
+constexpr int *CANCELLED = &*(int *)0;
+constexpr Str EMPTY = {};
+constexpr Named ONLY_NUMBER = { .n = 3 };
+constexpr Named NULL_NAME = { nullptr, 3 };
+constexpr Named WHOLE = ONLY_NUMBER;
+constexpr Named LITERAL = (Named){ "abc", 3 };
+constexpr char LETTER = "abc"[1];
+constexpr int SIZE = sizeof("abc") + sizeof((Named){ "a", 1 });
+
+int main() {
+    const Str local = "abc";
+    bool null = NULLPTR == ZERO && HEADER_NULL == NULL_ROW && COPIED == CANCELLED && WHOLE.name == NULL_NAME.name;
+    io::printf("%.*s %s %d %s %d %d\n", (int)STR.len, STR.data, ROWS[1].name, SLICE[2], MACRO, *OBJECT, FUNCTION());
+    io::printf("%d %zu %zu %s %c %d %s %s\n", null, local.len, EMPTY.len, LITERAL.name, LETTER, SIZE, LETTERS,
+               ROWS_OF_LETTERS[1]);
+
+    return 0;
+}

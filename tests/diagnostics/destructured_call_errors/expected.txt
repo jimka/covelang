@@ -1,0 +1,22 @@
+main.cove:14:54: error: 'struct Low' has no member named 'nope'
+main.cove:15:41: error: cannot infer type parameter 'T' of 'made': no argument decides it, and it has no default; write the type arguments after its name, as in 'made<int>(…)' (spec 8.3)
+main.cove:16:36: error: 'returned_single' returns 2 values, but this return gives 1 (spec 6.2)
+main.cove:20:28: error: 'struct Low' has no member named 'nope'
+main.cove:21:24: error: cannot infer type parameter 'T' of 'made': no argument decides it, and it has no default; write the type arguments after its name, as in 'made<int>(…)' (spec 8.3)
+main.cove:23:28: error: a call needs a function or a pointer to one, but 'n' has type 'int' (spec 3.4)
+main.cove:24:27: error: 'read' is a method; call it with '.', since '->' keeps its C meaning (spec 4.2)
+main.cove:25:27: error: '?.' needs a pointer, but the operand has type 'struct Low'; use '.' (spec 4.4)
+main.cove:27:26: error: 'read' is a method of 'struct Low'; call it, as in 'x.read()' (spec 3.4)
+main.cove:28:24: error: 'two' takes 1 argument, but 0 were given
+main.cove:35:16: error: 'struct Low' has no member named 'nope'
+main.cove:36:12: error: cannot infer type parameter 'T' of 'made': no argument decides it, and it has no default; write the type arguments after its name, as in 'made<int>(…)' (spec 8.3)
+main.cove:40:27: error: a destructuring declaration needs a call to a function with a return type list (spec 6.3)
+main.cove:41:30: error: a destructuring declaration needs a call to a function with a return type list (spec 6.3)
+main.cove:42:25: warning: result of 'single()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:42:24: error: a destructuring declaration needs a call to a function with a return type list (spec 6.3)
+main.cove:13:47: error: 'nope' is not declared (spec 2.4)
+main.cove:19:24: error: 'nope' is not declared (spec 2.4)
+main.cove:22:24: error: 'nope' is not declared (spec 2.4)
+main.cove:24:32: error: 'nope' is not declared (spec 2.4)
+main.cove:26:21: error: 'Nope' is not a declared type (spec 2.4)
+main.cove:34:12: error: 'nope' is not declared (spec 2.4)
