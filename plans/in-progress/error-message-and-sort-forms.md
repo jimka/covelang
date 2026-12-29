@@ -323,3 +323,12 @@ The existing tests cover all rows but the third, which the prototype showed.
     The rule does not claim that std has one form of everything, because `string::view` and `io::write` each have a second form.
 
 [^rewrite]: In the prototype it rewrote 98 calls in 56 files. The mentions without a call are those of steps 2, 4, 7 and 9.
+
+---
+
+## Implementation Notes
+
+- **One more page named the methods.** `docs/rationale/arrays-as-slices.md` said that std::sort's functions "are also methods of `Slice`", which the plan did not list. The sentence now says that a part of an array or a list is a slice too, as `docs/std/sort.md` does.
+- **More records named them.** The plan choices in `.agents/ssot/array-slices.md` and `slices.md` now say that the methods were removed on 2026-12-29. `ROADMAP.md` names the functions instead. The known gap `mock-below-a-twin` in `.agents/ssot/tests.md` no longer names the method of `sort_stable_scratch`; its case never used it.
+- **`docs/std/error.md`, "Domains".** The plan adds a sentence after the one that introduces the example. The new sentence ends with the colon instead, so that the text still leads into the example.
+- **Machine code, repeated at `--release`** (2026-12-29, x86-64, clang 20): a caller that parses one number and reports a failure, and one that does so in a loop, before and after. With link-time optimization and with `lto = false`, the instructions are the same but for the name `_message`.
