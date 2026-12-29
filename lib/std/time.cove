@@ -90,7 +90,7 @@ static constexpr int64_t SHIFT_SECONDS = (int64_t)SHIFT_DAYS * SECONDS_PER_DAY;
  * time::sleep(1, time::MILLISECOND);    // the work on a frame
  * time::Instant next = time::Instant::now();
  *
- * time::Duration taken = next.since(frame);
+ * time::Duration taken = next - frame;
  * assert(taken >= time::MILLISECOND);
  * ```
  */
@@ -119,7 +119,7 @@ impl Instant {
      *
      * do {
      *     tries++;    // at least one try, then as many as 2 ms allow
-     * } while (time::Instant::now().since(start) < 2 * time::MILLISECOND);
+     * } while (time::Instant::now() - start < 2 * time::MILLISECOND);
      *
      * assert(tries >= 1);
      * ```
@@ -131,39 +131,6 @@ impl Instant {
         (void)clock_gettime(CLOCK_MONOTONIC, &t);
 
         return (Instant){ (int64_t)t.tv_sec * SECOND + t.tv_nsec };
-    }
-
-    /**
-     * The time from another reading to this one.
-     *
-     * Parameters:
-     * - `earlier`: the other reading.
-     *
-     * Returns:
-     * - `Duration`: this reading less `earlier`, negative when `earlier` is the later one.
-     *
-     * Cost:
-     * A subtraction.
-     *
-     * Example:
-     * ```cove
-     * import std::libc::assert;
-     * import std::time;
-     *
-     * time::Instant opened = time::Instant::now();
-     * time::sleep(1, time::MILLISECOND);
-     * time::Instant parsed = time::Instant::now();
-     * time::sleep(1, time::MILLISECOND);
-     * time::Instant done = time::Instant::now();
-     *
-     * time::Duration parse = parsed.since(opened);    // two parts from three readings
-     * time::Duration build = done.since(parsed);
-     * assert(parse + build == done.since(opened));
-     * assert(opened.since(done) < 0);    // the later one as the argument
-     * ```
-     */
-    inline Duration since(Instant earlier) const {
-        return self._ns - earlier._ns;
     }
 
     /**
@@ -190,7 +157,7 @@ impl Instant {
      * ```
      */
     inline Duration elapsed() const {
-        return Instant::now().since(*self);
+        return Instant::now() - *self;
     }
 }
 

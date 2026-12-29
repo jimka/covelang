@@ -40,19 +40,9 @@ static void note_alarm([[maybe_unused]] int signal_number) {
     for (int i = 0; i < 1000; i++) {
         time::Instant after = time::Instant::now();
 
-        test::check(after.since(before) >= 0);
+        test::check(after - before >= 0);
         before = after;
     }
-}
-
-[[test]] void since_is_the_difference_both_ways() {
-    time::Instant a = time::Instant::now();
-
-    time::sleep(1, time::MILLISECOND);
-    time::Instant b = time::Instant::now();
-
-    test::check(b.since(a) >= time::MILLISECOND);
-    test::equal<int64_t>(a.since(b), -b.since(a));
 }
 
 [[test]] void the_difference_of_two_instants_is_signed() {
@@ -100,7 +90,7 @@ static void note_alarm([[maybe_unused]] int signal_number) {
     int64_t wall_ns = (int64_t)wall.tv_sec * time::SECOND + wall.tv_nsec;
 
     // The wall clock counts from 1970, the monotonic clock from the boot: far less than half of it.
-    test::check(time::Instant::now().since((time::Instant){}) < wall_ns / 2);
+    test::check(time::Instant::now() - (time::Instant){} < wall_ns / 2);
 }
 
 [[test]] void sleep_resumes_after_a_signal() {
@@ -424,6 +414,6 @@ static uint64_t random_bits(uint64_t i) {
 [[test]] void format_into_a_buffer_one_byte_short_names_the_line() {
     time::DateTime day = { .year = 2024, .month = 2, .day = 29 };
     char text[time::BUFFER_SIZE - 1];
-    test::expect_abort("time_test.cove:428: the buffer has length 39 and needs at least 40");
+    test::expect_abort("time_test.cove:418: the buffer has length 39 and needs at least 40");
     (void)day.format(text);
 }
