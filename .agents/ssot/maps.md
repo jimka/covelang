@@ -26,6 +26,8 @@ Plan choices of plan `ops-key`, not the user's and open to change (2026-12-24): 
 
 Plan choices of plan `map-get-or-and-compare`, not the user's and open to change (2026-12-28): `get_or` takes `otherwise` by value, is written `inline` and calls `get`, so there is one lookup; no `get_or` that calls a function for the fallback.
 
+Rebuilding (2026-12-29, the user approved the change that `research/collection-speed.md` proposes; its form is open to change): while `_Table::rehash` fills the new table, a group's last control byte counts the group's slots in use up from `EMPTY`, and the bytes still counting are set back to `EMPTY` at the end. `free_slot` loaded the group just after a one-byte store to it, which the processor cannot forward. Growth stays by doubling: growing by four was faster still, but holds up to twice the slots, and `reserve` gives the same where it matters.
+
 ## Known gaps
 
 - Enum keys and pointer keys other than `void *` and `const void *` need what [Hashing](hashing.md) records.
