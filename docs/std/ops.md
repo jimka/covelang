@@ -107,8 +107,8 @@ int main() {
 - Both values are passed by value and must have one type, which the call infers. For a large struct, `a.compare(&b)`
   copies nothing.
 - `ops::compare(name, "ada")` with a `Str name` compares bytes, and a `String` beside a literal passes its view,
-  `name.as_str()`. Two literals are two `const char *`, which compare by address: write
-  `ops::compare<Str>("ada", "bo")`.
+  `name.as_str()`. Two literals are an error, as they would compare by address
+  ([spec 8.3](../spec/8-generics.md#83-type-arguments)): write `ops::compare<Str>("ada", "bo")`.
 - A NaN is neither less nor greater than any number, so comparing one gives 0.
 
 ## Float

@@ -131,6 +131,15 @@ A generic is named with its type arguments, as many as it has parameters, or few
     | `box::max("pear", "apple", less_str)`, `bool less_str(const char *, const char *)` | `max<const char *>`: `less_str` decides |
     | `same(s, "abc")`, `Str s`, `bool same<T>(T a, T b)` | `same<Str>`: `s` decides, and the literal converts to `Str` (7.7) |
 
+- **Compared texts:** a string literal given for a type parameter whose values the function compares is an error, as its address says nothing about its text. The call is one where all of these hold:
+
+    - an argument is a string literal, in parentheses or not, or a `?:` with an unprefixed string literal as a branch;
+    - its parameter's type is the type parameter itself, `T` or `const T`, not `T *` or `Slice<T>`;
+    - `T` has the bound `ops::Eq` or `ops::Ord` (8.8);
+    - `T` is inferred as a pointer to the literal's character type, qualifiers aside, from the literal or from another argument.
+
+    With `bool same<T: ops::Eq>(T a, T b)` and `const char *s, *t`, the calls `same("a", "b")` and `same(s, "a")` are errors. Two variables, `same(s, t)`, compare their addresses, as in C. So does a call with its type arguments written, `same<const char *>(s, "a")`, and `same<Str>("a", "b")` compares the texts.
+
 - **Defaults:** a type parameter no argument decides takes its default (8.2): `arena.ref(p)` with `Ref<T, I> ref<T, I: Index = uint32_t>(const T *p)` calls `ref<Item, uint32_t>` for an `Item *p`.
 - **The call:** an inferred call is the call with its type arguments written, with the same bounds (8.7), the same needs of its copies (8.4), the same copy and C name (8.5) and the same check and conversions of its arguments, with one rule more. A constant argument that decides no type parameter, where its parameter's type is a type parameter the other arguments decide, must keep its value in the type they chose, as the argument of an `[[exact]]` parameter must (7.13). So `max(u, -1)` with an `unsigned int u` is an error, while `max<unsigned int>(u, -1)` converts `-1` as C does. A constant for a parameter whose type only contains the type parameter, as `0` for `T *p`, converts as C does. The error is 7.13's, naming `its parameter`, followed by the type inferred, where it came from and the call to write. It came from an argument, or, for a type parameter a bound decided, from the decided type, which the ending names with the parameter it is the type of and the arguments it implements the bound's trait with:
 
@@ -149,6 +158,10 @@ A generic is named with its type arguments, as many as it has parameters, or few
     | the same, and the type implements the trait with arguments the bound's do not match | the function's name | `cannot infer type parameter 'T' of 'pointed': no argument decides it, and 'struct Stack<int>', the type of 'S', implements 'Holder<int>', which does not match 'Holder<T *>'; write the type arguments after its name, as in 'pointed<struct Stack<int>, int>(…)' (spec 8.3)` |
     | the same, and the question of whether the type implements the trait was answered no for a reason, such as a cut-off (8.6) | the function's name | `cannot infer type parameter 'M' of 'f': no argument decides it, and whether 'struct Keyed<struct Plain>' implements trait 'Measure' depends on itself; write the type arguments after its name, as in 'f<struct Keyed<struct Plain>, int>(…)' (spec 8.3)` |
     | the type found cannot be a type argument | the argument that gave it | `cannot infer type parameter 'T' of 'first': argument 1 gives 'int[4]', which cannot be a type argument: an array type cannot be copied; write the type arguments after its name, as in 'first<int>(…)' (spec 8.3)` |
+    | a string literal is given for a parameter that compares its address (**Compared texts**) | the first literal of the first such type parameter | `argument 1 of 'compare' passes a text in quotes, but 'T' is 'char *', which 'Ord' compares by address; to compare texts, write 'ops::compare<Str>("b", "a")' (spec 8.3)` |
+    | the same, where another argument is no string literal, or the call spans lines | the same | `argument 1 of 'same' passes a text in quotes, but 'T' is 'char *', which 'Eq' compares by address; to compare texts, write 'same<Str>(…)', with 'string::view(s)' for a C string 's' given as a 'Str' (spec 8.3)` |
+
+    The call to write is left out, from `; to compare texts` on, where it might not compile or might still compare an address: for a prefixed literal, `L"a"`; where `T` has a bound other than `Eq` and `Ord`, or another of the function's own type parameters has a bound; where a parameter's type holds `T` inside another type, as `Slice<const T>` does; where another type parameter's type is not built in, a type parameter, or a pointer to one of these; where the callee spans lines; and in a module where `Str` names something else than std::string's, a C name included, or is ambiguous.
 
     A named argument is spelled `argument '.value'`. So `show()`, with `void show<T>(const T *p = nullptr)`, is the second error, since a parameter left out decides nothing, and a `?:` of two arrays, which is a pointer, decides nothing for a `Slice<…>` parameter.
 
