@@ -220,7 +220,7 @@ private:
     void parse_c_doc();
     void finish_named_tag_definition(const DeclGroup *group, const TagDecl *tag);
     void parse_one_declarator(DeclGroup *group, DeclContext ctx);
-    [[noreturn]] void reject_declarator_list(DeclContext ctx) const;
+    [[noreturn]] void reject_declarator_list(const Decl &decl, DeclContext ctx) const;
     size_t declarator_name(size_t ahead) const;
     std::string name_after_comma() const;
     Decl *parse_init_declarator(DeclGroup *group, DeclContext ctx);

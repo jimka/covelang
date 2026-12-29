@@ -74,6 +74,72 @@ emitted=$("$COVE" emit 2>&1) || true
 [ "$checked" == "$emitted" ]
 [ "$(outputs)" == "$before" ]
 
+# `int b, e = f();` declares two names (spec 7.3). Where `e` is a variable and the value may be a call's, the message also
+# shows the destructuring assignment, which compiles; where that could not, it does not.
+mkdir -p names
+cat >names/main.cove <<'COVE'
+(int, bool) f() { return 1, true; }
+
+void called(bool e) {
+    int b, e = f();
+}
+
+void pointer(bool e) {
+    int *b, e = lib::f(1);
+}
+
+void undeclared() {
+    int b, e = f();
+}
+
+void initialized(bool e) {
+    int b = 2, e = f();
+}
+
+void constant(bool e) {
+    const int b, e = f();
+}
+
+void array(bool e) {
+    int b[2], e = f();
+}
+
+void number(bool e) {
+    int b, e = 2;
+}
+
+void looped(bool e) {
+    for (int b, e = f(); b < 2; b++) {}
+}
+
+void element(bool e, bool *q) {
+    int b, e = q[f(1)];
+}
+
+int main() {
+    return 0;
+}
+COVE
+list='a declaration declares only one name in Cove (spec 7.3); declare'
+apart="$list 'e' in a separate declaration"
+fails "$list" "$COVE" check names/main.cove
+[ "$(grep error: <<<"$stderr")" == "names/main.cove:4:10: error: $apart, or, if 'f(…)' returns a value for each name, declare 'b' alone and then write 'b, e = f(…);'
+names/main.cove:8:11: error: $apart, or, if 'lib::f(…)' returns a value for each name, declare 'b' alone and then write 'b, e = lib::f(…);'
+names/main.cove:12:10: error: $apart
+names/main.cove:16:14: error: $apart
+names/main.cove:20:16: error: $apart
+names/main.cove:24:13: error: $apart
+names/main.cove:28:10: error: $apart
+names/main.cove:32:15: error: $list 'e' before the loop
+names/main.cove:36:10: error: $apart" ]
+printf '%s\n' '(int, bool) f() { return 1, true; }' 'bool e;' 'int b, e = f();' >names/main.cove
+fails "names/main.cove:3:6: error: $apart" "$COVE" check names/main.cove
+[[ $stderr != *"alone"* ]]
+printf '%s\n' '(int, bool) f() { return 0, true; }' 'int main() { bool e = false; int b; b, e = f(); return e ? b : 1; }' \
+    >names/main.cove
+"$COVE" run names/main.cove
+rm -r names
+
 # --unsaved: stdin's texts, each after a line of its size and path, replace the files cove loads, named relative to the
 # project or absolute; a file cove does not load, or no text at all, changes nothing; a text shorter than its size is
 # an error, and the option belongs to check.
