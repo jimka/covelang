@@ -1,0 +1,52 @@
+import std::hash;
+import std::map { Map };
+import std::ops;
+import std::ordered { OrderedMap, OrderedSet };
+import std::set { Set };
+import std::types { int64_t, uint64_t };
+
+struct Reading { double value; }
+struct Price { double amount; }
+struct Plain { int n; }
+
+impl ops::Eq for Reading { bool equals(const Self *other) const { return self.value == other.value; } }
+
+impl hash::Hash for Reading {
+    uint64_t hash(uint64_t seed) const { return self.value.hash(seed); }
+}
+
+// What the message suggests: an integer, and std::ordered.
+impl ops::Eq for Price { bool equals(const Self *other) const { return cents(*self) == cents(*other); } }
+impl hash::Hash for Price { uint64_t hash(uint64_t seed) const { return cents(*self).hash(seed); } }
+
+int64_t cents(Price price) { return (int64_t)(price.amount * 100); }
+
+bool holds<T: ops::Float>(T value) {
+    Set<T> seen = {};
+
+    return seen.contains(value);
+}
+
+int main() {
+    Set<double> doubles = {};
+    Map<float, int> floats = {};
+    Set<const long double> longs = {};
+
+    double x = 1.5;
+    (void)x.hash(0);
+    (void)hash::Hash::hash(&x);
+    (void)x.length();
+
+    // Other types without a hash, and other traits, have no such reason.
+    Set<Plain> plains = {};
+    Set<double complex> points = {};
+    (void)hash::Hash::hash(&plains);
+
+    Set<int64_t> whole = {};
+    Set<Price> prices = {};
+    OrderedSet<double> ordered = {};
+    OrderedMap<float, int> by_float = {};
+    OrderedSet<long double> by_long = {};
+
+    return holds(x);
+}

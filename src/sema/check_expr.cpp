@@ -2844,7 +2844,10 @@ MemberLookup Checker::find_member(Expr *member, bool called, bool expands) {
         if (member->op == "->") {
             reject_arrow(member, object);
         } else if (member->op == "." && called) {
-            error(loc, "'" + describe_type(object) + "' has no method named '" + name + "' (spec 3.8)");
+            // The trait that gives an `int` a method of the name may tell why this type has none.
+            const Symbol *of_int = lookup_impl_member(_types.builtin(BuiltinKind::Int), name).function;
+            error(loc, "'" + describe_type(object) + "' has no method named '" + name + "'" +
+                           why_lacking(target, of_int != nullptr ? of_int->impl->trait : nullptr) + " (spec 3.8)");
             suggest_member(member->access->member, target, use);
         } else if (member->op == "." && target->kind == SemKind::Vector) {
             error(loc, "'." + name + "' is neither a swizzle, written with 'x', 'y', 'z' and 'w', nor a "

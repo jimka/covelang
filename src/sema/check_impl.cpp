@@ -799,7 +799,8 @@ void Checker::report_missing_trait_impl(const Expr *call, const SemType *type, c
                                         const ImplInfo *impl) {
     const Expr *first = call->args.front();
     error_out_of_scope(*_at.module, first->loc,
-                       "'" + describe_type(type) + "' does not implement trait '" + trait.name + "'",
+                       "'" + describe_type(type) + "' does not implement trait '" + trait.name + "'" +
+                           why_lacking(type, &trait),
                        call->lhs->name.segments.back().name, impl != nullptr ? impl->module : nullptr);
 
     if (impl == nullptr && trait.trait_def->type_params.empty()) {
