@@ -31,7 +31,15 @@
   ([spec 7.16](../spec/7-16-named-arguments.md)): renaming a library function's parameter breaks the calls that name it.
   Name an argument whose value does not say what it is, such as `true`, a number or `nullptr`, and name one to leave
   out the defaults before it.
-- A function whose first parameter is the type it works on is a method in that type's impl.
+- A function that works on one value of a struct type, such as a `String` or an `Error`, is a method of that type:
+  `e.message()`. Its impl may stand in another module, as `std::fmt`'s `append_int` for a `String` does.
+- Two kinds of function stay functions of their module:
+    - A function on text or on a slice, such as `ascii::trim(line)` or `sort::sort(names)`. A literal or an array
+      converts to a parameter, but not to a receiver. Only the module that defines such a type gives it methods, as
+      `std::string` gives `line.cut(",")`.
+    - A function that needs its module's name to say what it does, such as `path::join(&dir, name)` or
+      `test::succeeded(e)`.
+- Give a new function one of the two forms, not both.
 - Write one generic body over `T: ops::Float` instead of a `float` and a `double` twin, with literals as written,
   `x * 0.5`, which the `float` copy takes as `0.5f`
   ([spec 8.4](../spec/8-generics.md#84-checking-generic-bodies)).
