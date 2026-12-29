@@ -1368,6 +1368,17 @@ bool generate_program(const Options &opts, const cove::Project &project, BuildTa
     // The marks of the files a test build does not load are reported whatever the build found.
     bool generated = generate_c(program, opts, output.cmd, target.c_dir, output.c_files);
     bool unloaded = !tests || check_unloaded_files(opts, project, profile, program, target.c_dir);
+
+    for (const auto &module : program.modules) {
+        for (const auto &[name, meaning] : module->c_meanings) {
+            const cove::CHeaderLine *line = meaning.value.line;
+
+            if (line != nullptr && line->import->libs.empty() && line->import->packages.empty()) {
+                output.cmd.unlinked.try_emplace(name, line->import->loc, line->import->header);
+            }
+        }
+    }
+
     output.debug_names = std::move(program.debug_names);
     output.cpu_copies = std::move(program.cpu_copies);
 
