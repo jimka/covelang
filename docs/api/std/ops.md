@@ -476,6 +476,8 @@ impl ops::Sub for Fixed {
 }
 ```
 
+Impls: [`impl ops::Sub<Instant, Duration> for Instant`](time.md#impl-ops.Sub-Instant-Duration-for-Instant), [`impl ops::Sub<Time, Duration> for Time`](time.md#impl-ops.Sub-Time-Duration-for-Time).
+
 [lib/std/ops.cove:393](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L393)
 
 ### <a id="Sub.sub"></a>`Sub::sub`
@@ -558,7 +560,7 @@ impl ops::Mul for Fixed {
 }
 ```
 
-Impls: [`impl<T: ops::Float> ops::Mul for Quat<T>`](math.md#impl-T-ops.Float-ops.Mul-for-Quat-T), [`impl ops::Mul for Quatf`](math.md#impl-ops.Mul-for-Quatf), [`impl ops::Mul for Quatd`](math.md#impl-ops.Mul-for-Quatd).
+Impls: [`impl<T: ops::Float> ops::Mul for Quat<T>`](math.md#impl-T-ops.Float-ops.Mul-for-Quat-T), [`impl ops::Mul for Quatf`](math.md#impl-ops.Mul-for-Quatf), [`impl ops::Mul for Quatd`](math.md#impl-ops.Mul-for-Quatd), [`impl ops::Mul<Vec3f, Vec3f> for Quatf`](math.md#impl-ops.Mul-Vec3f-Vec3f-for-Quatf), [`impl ops::Mul<Vec3d, Vec3d> for Quatd`](math.md#impl-ops.Mul-Vec3d-Vec3d-for-Quatd).
 
 [lib/std/ops.cove:460](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L460)
 

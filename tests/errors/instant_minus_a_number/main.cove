@@ -1,0 +1,10 @@
+// std::time has no operator that takes an Instant and a plain number, which would count nanoseconds.
+import std::time;
+
+int main() {
+    time::Instant start = time::Instant::now();
+
+    time::Duration left = start - 250;
+
+    return (int)left;
+}

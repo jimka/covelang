@@ -4215,3 +4215,27 @@ impl ops::Mul for Quatd {
         return (Quatd){ a.wwww * b + a.yyyy * (Vec4d)((Vec4i64)b.zwxy ^ high) + (Vec4d)((Vec4i64)xz ^ odd) };
     }
 }
+
+impl ops::Mul<Vec3f, Vec3f> for Quatf {
+    /**
+     * `point` rotated by `self`: `q * point` is `q.rotate(point)`, so `q * r * point` applies `r` first.
+     *
+     * Cost:
+     * What `rotate` costs.
+     */
+    inline Vec3f mul(const Vec3f *point) const {
+        return self.rotate(*point);
+    }
+}
+
+impl ops::Mul<Vec3d, Vec3d> for Quatd {
+    /**
+     * `point` rotated by `self`: `q * point` is `q.rotate(point)`, so `q * r * point` applies `r` first.
+     *
+     * Cost:
+     * What `rotate` costs.
+     */
+    inline Vec3d mul(const Vec3d *point) const {
+        return self.rotate(*point);
+    }
+}

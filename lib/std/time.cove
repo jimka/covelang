@@ -28,6 +28,7 @@ import std::libc::stddef { size_t };
 import std::libc::time;     // timespec, clock_gettime, nanosleep, the clocks, struct tm and localtime_r
 import std::libc::errno;    // errno and EINTR
 import std::libc::assert;
+import std::ops;
 import std::error { Error };
 import std::string { Str };
 import std::slice { Slice };
@@ -190,6 +191,18 @@ impl Instant {
      */
     inline Duration elapsed() const {
         return Instant::now().since(*self);
+    }
+}
+
+impl ops::Sub<Instant, Duration> for Instant {
+    /**
+     * The time from `other` to `self`: `later - earlier`, negative when `other` is the later one.
+     *
+     * Cost:
+     * A subtraction.
+     */
+    inline Duration sub(const Instant *other) const {
+        return self._ns - other._ns;
     }
 }
 
@@ -886,7 +899,7 @@ impl Time {
     }
 
     /**
-     * The time since 1970-01-01T00:00:00Z, leap seconds not counted. `b.unix() - a.unix()` is the time from `a` to `b`.
+     * The time since 1970-01-01T00:00:00Z, leap seconds not counted. `b - a` is the time from `a` to `b`.
      *
      * Returns:
      * - `Duration`: the time since 1970-01-01T00:00:00Z, negative before it.
@@ -903,7 +916,7 @@ impl Time {
      * time::Time read, time::Error e2 = time::Time::from((time::DateTime){ .year = 2024, .month = 3, .day = 4 });
      * assert(!e.failed() && !e2.failed());
      *
-     * time::Duration waited = read.unix() - sent.unix();
+     * time::Duration waited = read - sent;
      * assert(waited / (3600 * time::SECOND) == 72);        // hours
      * assert(sent.unix() / time::SECOND == 1709251200);    // for a protocol that takes Unix seconds
      * ```
@@ -998,5 +1011,18 @@ impl Time {
         (void)localtime_r(&whole, &fields);
 
         return (int32_t)fields.tm_gmtoff;
+    }
+}
+
+impl ops::Sub<Time, Duration> for Time {
+    /**
+     * The time from `other` to `self`: `later - earlier`, negative when `other` is the later one. Both are readings of
+     * the wall clock, which steps when the system's time is set; an `Instant` measures a duration.
+     *
+     * Cost:
+     * A subtraction.
+     */
+    inline Duration sub(const Time *other) const {
+        return self._ns - other._ns;
     }
 }

@@ -55,6 +55,16 @@ static void note_alarm([[maybe_unused]] int signal_number) {
     test::equal<int64_t>(a.since(b), -b.since(a));
 }
 
+[[test]] void the_difference_of_two_instants_is_signed() {
+    time::Instant a = time::Instant::now();
+
+    time::sleep(1, time::MILLISECOND);
+    time::Instant b = time::Instant::now();
+
+    test::check(b - a >= time::MILLISECOND);
+    test::equal<int64_t>(a - b, -(b - a));
+}
+
 [[test]] void sleep_waits_at_least_its_duration() {
     time::Instant start = time::Instant::now();
 
@@ -381,6 +391,14 @@ static uint64_t random_bits(uint64_t i) {
     test::equal<int64_t>(((time::Time){}).unix(), 0);
 }
 
+[[test]] void the_difference_of_two_times_is_signed() {
+    time::Time early = time::Time::from_unix(5);
+    time::Time late = time::Time::from_unix(9);
+
+    test::equal<int64_t>(late - early, 4);
+    test::equal<int64_t>(early - late, -4);
+}
+
 [[test]] void local_offset_follows_the_zones_rules() {
     // Central European Time, +01:00, with summer time, +02:00, from March's last Sunday to October's; a POSIX TZ rule
     // needs no tz database on the machine. Each test runs in its own process, so no other test sees TZ.
@@ -406,6 +424,6 @@ static uint64_t random_bits(uint64_t i) {
 [[test]] void format_into_a_buffer_one_byte_short_names_the_line() {
     time::DateTime day = { .year = 2024, .month = 2, .day = 29 };
     char text[time::BUFFER_SIZE - 1];
-    test::expect_abort("time_test.cove:410: the buffer has length 39 and needs at least 40");
+    test::expect_abort("time_test.cove:428: the buffer has length 39 and needs at least 40");
     (void)day.format(text);
 }

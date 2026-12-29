@@ -757,6 +757,20 @@ static Vec4d slerp_reference(Quatf a, Quatf b, double t) {
     }
 }
 
+[[test]] void a_quatf_times_a_vector_rotates_it() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Quatf q = random_quatf();
+        Quatf r = random_quatf();
+        Vec3f v = to4f(random4d()).xyz;
+
+        if (q * v != q.rotate(v) || !close3f(q * r * v, q.rotate(r.rotate(v)), 1e-5f)) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
 [[test]] void quatf_to_mat4_has_an_exact_last_row_and_column() {
     for (size_t k = 0; k < RANDOM_CASES; k++) {
         Mat4f m = random_quatf().to_mat4();
@@ -1493,6 +1507,20 @@ static Vec4d slerp_reference_d(Quatd a, Quatd b, long double t) {
         Vec3d v = random4d().xyz;
 
         if (!close3d((a * b).rotate(v), a.rotate(b.rotate(v)), 1e-13)) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void a_quatd_times_a_vector_rotates_it() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Quatd q = random_quatd();
+        Quatd r = random_quatd();
+        Vec3d v = random4d().xyz;
+
+        if (q * v != q.rotate(v) || !close3d(q * r * v, q.rotate(r.rotate(v)), 1e-13)) {
             test::checkf(false, "case %zu", k);
 
             return;
