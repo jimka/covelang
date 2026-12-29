@@ -36,6 +36,7 @@ A `p[i]` with `p` a pointer to one list (user decisions, 2026-12-27):
 - Bytes to write, send or hash are a `Str` (user decision, 2026-12-27, answering `research/std-slice-parameters.md`'s groups 2 and 5): the functions of the table in plan `bytes-as-str` take a `Str`, `WriterFunctions::write` too, `bytes_of` gives an array's bytes, and `File::write_bytes` is removed.
 - Buffers to fill are slices (user decision, 2026-12-27, approving group 3 of `research/std-slice-parameters.md`): `read_bytes`, `read_some` and `receive_from` take a `Slice<char>`, and `read_exact`, `Rng::fill` and `fill_entropy` a `Slice<T>`.
 - Output buffers of a fixed least size are a `Slice<char>`, whose length every build checks (user decision, 2026-12-27, approving group 4 of `research/std-slice-parameters.md`, "checking the buffer size in group 4 in every build"): the four `format_` functions of std::fmt, `Address::format`, `DateTime::format` and `utf8::encode`.
+- `DateTime::format` and `Address::format` return a `Str`, a view of the caller's buffer, instead of a length (user decision, 2026-12-29): `buffer[0:len]` is a `Slice<char>`, which `io::write_line` does not take. The buffer's check in every build stays. The scope, these two methods and not the functions that write pieces, is the choice of plan `std-lines-output-format`.
 
 ## Plan choices
 
@@ -137,7 +138,7 @@ From plan `read-buffer-slices` (2026-12-28), not the user's and open to change:
 From plan `output-buffer-slices` (2026-12-28), not the user's and open to change:
 
 - The length asked for is fixed, whatever the value: `format_int(out, 7)` needs `BUFFER_SIZE` bytes, and `encode` 4 for every code point. So a wrong buffer fails at the first call and not at the first long number or emoji, and for an array the check is a compare of two constants.
-- The result stays a `size_t`, the length of the text, and not a `Str`: the caller has the buffer, and `used += fmt::format_int(buffer[used:], n)` stays short.
+- The result of `std::fmt`'s four functions and of `utf8::encode` stays a `size_t`, the length of the text, and not a `Str`: their callers write pieces into a larger buffer, and `used += fmt::format_int(buffer[used:], n)` stays short. `Address::format` and `DateTime::format` had the same until 2026-12-29, when they got a `Str` (Decisions).
 - `utf8::ENCODE_BUFFER_SIZE` names `encode`'s 4 bytes, and std::text::simdutf passes it on. A bare `BUFFER_SIZE` would mislead there.
 - Each function has a twin that takes the caller's line, and all report through `slice::_short_failed`, as `"the buffer"`. The number functions check in an `inline` function, which clang removes for an array, and call `_write_int` and its likes ([Asserts](asserts.md)).
 - The `out` of simdutf's conversions stays a pointer: the room they need depends on the text.

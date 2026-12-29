@@ -1,6 +1,6 @@
 # Time
 
-`std::time`'s `Instant` on `CLOCK_MONOTONIC`, `Duration` a signed 64-bit `int64_t` typedef counting nanoseconds, with unit constants; `sleep` over `nanosleep`, again after a signal; `Time` on `CLOCK_REALTIME`, Unix nanoseconds in an `int64_t`; `DateTime`, calendar fields at an offset in seconds, by Neri–Schneider arithmetic; RFC 3339 text by `DateTime::format` and `DateTime::parse`; `INVALID_TIME` and `OUT_OF_RANGE`; `local_offset` over `localtime_r`; `time.h`'s names through `std::libc::time`; `std::bench` on `Instant`.
+`std::time`'s `Instant` on `CLOCK_MONOTONIC`, `Duration` a signed 64-bit `int64_t` typedef counting nanoseconds, with unit constants; `sleep` over `nanosleep`, again after a signal; `Time` on `CLOCK_REALTIME`, Unix nanoseconds in an `int64_t`; `DateTime`, calendar fields at an offset in seconds, by Neri–Schneider arithmetic; RFC 3339 text by `DateTime::format`, which returns a `Str` of the caller's buffer, and `DateTime::parse`; `INVALID_TIME` and `OUT_OF_RANGE`; `local_offset` over `localtime_r`; `time.h`'s names through `std::libc::time`; `std::bench` on `Instant`.
 
 ## Decisions
 
