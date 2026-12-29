@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::fs's API (docs/std/fs.md): the file system by path, each path a Str that reaches C through io::to_c_path,
-// each function returning an Error. Each test that touches the file system works in a directory of its own from
-// make_temp_dir, which remove_all removes at the end.
+// each function but exists returning an Error. Each test that touches the file system works in a directory of its own
+// from make_temp_dir, which remove_all removes at the end.
 import std::types { size_t };
 import std::fs { Str, String };
 import std::io;
@@ -162,6 +162,38 @@ static String test_dir() {
     fs::Metadata link_info, fs::Error link_e = fs::metadata(l);
     test::succeeded(link_e);
     test::check(link_info.kind == fs::DIRECTORY);
+}
+
+[[test]] void exists_follows_links_and_is_false_where_it_cannot_tell() {
+    String d = test_dir();
+    defer d.free();
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
+    write_under(d, "f", "hello");
+    dir_under(d, "s");
+    link_under("f", d, "l");
+    link_under("missing", d, "dangling");
+
+    struct {
+        Str name;         // the path under the test directory
+        bool expected;    // what exists answers
+    } cases[] = {
+        { "f", true },
+        { "s", true },
+        { "l", true },
+        { "missing", false },
+        { "dangling", false },
+        { "f/x", false },
+        { "f/", false },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        String file = under(d, cases[i].name);
+        defer file.free();
+        test::check(fs::exists(file) == cases[i].expected);
+    }
+
+    test::check(!fs::exists(""));
+    test::check(!fs::exists("/dev/null\0x"));    // refused, not cut short to /dev/null, which exists
 }
 
 [[test]] void a_hard_link_is_the_same_file_and_another_file_is_not() {
