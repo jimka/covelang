@@ -515,7 +515,7 @@ assert(e.code == error::INVALID_TIME && e.domain == error::STD);
 ### <a id="DateTime.format"></a>`DateTime::format`
 
 ```cove
-size_t format(Slice<char> out) const
+Str format(Slice<char> out) const
 ```
 
 Writes these fields as RFC 3339 text, `YYYY-MM-DDThh:mm:ss`, then a fraction, then the offset, then a null byte.
@@ -530,7 +530,7 @@ Parameters:
 
 Returns:
 
-- `size_t`: the length of the text, at most 38, without the null.
+- [`Str`](string.md#Str): the text, a view of `out` without the null byte, at most 38 bytes.
 
 Cost:  
 Per digit, a division by 10, done as a multiply, and a store; at most nine compares for the fraction's trailing
@@ -544,14 +544,13 @@ import std::time;
 
 time::DateTime start = { .year = 2024, .month = 7, .day = 1, .hour = 8, .offset = 7200 };
 start.nanosecond = 500 * time::MILLISECOND;
-char text[time::BUFFER_SIZE];    // room for any DateTime
-time::size_t n = start.format(text);
+char text[time::BUFFER_SIZE];            // room for any DateTime
+time::Str stamp = start.format(text);    // a view of text
 
-time::Str stamp = { text, n };
 assert(stamp == "2024-07-01T08:00:00.5+02:00");
 ```
 
-[lib/std/time.cove:735](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L735)
+[lib/std/time.cove:734](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L734)
 
 ### <a id="DateTime.weekday"></a>`DateTime::weekday`
 
@@ -582,11 +581,11 @@ bool weekend = day.weekday() >= 6;    // Saturday is 6 and Sunday 7
 assert(!weekend);
 ```
 
-[lib/std/time.cove:813](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L813)
+[lib/std/time.cove:812](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L812)
 
 ## <a id="impl-Time"></a>`impl Time`
 
-[lib/std/time.cove:821](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L821)
+[lib/std/time.cove:820](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L820)
 
 ### <a id="Time.now"></a>`Time::now`
 
@@ -614,11 +613,11 @@ time::Time now = time::Time::now();    // the moment to write into a log, not to
 time::DateTime utc = time::DateTime::from(now);
 
 char stamp[time::BUFFER_SIZE];
-time::size_t n = utc.format(stamp);
-io::printf("%.*s server started\n", (int)n, stamp);
+io::write(utc.format(stamp));
+io::write_line(" server started");
 ```
 
-[lib/std/time.cove:845](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L845)
+[lib/std/time.cove:844](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L844)
 
 ### <a id="Time.from_unix"></a>`Time::from_unix`
 
@@ -652,7 +651,7 @@ time::DateTime utc = time::DateTime::from(t);
 assert(utc.year == 2000 && utc.month == 2 && utc.day == 29);
 ```
 
-[lib/std/time.cove:878](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L878)
+[lib/std/time.cove:877](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L877)
 
 ### <a id="Time.unix"></a>`Time::unix`
 
@@ -684,7 +683,7 @@ assert(waited / (3600 * time::SECOND) == 72);        // hours
 assert(sent.unix() / time::SECOND == 1709251200);    // for a protocol that takes Unix seconds
 ```
 
-[lib/std/time.cove:905](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L905)
+[lib/std/time.cove:904](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L904)
 
 ### <a id="Time.from"></a>`Time::from`
 
@@ -731,7 +730,7 @@ assert(e.code == error::INVALID_TIME && e.domain == error::STD);
 See: written from Neri and Schneider, "Euclidean affine functions and their application to calendar algorithms",
 Software: Practice and Experience 53 (2023); https://arxiv.org/abs/2102.06959.
 
-[lib/std/time.cove:946](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L946)
+[lib/std/time.cove:945](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L945)
 
 ### <a id="Time.local_offset"></a>`Time::local_offset`
 
@@ -765,4 +764,4 @@ assert(!e.failed());
 assert(back.unix() == t.unix());    // the same moment, whatever the zone
 ```
 
-[lib/std/time.cove:986](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L986)
+[lib/std/time.cove:985](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L985)

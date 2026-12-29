@@ -67,9 +67,9 @@ static net::Error send_one_line(net::TcpListener listener) {
     }
 
     char from[net::ADDRESS_BUFFER_SIZE];
-    (void)peer.format(from);    // the text ends with a null byte, so its length is not needed
-
-    io::printf("from %s: %.*s", from, (int)got, line);
+    io::write("from ");
+    io::write(peer.format(from));
+    io::printf(": %.*s", (int)got, line);
 
     return (net::Error){};
 }
@@ -141,8 +141,9 @@ The IP part goes through C's `inet_pton`, which takes only the standard forms. T
 | `[fe80::1%eth0]:80` | a scope is a number, not an interface name |
 
 `format` writes into a `Slice<char>` of at least `net::ADDRESS_BUFFER_SIZE` bytes, the longest text with its null byte,
-and returns the length without it. A `char` array converts to the slice. A shorter buffer prints the line of the call
-and aborts, in every build. `format` takes only an IPv4 or IPv6 address, which debug builds assert.
+and returns the text as a `Str`, a view of the buffer, so `io::write_line(a.format(text))` prints it. A `char` array
+converts to the slice. A shorter buffer prints the line of the call and aborts, in every build. `format` takes only
+an IPv4 or IPv6 address, which debug builds assert.
 
 For a C call that takes a socket address, `a.raw()` gives the `const struct sockaddr *` and its size, 16 for IPv4 and
 28 for IPv6. `net::Address::from_raw(address, size)` makes an `Address` of one that C wrote, failing with
@@ -211,6 +212,9 @@ read into is a `Slice<char>`, which a `char` array converts to; `room_of` gives 
 ([std::io](io.md#descriptors-fd)).
 
 `s.fd`, the composed field, is the borrowed `io::Fd`, for a function that takes one, such as `os::spawn`'s redirects.
+
+A connection carries bytes, and one read may bring half a line. `io::LineReader::over(s.fd, buffer)` reads it line by
+line ([std::io](io.md#lines-from-a-descriptor-linereader)).
 
 Every socket is close-on-exec, the ones `accept` gives included, so a program the process starts does not inherit it.
 

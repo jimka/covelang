@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 /**
- * Processes and the environment: `spawn` and `run` start programs through `posix_spawn`, a `Child` is waited for or
- * sent a signal, a `Status` tells how it ended, `exec` and `fork` replace or copy this process, `env` and `set_env`
- * read and change environment variables, and `cpu_count` counts the processors.
+ * Processes and the environment: `spawn`, `run` and `output` start programs through `posix_spawn`, a `Child` is waited
+ * for or sent a signal, a `Status` tells how it ended, `exec` and `fork` replace or copy this process, `env` and
+ * `set_env` read and change environment variables, and `cpu_count` counts the processors.
  *
  * Example:
  * ```cove
@@ -23,13 +23,15 @@
  * See: [the std::os guide](https://covelang.org/std/os/), [std::os](https://covelang.org/api/std/os/).
  */
 
-// POSIX names come from the headers, through std::posix's modules; environ, which _DEFAULT_SOURCE leaves hidden, is
-// declared below. os's own fork, exec, spawn and Child::wait sit beside C's names, so every C call is qualified.
+// POSIX names come from the headers, through std::posix's modules; environ and pipe2, which _DEFAULT_SOURCE leaves
+// hidden, are declared below. os's own fork, exec, spawn and Child::wait sit beside C's names, so every C call is
+// qualified.
 import std::error { Error };
 import std::string { Str, String };
 import std::slice { Slice };
 import std::mem { Allocator };
 import std::io;                         // Fd, PathBuffer and to_c_path
+import std::fs;                         // _read_rest, for output
 import std::libc::io as stdio;          // fflush; `as`, since std::io binds `io`
 import std::libc::stdlib { exit };      // setenv and unsetenv too, as stdlib::
 import std::libc::string as cstring;    // memcpy, strncmp, strsignal; `as`, since std::string binds `string`
@@ -37,7 +39,7 @@ import std::libc::errno;
 import std::posix::unistd;                                          // fork, fexecve, access, sysconf
 import std::posix::signal { SIGABRT, SIGINT, SIGKILL, SIGTERM };    // kill too, as signal::
 import std::posix::stat;                                            // stat and S_ISREG, for the search
-import std::posix::fcntl;                                           // fcntl and F_SETFD, for exec's retry
+import std::posix::fcntl;                                           // fcntl and F_SETFD, for exec; O_CLOEXEC
 import std::posix::wait;                                            // waitpid and the W* macros
 import std::posix::spawn;                                           // posix_spawn and its file actions
 
@@ -1062,6 +1064,152 @@ static int add_file_actions(posix_spawn_file_actions_t *actions, const Redirects
     }
 
     return child.wait();
+}
+
+/**
+ * The C library's `pipe2`: makes a pipe, and gives both its descriptors flags in the same step, so that no thread can
+ * start a program between the two.
+ *
+ * Parameters:
+ * - `ends`: where the two descriptors go: the end to read, then the end to write.
+ * - `flags`: `open` flags, such as `O_CLOEXEC`.
+ *
+ * Returns:
+ * - `int`: 0; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * C's `pipe2`, whose cost the kernel decides.
+ *
+ * POSIX.1-2024 has it, and glibc declares it only under `_GNU_SOURCE`, so it is declared here, as `std::io` declares
+ * `mkostemp`.
+ */
+[[export("pipe2")]] int _pipe2(int *ends, int flags);
+
+/**
+ * Makes a close-on-exec pipe whose descriptors are 3 or more, as those below are the child's to redirect, and C's
+ * streams of this process write to 1 and 2. A process that closed one of them would get its number from `pipe2`.
+ *
+ * Returns:
+ * - `io::Fd`: the end to read; `{}` on failure.
+ * - `io::Fd`: the end to write; `{}` on failure.
+ * - `Error`: errno's `Error` when a descriptor cannot be made, such as `EMFILE`; or success.
+ *
+ * Cost:
+ * A `pipe2`, and an `fcntl` and a `close` per descriptor below 3; the kernel decides their cost.
+ */
+static (io::Fd, io::Fd, Error) make_pipe() {
+    int ends[2] = { -1, -1 };
+
+    if (_pipe2(ends, O_CLOEXEC) != 0) {
+        return (io::Fd){}, (io::Fd){}, error::from_errno();
+    }
+
+    Error e = {};
+
+    for (int i = 0; i < 2; i++) {
+        if (ends[i] < 3) {
+            int moved = fcntl::fcntl(ends[i], F_DUPFD_CLOEXEC, 3);
+            e = moved < 0 ? error::from_errno() : e;
+            (void)unistd::close(ends[i]);
+            ends[i] = moved;
+        }
+    }
+
+    if (e.failed()) {
+        (void)unistd::close(ends[0]);    // -1, which closes nothing, for one that could not be moved
+        (void)unistd::close(ends[1]);
+
+        return (io::Fd){}, (io::Fd){}, e;
+    }
+
+    return io::Fd::from_raw(ends[0]), io::Fd::from_raw(ends[1]), e;
+}
+
+/**
+ * Runs a program, as `run` does, and gives what it writes to its standard output, as a shell's `$(…)` does, but with
+ * every byte kept. Its input and its errors are this process's, unless `redirects` says otherwise.
+ *
+ * Parameters:
+ * - `args`: the program's name, then its arguments, as for `spawn`.
+ * - `redirects`: where the child's descriptors 0 and 2 come from; null, its default, keeps this process's. Its `output`
+ *   must be `{}`. An `errors` of `io::Fd::from_raw(1)` puts the errors into the text too, as `2>&1` does.
+ * - `alloc`: the allocator of the text and of the arguments' copy, null, its default, meaning `mem::heap`.
+ *
+ * Returns:
+ * - `String`: what the program wrote, which may hold null bytes; the caller frees it. Empty, holding no block, on
+ *   failure.
+ * - `Status`: how the program ended, which is not a failure whatever it is; `{}` on failure. Under QEMU's user mode, an
+ *   exit with 127 for a file named with a `/` that cannot be run, as `spawn` says.
+ * - `Error`: `EINVAL` in `error::ERRNO` when `redirects` has an `output`; `spawn`'s failures; errno's `Error` when the
+ *   pipe cannot be made or read, or `waitpid` fails; `OUT_OF_MEMORY` when the text cannot grow; or success.
+ *
+ * Cost:
+ * `run`'s, a pipe, and `read` system calls until the end, whose cost the kernel decides; the text's block grows by
+ * doubling. It blocks until every process that holds the pipe has closed it, those the program left running included,
+ * and the program has ended.
+ *
+ * Example:
+ * ```cove
+ * import std::io;
+ * import std::libc::assert;
+ * import std::os;
+ *
+ * os::Str args[] = { "expr", "2", "+", "3" };
+ * os::String text, os::Status status, os::Error e = os::output(args);
+ * defer text.free();
+ * assert(!e.failed() && status.success());
+ * assert(text == "5\n");    // with the newline, which a shell would drop
+ *
+ * os::Str failing[] = { "sh", "-c", "echo disk full >&2; exit 2" };
+ * os::Redirects to = { .errors = io::Fd::from_raw(1) };    // 2>&1
+ * os::String said, os::Status ended, os::Error e2 = os::output(failing, &to);
+ * defer said.free();
+ * assert(!e2.failed());    // it ran; its exit code says that it failed
+ * assert(ended.code() == 2 && said == "disk full\n");
+ * ```
+ *
+ * After a failed read, or without memory for the text, it closes the pipe before it waits, so a program that goes on
+ * writing ends by `SIGPIPE`. One that ignores that signal, as every child does when this process ignores it, gets
+ * `EPIPE` instead, and is waited for until it ends by itself.
+ */
+(String, Status, Error) output(Slice<const Str> args, const Redirects *redirects = nullptr,
+                               const Allocator *alloc = nullptr) {
+    Redirects to = redirects != nullptr ? *redirects : (Redirects){};
+
+    if (to.output.raw() >= 0) {
+        return (String){}, (Status){}, (Error){ EINVAL, error::ERRNO };
+    }
+
+    io::Fd from, io::Fd into, Error made = make_pipe();
+
+    if (made.failed()) {
+        return (String){}, (Status){}, made;
+    }
+
+    to.output = into;
+    Child child, Error e = spawn(args, &to, alloc);
+    (void)into.close();    // the child has a copy; with this one open, the pipe would never end
+    String text = String::make(alloc);
+
+    if (!e.failed()) {
+        e = fs::_read_rest(from, &text);
+    }
+
+    (void)from.close();    // before the wait, so that a child still writing after a failed read ends
+    Status status = {};
+
+    if (child.id() != 0) {
+        Error waited = {};
+        status, waited = child.wait();
+        e = e.failed() ? e : waited;
+    }
+
+    if (e.failed()) {
+        text.free();
+        status = (Status){};
+    }
+
+    return text, status, e;
 }
 
 /**

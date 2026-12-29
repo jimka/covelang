@@ -100,10 +100,11 @@ The zero `DateTime`, `{}`, is no valid date, since its month and day are 0. Buil
 
 ## RFC 3339 text
 
-`d.format(text)` writes a `DateTime` as RFC 3339 text, then a null byte, and returns the length. `text` is a
-`Slice<char>` of at least `time::BUFFER_SIZE` bytes, to which a `char` array converts. A shorter buffer prints the line
-of the call and aborts, in every build. The fraction has the fewest digits that read back the same, and none for a zero
-nanosecond. The offset is `Z` for UTC, else `±hh:mm`:
+`d.format(text)` writes a `DateTime` as RFC 3339 text, then a null byte, and returns the text as a `Str`,
+a view of `text`, so `io::write_line(d.format(text))` prints it. `text` is a `Slice<char>` of at least
+`time::BUFFER_SIZE` bytes, to which a `char` array converts. A shorter buffer prints the line of the call and aborts, in
+every build. The fraction has the fewest digits that read back the same, and none for a zero nanosecond. The offset is
+`Z` for UTC, else `±hh:mm`:
 
 | `Time`, offset | Text |
 | --- | --- |
@@ -142,10 +143,9 @@ int main() {
 
     time::Time now = time::Time::now();
     char text[time::BUFFER_SIZE];
-    size_t len = time::DateTime::from(now, now.local_offset()).format(text);
-
-    io::printf("now %.*s, the meeting in %lld minutes\n", (int)len, text,
-               (long long)((start.unix() - now.unix()) / (60 * time::SECOND)));
+    io::write("now ");
+    io::write_line(time::DateTime::from(now, now.local_offset()).format(text));
+    io::printf("the meeting in %lld minutes\n", (long long)((start.unix() - now.unix()) / (60 * time::SECOND)));
 
     return 0;
 }

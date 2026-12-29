@@ -33,7 +33,7 @@ static void std_format_rfc3339(Inputs *in, size_t n) {
     size_t len = 0;
 
     for (size_t i = 0; i < n; i++) {
-        len = time::DateTime::from(time::Time::from_unix(in.times[i % in.number_count])).format(text);
+        len = time::DateTime::from(time::Time::from_unix(in.times[i % in.number_count])).format(text).len;
         bench::keep(text);
         bench::keep(&len);
     }

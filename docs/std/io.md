@@ -285,6 +285,32 @@ status flags, such as `O_APPEND`, at the cost of two `fcntl` calls, `F_GETFL` an
 already as asked. On a non-blocking descriptor, a `write` that wrote part of its bytes and then meets `EAGAIN` says
 nothing of how many went, so a non-blocking writer uses `write_some` and keeps the rest for later.
 
+## Lines from a descriptor: LineReader
+
+A connection or a pipe carries bytes and knows nothing of lines: one read may bring half a line, or three. An
+`io::LineReader` splits what comes into lines, by the rules of `File::read_line`. It keeps the bytes past the line in an
+array of the caller's, and allocates nothing:
+
+```cove
+char buffer[4096];
+io::LineReader lines = io::LineReader::over(stream.fd, buffer);    // a net::TcpStream's descriptor, or any other
+Str line, io::Error e = lines.read_line();
+```
+
+The line is a view of `buffer`, valid until the next call. It ends in its newline, so an empty `Str` is the end, or a
+failure, which the `Error` tells apart. A line longer than the array comes in pieces:
+
+| What comes | `buffer` | Results of successive calls |
+| --- | --- | --- |
+| `"milk\nbr"`, then `"ead\n"`, then the end | 4,096 bytes | `"milk\n"`; `"bread\n"`; `""` and success |
+| `"eggs"`, then the end | 4,096 bytes | `"eggs"`; `""` |
+| `"abcdefgh\n"` | 4 bytes | `"abcd"`; `"efgh"`; `"\n"` |
+| `"a\0b\n"` | 4,096 bytes | `"a\0b\n"`: a null byte is a byte like any other, unlike in `File::read_line` |
+
+`read_line` waits until a whole line has come. On a non-blocking descriptor it fails with `EAGAIN` instead, and keeps
+what had come of the line for the next call. Read everything on the descriptor through its one reader, as bytes past the
+line are in the array already. Writing is not affected: `stream.write("ok\n")` between two lines is as usual.
+
 ## Readiness: poll
 
 `io::poll(entries, timeout)` waits until at least one descriptor of an array is ready, as C's `poll` does, and returns

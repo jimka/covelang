@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 /**
- * Files and the standard streams over `stdio.h`, as an API of its own: `File`, C's stream, whose methods write and read
- * `Str` text; `open_file`, `temp_file`, `printf`, `write` and `write_line`; `FileWriter`, a buffered
- * `string::Writer` over a stream; `Fd`, a descriptor; and `poll`. Paths are `Str`, copied for C by `to_c_path`. Every
+ * Files and the standard streams over `stdio.h`: `File`, C's stream, whose methods write and read `Str` text;
+ * `open_file`, `temp_file`, `printf`, `write` and `write_line`; `FileWriter`, a buffered `string::Writer` over a
+ * stream; `Fd`, a descriptor; `LineReader`, its lines; and `poll`. Paths are `Str`, copied for C by `to_c_path`. Every
  * function that can fail returns its values, then an `Error`.
  *
  * Example:
@@ -31,7 +31,8 @@
 // strings. Paths go to C through to_c_path, which copies one with a null byte into a PathBuffer. An Error (std::error)
 // is read from errno only when the C call failed. FileWriter drains its buffer with write(2) on the stream's
 // descriptor. Its functions are `inline`, all but the printfs, open_file, FileWriter's flush, _flush_and_write and
-// writer, temp_file, Fd's four loops, set_nonblocking and poll, so their calls can be inlined (spec 7.5).
+// writer, temp_file, Fd's four loops, set_nonblocking, LineReader's read_line and poll, so their calls can be inlined
+// (spec 7.5).
 import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t, fileno, fdopen, flockfile, funlockfile };
 import std::libc::assert;
 import std::libc::limits { INT_MAX };
@@ -39,7 +40,7 @@ import std::libc::string as cstring;    // strlen, memchr and memcpy; `as`, sinc
 import std::error { Error };
 import std::libc::errno { ENAMETOOLONG, EINTR };
 import std::posix::unistd;    // read, write, close, unlink and ssize_t; io's write and Fd's close hide C's, so unistd::
-import std::string { Str, Writer, WriterFunctions };
+import std::string { Str, Writer, WriterFunctions, NOT_FOUND };
 import std::slice { Slice };
 import std::posix::fcntl;            // fcntl, F_GETFL, F_SETFL and O_NONBLOCK, for set_nonblocking, and O_CLOEXEC
 import std::posix::poll as cpoll;    // poll and struct pollfd; `as`, since io's poll would collide with the module
@@ -1116,6 +1117,191 @@ impl Fd {
         int wanted = on ? flags | O_NONBLOCK : flags & ~O_NONBLOCK;
 
         return wanted != flags && fcntl::fcntl(self.raw(), F_SETFL, wanted) != 0 ? error::from_errno() : (Error){};
+    }
+}
+
+/**
+ * Reads lines from a descriptor, such as a connection's, through an array of the caller's, by the rules of
+ * `File::read_line`. The array holds what has come and no line has given yet, so everything on the descriptor is read
+ * through its one reader: bytes that a plain read took would be missing here, and bytes past the line are in the array
+ * already. It borrows the descriptor and holds nothing to free.
+ *
+ * Example:
+ * ```cove
+ * import std::io;
+ * import std::libc::assert;
+ * import std::net;
+ *
+ * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+ * net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+ * defer (void)server.close();    // nothing here needs the result
+ * net::Address at, net::Error known = server.local_address();
+ * net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+ * assert(!e.failed() && !bound.failed() && !known.failed() && !connected.failed());
+ * net::TcpStream session, _, net::Error accepted = server.accept();
+ * defer (void)session.close();    // as above
+ * assert(!accepted.failed());
+ *
+ * client.write("GET a\nGE");    // a connection carries bytes, not lines
+ * client.write("T b\n");
+ * net::Error closed = client.close();
+ * assert(!closed.failed());
+ *
+ * char buffer[4096];
+ * io::LineReader lines = io::LineReader::over(session.fd, buffer);
+ * io::Str first, io::Error e1 = lines.read_line();
+ * assert(!e1.failed() && first == "GET a\n");
+ *
+ * io::Str second, io::Error e2 = lines.read_line();    // first is gone now
+ * assert(!e2.failed() && second == "GET b\n");
+ *
+ * io::Str end, io::Error e3 = lines.read_line();
+ * assert(!e3.failed() && end.len == 0);
+ * ```
+ */
+struct LineReader {
+    Slice<char> _buffer;    // the caller's array
+    size_t _start;          // where the bytes begin that no line has given yet
+    size_t _searched;       // up to where they hold no newline
+    size_t _end;            // where they end
+    Fd _from;               // where more come from, borrowed
+}
+
+impl LineReader {
+    /**
+     * A reader of a descriptor's lines, with nothing read yet.
+     *
+     * Parameters:
+     * - `from`: the descriptor, borrowed, such as a `net::TcpStream`'s `fd`.
+     * - `buffer`: the array, which nothing else may use while lines are read. It must hold at least 1 byte, which
+     *   `read_line` asserts in debug builds; a longer line than it holds comes in pieces.
+     *
+     * Returns:
+     * - `Self`: the reader.
+     *
+     * Cost:
+     * A few stores. The size of `buffer` decides how many bytes one system call can read: 4 to 64 KiB is usual.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     * import std::posix::unistd;
+     *
+     * int ends[2] = { -1, -1 };
+     * int made = unistd::pipe(ends);
+     * assert(made == 0);
+     * io::Fd from = io::Fd::from_raw(ends[0]);
+     * io::Fd to = io::Fd::from_raw(ends[1]);
+     * defer (void)from.close();    // a descriptor only read from loses nothing at close
+     * defer (void)to.close();      // its write reports its own failure
+     *
+     * char buffer[4096];
+     * io::LineReader lines = io::LineReader::over(from, buffer);    // the array brings its length
+     * io::Error e = to.write("ready\n");
+     * io::Str line, io::Error read = lines.read_line();
+     * assert(!e.failed() && !read.failed());
+     * assert(line == "ready\n");
+     * ```
+     */
+    static inline Self over(Fd from, Slice<char> buffer) {
+        return (Self){ ._buffer = buffer, ._from = from };
+    }
+
+    /**
+     * Reads a line, waiting until all of it has come, as `File::read_line` does.
+     *
+     * Returns:
+     * - `Str`: the line with its newline, which may hold null bytes: a view of the array, valid until the next call. A
+     *   line longer than the array comes in pieces, each but the last filling the array with no newline. The last line
+     *   may have no newline. Empty at the end and on failure.
+     * - `Error`: errno's `Error` when a read fails, such as `EAGAIN` on a non-blocking descriptor. What had come of the
+     *   line stays for the next call. Else success.
+     *
+     * Cost:
+     * A `memchr` of the line's bytes, each searched once. When the array holds no whole line, a `memmove` of the part
+     * it holds, at most once per line or piece, and a `read` system call for all that has come and fits, whose cost the
+     * kernel decides; again until the newline comes.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     * import std::posix::unistd;
+     *
+     * int ends[2] = { -1, -1 };
+     * int made = unistd::pipe(ends);
+     * assert(made == 0);
+     * io::Fd from = io::Fd::from_raw(ends[0]);
+     * io::Fd to = io::Fd::from_raw(ends[1]);
+     * defer (void)from.close();    // a descriptor only read from loses nothing at close
+     *
+     * to.write("milk\n\nbread");
+     * io::Error closed = to.close();
+     * assert(!closed.failed());
+     *
+     * char buffer[64];
+     * io::LineReader lines = io::LineReader::over(from, buffer);
+     * int count = 0;
+     *
+     * while (true) {
+     *     io::Str line, io::Error e = lines.read_line();
+     *     assert(!e.failed());
+     *
+     *     if (line.len == 0) {    // the end; an empty line would be "\n"
+     *         break;
+     *     }
+     *
+     *     count++;
+     * }
+     *
+     * assert(count == 3);
+     * ```
+     */
+    (Str, Error) read_line() {
+        assert(self._buffer.len != 0);    // no room to read into, which would look like the end
+
+        while (true) {
+            Str unsearched = { self._buffer.data + self._searched, self._end - self._searched };
+            size_t newline = unsearched.find_byte('\n');
+
+            if (newline != NOT_FOUND) {
+                self._searched += newline + 1;
+
+                break;
+            }
+
+            size_t len = self._end - self._start;
+            self._searched = self._end;
+
+            if (len == self._buffer.len) {
+                break;    // a piece of a longer line
+            }
+
+            if (self._start != 0) {    // all the room for the read, and then no second move for this line
+                memmove(self._buffer.data, self._buffer.data + self._start, len);
+                self._start = 0;
+                self._searched = len;
+                self._end = len;
+            }
+
+            size_t n, Error e = self._from.read_some(self._buffer[len:]);
+
+            if (e.failed()) {
+                return (Str){}, e;
+            }
+
+            if (n == 0) {
+                break;    // the end, after a line with no newline or none
+            }
+
+            self._end += n;
+        }
+
+        Str line = { self._buffer.data + self._start, self._searched - self._start };
+        self._start = self._searched;
+
+        return line, (Error){};
     }
 }
 

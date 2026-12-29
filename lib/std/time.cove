@@ -712,7 +712,7 @@ impl DateTime {
      * - `out`: where the text goes, at least `BUFFER_SIZE` bytes; fewer print the line of the call and abort.
      *
      * Returns:
-     * - `size_t`: the length of the text, at most 38, without the null.
+     * - `Str`: the text, a view of `out` without the null byte, at most 38 bytes.
      *
      * Cost:
      * Per digit, a division by 10, done as a multiply, and a store; at most nine compares for the fraction's trailing
@@ -725,14 +725,13 @@ impl DateTime {
      *
      * time::DateTime start = { .year = 2024, .month = 7, .day = 1, .hour = 8, .offset = 7200 };
      * start.nanosecond = 500 * time::MILLISECOND;
-     * char text[time::BUFFER_SIZE];    // room for any DateTime
-     * time::size_t n = start.format(text);
+     * char text[time::BUFFER_SIZE];            // room for any DateTime
+     * time::Str stamp = start.format(text);    // a view of text
      *
-     * time::Str stamp = { text, n };
      * assert(stamp == "2024-07-01T08:00:00.5+02:00");
      * ```
      */
-    size_t format(Slice<char> out) const {
+    Str format(Slice<char> out) const {
         return self._format(out, "", 0);
     }
 
@@ -745,12 +744,12 @@ impl DateTime {
      * - `line`: the line of the call.
      *
      * Returns:
-     * - `size_t`: the length of the text, at most 38, without the null.
+     * - `Str`: the text, a view of `buffer` without the null byte, at most 38 bytes.
      *
      * Cost:
      * What `format` costs; a shorter `buffer` adds what `slice::_short_failed` costs.
      */
-    size_t _format(Slice<char> buffer, const char *file, int line) const {
+    Str _format(Slice<char> buffer, const char *file, int line) const {
         assert(is_valid(self));    // debug builds only
 
         if (buffer.len < BUFFER_SIZE) {
@@ -785,7 +784,7 @@ impl DateTime {
         p = write_offset(p, self.offset);
         p[0] = '\0';
 
-        return (size_t)(p - out);
+        return (Str){ out, (size_t)(p - out) };
     }
 
     /**
@@ -838,8 +837,8 @@ impl Time {
      * time::DateTime utc = time::DateTime::from(now);
      *
      * char stamp[time::BUFFER_SIZE];
-     * time::size_t n = utc.format(stamp);
-     * io::printf("%.*s server started\n", (int)n, stamp);
+     * io::write(utc.format(stamp));
+     * io::write_line(" server started");
      * ```
      */
     static inline Time now() {

@@ -14,12 +14,12 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   functions, camera matrices and the quaternions `Quatf` and `Quatd`, in place of cglm.
 - [`std::io`](io.md), files and the standard streams, a readable API of its own over `stdio.h` that takes text as a
   `Str` and returns `std::error`'s `Error`, `FileWriter`, many small writes through a buffer of the caller's,
-  descriptors, and `poll`, which waits until they are ready.
+  descriptors, `LineReader`, the lines that come over one, and `poll`, which waits until they are ready.
 - [`std::fs`](fs.md), the file system by path: metadata, directories, whole files, descriptors, temporary files, and
   removing and renaming.
 - [`std::path`](path.md), paths as text: splitting, joining and normalizing, with no system call.
-- [`std::os`](os.md), processes and the environment: starting programs and waiting for them, signals, environment
-  variables and the processor count.
+- [`std::os`](os.md), processes and the environment: starting programs, waiting for them and taking what they print,
+  signals, environment variables and the processor count.
 - [`std::net`](net.md), TCP and UDP sockets over `io::Fd`, non-blocking or blocking, IPv4 and IPv6 addresses held by
   value, and host names resolved into an array of the caller's.
 - [`std::cli`](cli.md), command-line arguments: `Args`, a walk over `main`'s `argv` that tells options from other

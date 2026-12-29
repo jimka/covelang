@@ -34,6 +34,12 @@ a descriptor that C code opened without close-on-exec, which Rust's and Go's chi
 and its zero value is no child, which no call passes to `waitpid` or `kill`, where 0 would mean the whole process
 group.
 
+`os::output` reads what a program prints through one pipe. With one there is no deadlock: this process closes its copy
+of the write end, reads to the end, and only then waits. When a read fails, or the text's memory runs out, it closes the
+read end before the wait, so that a program which goes on writing ends by `SIGPIPE` and no child is left behind. The pipe
+is made close-on-exec in one step, by `pipe2`, so no program that another thread starts can hold it open. glibc declares
+`pipe2` only under `_GNU_SOURCE`, so `std::os` declares it.
+
 **Cost.** The spawn of a name without a `/` checks each `PATH` candidate with a `stat` and an `access`. For the file
 it runs, that takes about 4 to 8 µs of the 470 µs of starting `/bin/true` and waiting for it. A name with a `/` costs
 no check. The spawn then makes one allocation, which holds the argument pointers and their bytes with null bytes. It
@@ -41,7 +47,7 @@ flushes C's streams with `fflush` and calls `posix_spawn`. The child closes the 
 most about 2 µs. `os::run` of `/bin/true` takes as long as Rust's `Command::status`, within the spread
 ([Limits](../performance/limits.md)).
 
-`run` adds a `waitpid`. `env` walks the environment with a `strncmp` per entry and copies nothing, so a name of any
+`run` adds a `waitpid`. `output` adds a pipe and the reads, and its text's block doubles as it grows. `env` walks the environment with a `strncmp` per entry and copies nothing, so a name of any
 length works. `set_env` and `unset_env` cost one allocation of their texts, then `setenv`'s or `unsetenv`'s own.
 `cpu_count` is a `sysconf`, which reads `/sys/devices/system/cpu/online`. `Status`'s methods are a few instructions on
 the wait status.
@@ -56,10 +62,13 @@ the wait status.
 - `spawn` by `fork` and `exec`, as the C++ compiler does: a spawn would cost 8 ms at 512 MiB and need a pipe to report
   a failed `exec`. It would let the child run code before the `exec`, such as setting an alarm or a resource limit for
   a test; a program that needs that uses `os::fork` and `os::exec` instead.
-- A pipe between parent and child: the compiler reads a child's output through temporary files, which
-  `fs::make_temp_file` makes. A pipe needs `pipe2`, which glibc declares only with `_GNU_SOURCE`, and reading output and
-  errors through two pipes at once needs `poll` to avoid a deadlock when one fills. A `pipe` can be added when a
-  program needs one.
+- `output` through a temporary file, which programs had to write themselves before: about 15 lines, a file on disk, and
+  its removal on every path.
+- `output` giving the errors as a second text, as Rust's `Command::output` does: two pipes at once need `poll`, or the
+  program and its reader wait for each other when one pipe fills. Most callers want the errors on the terminal, where a
+  shell's `$(…)` leaves them, and `.errors = io::Fd::from_raw(1)` puts them into the one text.
+- A public function for a pipe: each use beyond `output`, such as giving a child its input while reading its output,
+  needs `poll` and care about which end is open where. It can be added when a program needs one.
 - An `env` that copies the value into a `String`: the view costs nothing, and a caller that keeps it past a change
   copies it with `String::from`. `getenv` itself would need the name copied with a null byte, which a stack buffer
   limits and an allocation makes costly.

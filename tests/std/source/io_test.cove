@@ -14,7 +14,7 @@ import std::libc::string as cstring;
 import std::posix::unistd;
 import std::posix::signal;    // signal, SIGALRM and sig_atomic_t, for the poll a signal interrupts
 import std::time;
-import std::string { Str, String, Writer, bytes_of, room_of };
+import std::string { Str, String, Writer, NOT_FOUND, bytes_of, room_of };
 import std::slice { Slice };
 import std::fmt;
 import std::test;
@@ -808,6 +808,120 @@ static (io::Fd, io::Fd) a_pipe() {
     test::require(unistd::pipe(ends) == 0);
 
     return io::Fd::from_raw(ends[0]), io::Fd::from_raw(ends[1]);
+}
+
+/**
+ * Checks that a reader's next line is a text.
+ *
+ * Parameters:
+ * - `lines`: the reader.
+ * - `expected`: the line; empty for the end.
+ */
+static void next_line_is(io::LineReader *lines, Str expected) {
+    Str line, io::Error e = lines.read_line();
+    test::succeeded(e);
+    test::equal_text(line, expected);
+}
+
+[[test]] void line_reader_splits_what_came_into_lines() {
+    io::Fd from, io::Fd to = a_pipe();
+    defer (void)from.close();    // a descriptor only read from loses nothing at close
+    char buffer[64];
+    io::LineReader lines = io::LineReader::over(from, buffer);
+
+    test::succeeded(to.write("milk\nbr"));    // a line, and the start of the next
+    next_line_is(&lines, "milk\n");
+    test::succeeded(to.write("ead\n\na\0b\neggs"));
+    next_line_is(&lines, "bread\n");
+    next_line_is(&lines, "\n");
+    next_line_is(&lines, "a\0b\n");    // File::read_line would end it at the null byte
+    test::succeeded(to.close());
+    next_line_is(&lines, "eggs");    // the last line has no newline
+    next_line_is(&lines, "");
+    next_line_is(&lines, "");    // still the end
+}
+
+[[test]] void line_reader_gives_a_long_line_in_pieces() {
+    io::Fd from, io::Fd to = a_pipe();
+    defer (void)from.close();    // a descriptor only read from loses nothing at close
+    test::succeeded(to.write("abcdefgh\nxyz\nab\nabcdef"));
+    test::succeeded(to.close());
+
+    char buffer[4];
+    io::LineReader lines = io::LineReader::over(from, buffer);
+    next_line_is(&lines, "abcd");
+    next_line_is(&lines, "efgh");
+    next_line_is(&lines, "\n");
+    next_line_is(&lines, "xyz\n");    // just fits
+    next_line_is(&lines, "ab\n");
+    next_line_is(&lines, "abcd");
+    next_line_is(&lines, "ef");
+    next_line_is(&lines, "");
+}
+
+[[test]] void line_reader_reads_every_split_of_a_text() {
+    Str text = "a\n\nbcd\nefghijk\nl";
+
+    // Every place for the border between two writes, over every size of array: the pieces must join to the text, and
+    // each must end where a newline, the array or the text does.
+    for (size_t split = 0; split <= text.len; split++) {
+        for (size_t size = 1; size <= text.len + 1; size++) {
+            io::Fd from, io::Fd to = a_pipe();
+            defer (void)from.close();    // a descriptor only read from loses nothing at close
+            char buffer[32];
+            io::LineReader lines = io::LineReader::over(from, buffer[:size]);
+            size_t done = 0;
+            test::succeeded(from.set_nonblocking(true));
+            test::succeeded(to.write(text[:split]));
+
+            for (int part = 0; part < 2; part++) {
+                while (true) {
+                    Str line, io::Error e = lines.read_line();
+
+                    if (line.len == 0) {    // the end only once all is written and closed
+                        test::check(part == 1 ? !e.failed() : e.is(EAGAIN, error::ERRNO));
+
+                        break;
+                    }
+
+                    test::succeeded(e);
+                    test::require(line.len <= text.len - done);
+                    test::equal_text(line, text[done:done + line.len]);
+                    done += line.len;
+                    size_t newline = line.find_byte('\n');
+                    test::check(newline == NOT_FOUND || newline == line.len - 1);
+                    test::check(line.ends_with("\n") || line.len == size || done == text.len);
+                }
+
+                if (part == 0) {
+                    test::succeeded(to.write(text[split:]));
+                    test::succeeded(to.close());
+                }
+            }
+
+            test::equal<size_t>(done, text.len);
+        }
+    }
+}
+
+[[test]] void line_reader_keeps_a_part_of_a_line_over_a_failed_read() {
+    io::Fd from, io::Fd to = a_pipe();
+    defer (void)from.close();    // a descriptor only read from loses nothing at close
+    defer (void)to.close();      // its writes reported their own failures
+    test::succeeded(from.set_nonblocking(true));
+    char buffer[16];
+    io::LineReader lines = io::LineReader::over(from, buffer);
+
+    test::succeeded(to.write("one\ntw"));
+    next_line_is(&lines, "one\n");
+    Str none, io::Error e = lines.read_line();
+    test::check(e.is(EAGAIN, error::ERRNO));
+    test::equal<size_t>(none.len, 0);
+    test::succeeded(to.write("o\n"));
+    next_line_is(&lines, "two\n");
+
+    _, io::Error closed = io::LineReader::over((io::Fd){}, buffer).read_line();
+    test::check(closed.is(EBADF, error::ERRNO));
 }
 
 [[test]] void poll_skips_zero_entries_and_times_out() {
