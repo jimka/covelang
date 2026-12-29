@@ -555,6 +555,20 @@ The output has the index's form: its first line, then sections. The section of a
 
 Statics and Cove names that start with `_` have no line, a C name that contains `__`, which no import can list (spec 3.6), has one, and no `passes` or `none` line is needed, since each module's lines are complete.
 
+An `extends` line gives a function that an impl in the module defines, on any type. The error for a missing method names its module by these lines. It holds two fields: `extends` and the function's key, which is the type that the impl is on, then `.m` for a method or `::f` for a static function. Functions whose names start with `_` have no line. The key writes the type so that no two types share one:
+
+- A Cove struct, generic or not, is its module and name, as `std::list::List`.
+- A C struct is its name, then `@` and the place of its declaration, as `struct node@./node.h:1`.
+- An instance or a pointer is written as in messages, then has `@` and one of the forms above for each struct in it, as `struct Box<int>@p::Box`.
+- Any other type is written as in messages, as `char *`. A family of vector or matrix types has `T` for its lane type, whatever the impl calls it, as `T<3>`.
+
+For example, a line of `std::fmt` and one of `std::math`, with `|` for each tab:
+
+```text
+extends|std::string::Builder.append_double
+extends|T<4,4>::ortho
+```
+
 A module that Cove cannot read has an `unread` line in place of those lines, and costs no other module its names:
 
 | Field | Meaning |
