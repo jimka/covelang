@@ -293,4 +293,6 @@ It also means that the views are good only as long as the `String` is. If the pr
 
 The library's parts have their own pages: [std::cli](../std/cli.md), [std::fs](../std/fs.md), [std::error](../std/error.md), [std::string](../std/string.md), [std::text](../std/text.md) and [std::test](../std/test.md).
 
-That is the end of Part 3. Part 4, which is not written yet, is about code that works for many types.
+That is the end of Part 3. Part 4 is about code that works for many types.
+
+Next: [Comparing your own types](comparing-your-own-types.md)

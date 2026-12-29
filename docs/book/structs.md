@@ -64,7 +64,7 @@ You can pass a struct to a function, return it, and copy it with `=`, as you do 
 
 As [Functions](functions.md) said, a function gets its own copies. So `with_break` adds 30 minutes to its own `walk`, and `lake` keeps its 90. `return walk;` hands the changed copy back, and `main` keeps it as `slow`. Now you have both walks, and can compare them.
 
-`==` doesn't work on two structs, and Cove reports an error if you try. Compare the fields that matter to you. Part 4 will show how to tell Cove what `==` means for a type of your own.
+`==` doesn't work on two structs, and Cove reports an error if you try. Compare the fields that matter to you. [Comparing your own types](comparing-your-own-types.md) shows how to tell Cove what `==` means for a type of your own.
 
 ## What happens underneath
 
