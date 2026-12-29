@@ -378,6 +378,14 @@ std::string cast_example(const Expr *value, const std::optional<std::string> &so
     return source ? ", as in '(" + *source + ")" + text + "'" : "";
 }
 
+std::string address_example(const Expr *value) {
+    const Expr *e = strip_parens(value);
+    std::string text = e->loc.file->text.substr(e->begin, e->end - e->begin);
+    bool shown = is_lvalue(e) && !is_bit_field(e) && !uses_macro(e) && text.find('\n') == std::string::npos;
+
+    return shown ? "'&" + text + "'" : "";
+}
+
 std::string object_example(const Expr *value, bool pointee) {
     const Expr *e = strip_parens(value);
     bool address = e->kind == ExprKind::Unary && e->op == "&";

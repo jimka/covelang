@@ -16,6 +16,7 @@ main.cove:53:7: error: cannot convert 'struct B' to 'struct A': a structure or u
 main.cove:54:13: error: cannot convert 'struct A' to 'int': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
 main.cove:56:12: error: cannot convert 'struct A *' to 'struct A': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
 main.cove:57:12: error: cannot convert 'struct A' to 'struct A *': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+main.cove:57:12: note: the address of 'a' is '&a'
 main.cove:58:16: error: cannot convert 'struct B' to 'int': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
 main.cove:59:7: error: cannot convert 'struct B' to 'struct A': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
 main.cove:60:5: error: cannot convert 'struct B' to 'struct A': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
