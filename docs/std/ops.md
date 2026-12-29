@@ -49,18 +49,21 @@ int main() {
 
 | Trait | Function | Operators | Built-in types that satisfy it with no impl |
 | --- | --- | --- | --- |
-| `ops::Eq` | `bool equals(const Self *other) const` | `==`, `!=` (`!equals`) | arithmetic types, enums and pointers |
-| `ops::Ord` | `int compare(const Self *other) const`, below, equal or above 0 | `<`, `<=`, `>`, `>=` (`compare(…) < 0` …) | arithmetic types, enums and pointers to objects |
-| `ops::Add` | `Self add(const Self *other) const` | `+` | arithmetic built-in types |
-| `ops::Sub` | `Self sub(const Self *other) const` | `-` | arithmetic built-in types |
-| `ops::Mul` | `Self mul(const Self *other) const` | `*` | arithmetic built-in types |
-| `ops::Div` | `Self div(const Self *other) const` | `/` | arithmetic built-in types |
+| `ops::Eq<Other>` | `bool equals(const Other *other) const` | `==`, `!=` (`!equals`) | arithmetic types, enums and pointers |
+| `ops::Ord<Other>` | `int compare(const Other *other) const`, below, equal or above 0 | `<`, `<=`, `>`, `>=` (`compare(…) < 0` …) | arithmetic types, enums and pointers to objects |
+| `ops::Add<Other, Result>` | `Result add(const Other *other) const` | `+` | arithmetic built-in types |
+| `ops::Sub<Other, Result>` | `Result sub(const Other *other) const` | `-` | arithmetic built-in types |
+| `ops::Mul<Other, Result>` | `Result mul(const Other *other) const` | `*` | arithmetic built-in types |
+| `ops::Div<Other, Result>` | `Result div(const Other *other) const` | `/` | arithmetic built-in types |
 | `ops::Key<L>` | `L key() const`, `int compare_key(const L *form) const` | none: a lookup's argument converts to `L` | every type, as its own key `L` |
+
+`Other` and `Result` are `Self` where an impl leaves them out, so `impl ops::Add for Money` declares
+`Self add(const Self *other) const`. An impl that names them is for [two types](#two-types).
 
 - A copy for a built-in type keeps C's operator, so `max<int>` compares with `<` itself. The result of `+`, `-`, `*` and `/` is a `T` also for a small type such as `uint8_t`, where C alone would give an `int`.
 - A struct's impl lives in the struct's own module, as the orphan rule requires (spec 3.5); a C struct's may live in any
-  module, once per trait program-wide (spec 3.7). A built-in or pointer type takes no impl of these traits, since C
-  defines its operators (spec 3.8).
+  module, once per trait program-wide (spec 3.7). A built-in or pointer type takes an impl of these traits only
+  with a struct as the other type, since C defines its other operators (spec 3.8).
 - An operator with a struct operand calls that struct's impl, the left one's when both are structs. The other operand
   converts to that struct as an argument does, so `got == "quit"` converts the literal. A comparison of std's string
   types, or of one and a literal, compares their `Str` views, as `s == "quit"` with a `String s` does
@@ -69,6 +72,53 @@ int main() {
 - A generic body reaches `Eq`, `Add`, `Sub`, `Mul` and `Div` only through their operators. With `T: ops::Ord` it may
   also call `a.compare(&b)`: the impl's function for a struct, and `-1`, `0` or `1` from `<` and `>` for a built-in
   type, each operand read once (spec 8.8).
+
+## Two types
+
+An impl that names another type is for an operator between the two. The trait's first argument is the right operand's
+type, and the second the result's, `Self` if left out:
+
+```cove
+// price.cove
+import std::io;
+import std::ops;
+
+struct Money {
+    long cents;
+}
+
+impl ops::Mul<long> for Money {
+    [[commutative]] Self mul(const long *count) const {
+        return (Self){ self.cents * *count };
+    }
+}
+
+/** An amount in whole cents. */
+impl ops::Ord<long> for Money {
+    int compare(const long *cents) const {
+        return ops::compare(self.cents, *cents);
+    }
+}
+
+int main() {
+    Money price = { 250 };
+    Money three = price * 3;
+    Money four = 4 * price;
+
+    io::printf("%ld %ld\n", three.cents, four.cents);
+
+    return 500 < three ? 0 : 1;
+}
+```
+
+- **Both orders.** `[[commutative]]` makes one impl of `Add` or `Mul` serve `price * 4` and `4 * price`. Without it, the
+  other order is an error. A comparison always serves both.
+- **Conversions.** A number converts to the impl's type only without loss, as beside a vector: `price * 3` works, and
+  `price * 2.5` is an error that shows the cast. A string literal becomes a `Str`.
+- **The operator only.** Such an impl satisfies no bound and has no function to call by name, `price.mul(3)`. It cannot
+  be generic, and `price *= 3` does not call it.
+
+The rules are in [spec 8.8](../spec/8-generics.md#88-operator-traits).
 
 ## compare
 

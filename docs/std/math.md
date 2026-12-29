@@ -134,7 +134,7 @@ or swizzles as its vector. Its zero value is not a rotation: `Quatf::identity()`
 | --- | --- |
 | `Quatf::from_axis_angle(axis, angle)` | the rotation by `angle` about a unit axis |
 | `a * b` | Hamilton's product, `b`'s rotation first, through `std::ops::Mul` |
-| `q.rotate(v)` | `v` rotated, without building a matrix |
+| `q * v`, `q.rotate(v)` | `v` rotated, without building a matrix; `*` takes a `Quatf` and a `Vec3f`, or a `Quatd` and a `Vec3d`, and `q * r * v` applies `r` first |
 | `q.rotate_all(points, out)` | every vector of an array rotated, by way of the matrix ([Whole arrays](#whole-arrays)) |
 | `conjugate`, `inverse`, `normalize`, `dot` | as their names say |
 | `nlerp`, `slerp`, `slerp_fast` | the rotation a fraction `t` of the way to another, along the shorter arc |

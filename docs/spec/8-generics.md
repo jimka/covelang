@@ -49,7 +49,7 @@ Type parameters may have trait bounds (8.7), and operator traits give a bounded 
 - Impls on a generic struct, for every instance or for one, are described in 8.6.
 - **Defaults:** `= type` after a type parameter, and after its bounds, gives it a default, which a use that leaves the parameter out takes: with `struct Pool<T, I: Index = uint32_t>`, `Pool<int>` is `Pool<int, uint32_t>`. A generic function's own type parameters take defaults by the same rules (8.1).
 
-    - Only a struct's type parameters, and a function's own where the function is declared at file scope or in an inherent impl, generic or not, take defaults. An impl's, a trait's, and those of a function declared in a trait or defined in a trait impl, take none (3.3, 8.6, 8.7).
+    - Only a struct's type parameters, and a function's own where the function is declared at file scope or in an inherent impl, generic or not, take defaults. An impl's, a trait's, and those of a function declared in a trait or defined in a trait impl, take none (3.3, 8.6, 8.7). The operator traits of `std::ops` alone are declared with defaults, each of them `Self`, the first parameter's included: `trait Mul<Other = Self, Result = Self>` (8.8).
     - The first type parameter takes none, so a generic is still named, and a generic function still called, with at least one type argument (8.3). After a parameter with a default, every later one has one.
     - A default is a type an impl on one instance can name (8.6): a built-in type other than a bit-precise one (7.10), a struct, union or enum, an instance, a pointer to any of these, a Cove typedef of one or a C typedef of any type, qualifiers allowed. A header's macro that names such a type counts behind a typedef, `typedef MYINT M;`, but not written directly, and `typeof` in neither place. A `struct`, `union` or `enum` it spells by its tag is a Cove type the file sees by that name or a tag a C file or header declares, not the incomplete tag such a spelling declares elsewhere (2.4). It is read in its generic's module, once, whatever module uses it. It names no type parameter, its own generic's or an enclosing impl's, nor `Self`, and does not lead back to itself, directly or through other defaults and typedefs. A default that takes another default in error is an error too.
     - A default must be a usable type argument (8.3) and satisfy its parameter's bounds (8.7). Both are checked at the declaration, and the bounds again at each use that takes the default, as for any type argument. At the declaration, the other type parameters a bound names stand for themselves, so the default must satisfy the bound whatever they are: `struct Grid<T, X: Holder<T> = Stack<int>>`, with `impl<T> Holder<T> for Stack<T>`, is an error at `X`, `'struct Stack<int>' does not satisfy the bound 'Holder<T>' of type parameter 'X' of 'Grid': it implements 'Holder<int>' (spec 8.7)`.
@@ -459,7 +459,7 @@ trait Mapper {
 }
 ```
 
-A bound names a trait (3.3), possibly through its module; anything else is an error. A bound on a trait with type parameters gives it its type arguments, as many as it has parameters, `X: Matrix<float>`, and a bound on one without gives none: `X: Matrix` is an error at the trait's name, `'Matrix' takes 1 type argument, but 0 were given (spec 8.3)`. A type parameter names a trait in at most one bound, since a type implements a trait once: `X: Matrix<float> + Matrix<double>` is an error, `type parameter 'X' names trait 'Matrix' in two bounds (spec 8.7)`. Its arguments are any type arguments (8.3), and may name any type parameter of the list, before or after it: `T total<X: Matrix<T>, T>(const X *m)`. They are checked against the trait's bounds where the bound is written: with `trait Ordered<T: ops::Ord>`, `X: Ordered<T>` needs `T: ops::Ord`.
+A bound names a trait (3.3), possibly through its module; anything else is an error. A bound on a trait with type parameters gives it its type arguments, as many as it has parameters, `X: Matrix<float>`, and a bound on one without gives none: `X: Matrix` is an error at the trait's name, `'Matrix' takes 1 type argument, but 0 were given (spec 8.3)`. An operator trait of `std::ops` takes none in a bound, since the operators of a bounded `T` are between two values of type `T`: `T: ops::Mul<int>` is an error, `a bound on 'Mul' from std::ops takes no type arguments yet: its operator takes two values of one type (spec 8.7)`. A type parameter names a trait in at most one bound, since a type implements a trait once: `X: Matrix<float> + Matrix<double>` is an error, `type parameter 'X' names trait 'Matrix' in two bounds (spec 8.7)`. Its arguments are any type arguments (8.3), and may name any type parameter of the list, before or after it: `T total<X: Matrix<T>, T>(const X *m)`. They are checked against the trait's bounds where the bound is written: with `trait Ordered<T: ops::Ord>`, `X: Ordered<T>` needs `T: ops::Ord`.
 
 **Satisfaction.** A type satisfies a bound if:
 
@@ -526,16 +526,16 @@ Such a function is generic: `p.apply<double>(half)` and `Mapper::apply<double>(&
 The standard module `std::ops` declares six operator traits, whose functions give structs and bounded type parameters C's operators, the trait `Float`, which has no functions and makes a type parameter a real floating type (8.4), and the trait `Key`, the form a key is looked up by (**Key forms**, below):
 
 ```cove
-trait Eq {
-    bool equals(const Self *other) const;
+trait Eq<Other = Self> {
+    bool equals(const Other *other) const;
 }
 
-trait Ord {
-    int compare(const Self *other) const;
+trait Ord<Other = Self> {
+    int compare(const Other *other) const;
 }
 
-trait Add {
-    Self add(const Self *other) const;    // Sub, Mul and Div alike: sub, mul, div
+trait Add<Other = Self, Result = Self> {
+    Result add(const Other *other) const;    // Sub, Mul and Div alike: sub, mul, div
 }
 
 trait Float {}
@@ -551,13 +551,70 @@ trait Key<L> {
 | `==` | `Eq` | `equals(a, b)` | `int` |
 | `!=` | `Eq` | `!equals(a, b)` | `int` |
 | `<`, `<=`, `>`, `>=` | `Ord` | `(compare(a, b) < 0)`, with the operator in place of `<` | `int` |
-| `+`, `-`, `*`, `/` | `Add`, `Sub`, `Mul`, `Div` | `add(a, b)`, `sub(a, b)`, `mul(a, b)`, `div(a, b)` | the operands' |
+| `+`, `-`, `*`, `/` | `Add`, `Sub`, `Mul`, `Div` | `add(a, b)`, `sub(a, b)`, `mul(a, b)`, `div(a, b)` | the impl's `Result`: the operands' type, unless an impl for two types names another |
+
+An impl that gives no type arguments is for two values of its type: in `impl ops::Mul for Quatf`, `Other` and `Result` are both `Self`. One that names another type is for an operator **between two types** (below).
 
 The compiler knows these traits, `Float` and `Key` among them, and `std::string`'s `AsStr` (below), by their module and name; no user module can be called `std::ops` (2.6).
 
 **Built-in types** satisfy them as C defines the operators, with no impl: `Eq` arithmetic types, enums and pointers; `Ord` arithmetic types but complex ones (7.10), enums and pointers to objects; `Add`, `Sub`, `Mul` and `Div` arithmetic built-in types. Vector types satisfy `Add`, `Sub`, `Mul` and `Div` as C defines their operators, lane by lane, and neither `Eq` nor `Ord`, since their `==` gives one `bool` (7.11). Matrix types satisfy none of them (7.17). A copy for a built-in or vector type keeps C's operator, its result converted to `T` where C promotes it (**Results**, below). `Float` is satisfied by `float` and `double`, unqualified, and nothing else; a type parameter bounded by it satisfies all seven, as `float` and `double` do. No type takes an impl of `Float`: `impl ops::Float for P` is an error, `'P' takes no impl of 'Float' from std::ops: only 'float' and 'double' satisfy it (spec 8.8)`.
 
-**Operands.** In a generic body, an operator in the table with an operand of type `T` needs both operands of type `T`, qualifiers aside, and a bound of `T` that is the operator's trait; with `T: ops::Ord`, `a < b` and `*p < a` are allowed, `a == b` needs `ops::Eq`, and `a < 1` is an error. Other operators (`%`, compound assignment, unary `-`, the bitwise operators) keep the rules of 8.4. A `T` bounded by `ops::Float` follows C's rules instead, beside another `T` or a number literal, which becomes a `T`, and for `+`, `-`, `*` and `/` a vector or matrix of `T` (8.4). In any code, generic or not, an operator in the table with an operand of a struct type calls the function of the impl of its trait that applies to that type (8.7), found anywhere in the program, the left operand's type when both are structs; with none, it is an error. The other operand converts to that type as if by assignment, as a call's argument does (7.1), so a string literal beside a `Str` becomes one (7.7): with `Str got`, `got == "abc"` and `"abc" < got` call `Str`'s impls. A value that does not convert is the conversion error of 7.1 at that operand, with a note that names the impl's function: `got == p`, with `const char *p`, and `p == 3` for a struct `p`. A *string type* is `Str` or a type with an impl of `std::string`'s trait `AsStr`, `Str as_str() const`, whose `as_str()` is a view of its bytes; `Str`, `String` and `std::text::utf8`'s `Utf8` implement it. A value of one also passes as its view where a `Str` parameter is declared (7.7). A comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`) whose struct operands are each of a string type, and are not both of one type with an impl of its trait, compares `Str`s: each operand of a string type other than `Str` becomes `x.as_str()`, a call of the `as_str` of its impl of `AsStr`, which no inherent `as_str`, other trait's `as_str` or `as_str` promoted from a composed field (5.2) replaces, and the rule above calls `Str`'s impl. That impl must be in scope as a method's (3.5): out of scope, the comparison is an error that names the impl's module. With `String s, t`, `Str got`, `Utf8 u` and `const char *c`: `s == "abc"`, `"abc" < s`, `s == got`, `got >= s`, `u == "abc"` and `u < u` compare views; `s == t` and `s < t` call `String`'s own impls; `s == c` is the conversion error at `c`, whose note names `to_str()` (7.7); `p == s`, for a struct `p` of another type, and `s + got` keep the rule above. Any other operator with a structure or union operand is an error (7.1). An operator whose operands are no structures or unions keeps C's rules, such as `p < 3` for a pointer `p`.
+**Operands.** In a generic body, an operator in the table with an operand of type `T` needs both operands of type `T`, qualifiers aside, and a bound of `T` that is the operator's trait; with `T: ops::Ord`, `a < b` and `*p < a` are allowed, `a == b` needs `ops::Eq`, and `a < 1` is an error. Other operators (`%`, compound assignment, unary `-`, the bitwise operators) keep the rules of 8.4. A `T` bounded by `ops::Float` follows C's rules instead, beside another `T` or a number literal, which becomes a `T`, and for `+`, `-`, `*` and `/` a vector or matrix of `T` (8.4). In any code, generic or not, an operator in the table with an operand of a struct type calls the function of an impl for its two types, where one takes them (**Operators between two types**, below). Otherwise it calls the function of the impl of its trait that applies to the struct type (8.7), found anywhere in the program, the left operand's type when both are structs; with none, it is an error. The other operand converts to that type as if by assignment, as a call's argument does (7.1), so a string literal beside a `Str` becomes one (7.7): with `Str got`, `got == "abc"` and `"abc" < got` call `Str`'s impls. A value that does not convert is the conversion error of 7.1 at that operand, with a note that names the impl's function: `got == p`, with `const char *p`, and `p == 3` for a struct `p`. A *string type* is `Str` or a type with an impl of `std::string`'s trait `AsStr`, `Str as_str() const`, whose `as_str()` is a view of its bytes; `Str`, `String` and `std::text::utf8`'s `Utf8` implement it. A value of one also passes as its view where a `Str` parameter is declared (7.7). A comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`) whose struct operands are each of a string type, and are not both of one type with an impl of its trait, compares `Str`s: each operand of a string type other than `Str` becomes `x.as_str()`, a call of the `as_str` of its impl of `AsStr`, which no inherent `as_str`, other trait's `as_str` or `as_str` promoted from a composed field (5.2) replaces, and the rule above calls `Str`'s impl. That impl must be in scope as a method's (3.5): out of scope, the comparison is an error that names the impl's module. With `String s, t`, `Str got`, `Utf8 u` and `const char *c`: `s == "abc"`, `"abc" < s`, `s == got`, `got >= s`, `u == "abc"` and `u < u` compare views; `s == t` and `s < t` call `String`'s own impls; `s == c` is the conversion error at `c`, whose note names `to_str()` (7.7); `p == s`, for a struct `p` of another type, and `s + got` keep the rule above. Any other operator with a structure or union operand is an error (7.1). An operator whose operands are no structures or unions keeps C's rules, such as `p < 3` for a pointer `p`.
+
+**Operators between two types.** `impl ops::Mul<int64_t> for Money` defines `Money * int64_t`: `Money` is the left operand's type, and the trait's first argument the right one's. `Add`, `Sub`, `Mul` and `Div` take the result's type as a second argument, which is the left operand's type if it is left out. With `Money price`:
+
+```cove
+impl ops::Mul<int64_t> for Money {
+    [[commutative]] Self mul(const int64_t *count) const {
+        return (Self){ self.cents * *count };
+    }
+}
+
+impl ops::Sub<Instant, Duration> for Instant {    // the difference is no Instant
+    Duration sub(const Instant *other) const {
+        return self._ns - other._ns;
+    }
+}
+
+Money total = price * 3;    // main__Money__std__ops__Mul__mul__long(&price, (long[1]){ 3 })
+Money same = 3 * price;     // the same call
+```
+
+*Types.* One of the two types is a struct; C defines the operators of the others. The other is any type that the head of an impl on one instance can name (8.6), its qualifiers dropped, or a vector or matrix type. The impl stands in the module that declares one of the two types, or in any module if one of them is a C struct (3.5). A type may have several such impls of a trait, one for each other type, beside its impl for two values of its own.
+
+*Both orders.* An impl of `Add` or `Mul` serves the order of its head, `price * 3`. With the attribute `[[commutative]]` before its function it serves the other order, `3 * price`, by the same call. An impl of `Sub` or `Div` serves one order only. An impl of `Eq` or `Ord` always serves both: `5 < price` calls `price.compare(5)` and tests the result with `>`. The operands are evaluated in an unspecified order, as a call's arguments are.
+
+*Which impl.* The first of these that finds an impl decides:
+
+1. The impls that take exactly the operands' types, qualifiers aside.
+2. The impls that take them after a number converted without loss, by the rule for a number beside a vector's lanes (7.11), which converts no `T`, or a string literal became a `Str` (7.7).
+3. If both operands have one struct type, the impl for two values of it. If the operator compares views of string types (**Operands**, above), that comparison.
+
+More than one impl in step 1 or 2 is an error, as is none in all three. In a program with no impl for two types of the operator's trait on the struct, only the rule of **Operands** holds. With `Mul<int64_t>`, marked, and `Mul<Rate>`, unmarked, for `Money`, and `Add<int>` and `Add<float>` for `Rate`:
+
+| Operator | Result |
+| --- | --- |
+| `price * 3`, and `price * n` with `int n` | `Mul<int64_t>`, as an `int64_t` holds every `int` |
+| `price * rate` | `Mul<Rate>` |
+| `rate + 2` | `Add<int>`, exactly its type, though a `float` holds 2 too |
+| `price * 2.5` | an error: `'*' does not convert the 'double' to 'long' by itself, as its value may change; a cast converts it, as in '(long)2.5' (spec 8.8)` |
+| `rate * price` | an error: `'*' takes no 'struct Rate' and 'struct Money': the impl of 'Mul' takes them in the other order; '[[commutative]]' before its 'mul' makes it serve both (spec 8.8)` |
+| `rate + (short)2` | an error: `'+' has more than one impl of 'Add' that fits 'struct Rate' and 'short'; a cast picks one (spec 8.8)` |
+| `price * weight` with a struct `weight` | an error: `'*' takes no 'struct Money' and 'struct Weight': no impl of 'Mul' is for them (spec 8.8)` |
+
+Each of these errors has a note at every impl of the trait for the struct and another type.
+
+*The operator only.* Such an impl satisfies no bound, and its function cannot be called by name, as a type may have several: `price.mul(3)` is an error, `'struct Money' has no member named 'mul': its impl of 'Mul' for two types serves the operator only, no bound and no call by name`. An impl anywhere in the program serves the operator, with no import of its module. Compound assignment, `price *= 3`, does not call one.
+
+*Errors at an impl.*
+
+| Impl | Error |
+| --- | --- |
+| `impl ops::Mul<int> for double` | `'Mul<int>' for 'double' needs a struct among its two types: C defines the operators of the others (spec 8.8)` |
+| `impl ops::Add<Money> for Money` | `'Add<struct Money>' for 'struct Money' is written 'Add', without type arguments (spec 8.8)` |
+| `impl<T> ops::Add<T> for Pair<T>` | `an impl of 'Add' for two types cannot be generic yet: write one for each instance, such as 'Pair<int>' (spec 8.8)` |
+| `impl ops::Mul<B> for A` beside `impl ops::Mul<A> for B`, one of them `[[commutative]]`, or two such impls of `Eq` or `Ord` | `'Mul<struct B>' for 'struct A' and 'Mul<struct A>' for 'struct B' serve the same operands: a '[[commutative]]' one serves both orders (spec 8.8)`; for the two traits it ends in `a comparison serves both orders` |
+| `[[commutative]]` anywhere but before `add` or `mul` in an impl of `Add` or `Mul` for two different types | `'[[commutative]]' goes before 'add' or 'mul' in an impl of 'Add' or 'Mul' from std::ops for two types, as in 'impl ops::Mul<int> for Money' (spec 8.8)` |
 
 **Results.** `+`, `-`, `*` and `/` on two `T`s, a `?:` whose branches are `T`s and a `??` that gives a `T` have the type `T` in every copy. C computes such an operator in another type, its promoted one, when the argument is `bool`, a `char` type, a `short` type or an enum (C23 6.3.1.1). The copy for such an argument then converts the result to the argument, as a cast does, at each operator: `a + b + c` is `(unsigned char)((unsigned char)(a + b) + c)` for `uint8_t`. A copy for any other type has no conversion. The operands are still computed as C computes them, so an `int` overflow in `a * b` of two `unsigned short`s is undefined, as in C. With `T a = 200, b = 100, c = 2`:
 
@@ -579,7 +636,7 @@ The compiler knows these traits, `Float` and `Key` among them, and `std::string`
 | `K = int`, `L = int`, or an enum | `(*(k))` | `-1`, `0` or `1` through two temporaries, as `compare` |
 | `K = String`, `L = String`, from a `T` with no `Key` bound | `(*(k))` | `String`'s `compare` |
 
-**Lowering.** The operator becomes a direct call of the impl function, which the C compiler can inline. Each operand is passed as its address when it is an lvalue qualified at most `const`, else as a copy in a one-element array, `(struct T[1]){ a }`, as a method's receiver is (3.4); the trait's functions are const methods taking a `const Self *`. An operand's qualifiers count those of an object it is a member of (`h.p` with `const Holder h`) and, in a copy, those a type argument brings (`a` in `max<volatile Point>`). In module `box`, with `T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }` and `Point` in module `geo`, `t0` and `t1` standing for a compare's temporaries `cove_n<line>_<col>_0__` and `cove_n<line>_<col>_1__`, at its `(`:
+**Lowering.** The operator becomes a direct call of the impl function, which the C compiler can inline. Each operand is passed as its address when it is an lvalue qualified at most `const`, else as a copy in a one-element array, `(struct T[1]){ a }`, as a method's receiver is (3.4); the trait's functions are const methods taking a `const Other *`. A bit-field, a vector's lane and a number that converts are copied too. An operand's qualifiers count those of an object it is a member of (`h.p` with `const Holder h`) and, in a copy, those a type argument brings (`a` in `max<volatile Point>`). In module `box`, with `T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }` and `Point` in module `geo`, `t0` and `t1` standing for a compare's temporaries `cove_n<line>_<col>_0__` and `cove_n<line>_<col>_1__`, at its `(`:
 
 | Source | For `int` | For `Point` |
 | --- | --- | --- |
@@ -587,7 +644,9 @@ The compiler knows these traits, `Float` and `Key` among them, and `std::string`
 | `return *x != *y;` with `const T *x, *y` | `return *x != *y;` | `return !geo__Point__std__ops__Eq__equals(&*x, &*y);` |
 | `return a + b + c;` | `return a + b + c;`; for `uint8_t`, `return (unsigned char)((unsigned char)(a + b) + c);` | `return geo__Point__std__ops__Add__add((struct geo__Point[1]){ geo__Point__std__ops__Add__add(&a, &b) }, &c);` |
 | `bool lt = p < q;` in ordinary code | | `bool lt = (geo__Point__std__ops__Ord__compare(&p, &q) < 0);` |
+| `p * 3` and `3 * p` with a marked `impl ops::Mul<int> for Point`, in ordinary code | | `geo__Point__std__ops__Mul__mul__int(&p, (int[1]){ 3 })` |
+| `3 < p` with `impl ops::Ord<int> for Point`, in ordinary code | | `(geo__Point__std__ops__Ord__compare__int(&p, (int[1]){ 3 }) > 0)` |
 | `s == t` with `Stack<int> s, t` | | `box__Stack__std__ops__Eq__equals__int(&s, &t)` |
 | `return a.compare(&b);` | `return ((t0 = *(&a)), (t1 = *(const typeof(int) *){ &b }), t0 < t1 ? -1 : t0 > t1);` | `return geo__Point__std__ops__Ord__compare(&a, &b);` |
 
-Each form has the C23 meaning of the operator or call (7.4): an operator's call converts nothing, since both operands already have the parameter's type, a string literal beside a `Str` having become 7.7's compound literal, whose address is passed, a `compare`'s argument converts to `const T *`, `T` with the qualifiers its type argument brings, as a call's does, the array copy lives until the end of the enclosing block, `!` and `compare(…) < 0` give an `int` as C's comparisons do, and a generic trait impl's function is called through its copy (8.6). An exported `inline` impl function is called through its inline copy.
+Each form has the C23 meaning of the operator or call (7.4): an operator's call converts nothing but a number to the type of an impl for two types, which initializes the one-element array without loss, since both operands otherwise have their parameter's type already, a string literal beside a `Str` having become 7.7's compound literal, whose address is passed, a `compare`'s argument converts to `const T *`, `T` with the qualifiers its type argument brings, as a call's does, the array copy lives until the end of the enclosing block, `!` and `compare(…) < 0` give an `int` as C's comparisons do, and a generic trait impl's function is called through its copy (8.6). An exported `inline` impl function is called through its inline copy.

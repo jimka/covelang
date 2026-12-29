@@ -92,7 +92,7 @@ Each socket call is one system call, repeated after `EINTR` where the call allow
 - A poll entry with a bare `int fd`: its `{}` would watch standard input, the trap `io::Fd` exists to avoid. Copying
   the entries into a `struct pollfd` array would need a buffer, a fixed one capping the count or an allocated one
   hidden from the caller.
-- A negative timeout as "forever", as C's `poll` takes -1: a deadline computed as `deadline.since(now)` goes negative
+- A negative timeout as "forever", as C's `poll` takes -1: a deadline computed as `deadline - now` goes negative
   once it has passed and would then block forever. Capping a long timeout at 24.8 days would report a timeout early.
   `ppoll`, which takes a `struct timespec`, is declared by glibc only under `_GNU_SOURCE`, for a precision below 1 ms
   that the kernel's timer slack mostly erases.

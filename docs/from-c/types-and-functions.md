@@ -46,6 +46,7 @@ Each table shows a C pattern for types and functions beside its Cove form. The l
 | Twin vector functions, `vec3f_dot(a, b)` beside `vec3d_dot(a, b)` | One `impl<T: ops::Float> T<3>`, called as `a.dot(&b)` on a `float<3>` or a `double<3>` | [Generics](../rationale/generics.md#impls-on-vector-and-matrix-families) |
 | `void *` with a size and a compare callback, as in `qsort`'s `int (*)(const void *, const void *)` | `T max<T: ops::Ord>(T a, T b)`, with `impl ops::Ord for Point`, or a callback the copy can inline, `T max<T>(T a, T b, inline bool (*less)(T, T))` | [Generics](../rationale/generics.md) |
 | `(a > b) - (a < b)`, or `a - b` that may overflow, in a comparison function | `ops::compare(a, b)`, `import std::ops;`, for numbers and any type with `ops::Ord` | [The standard library's `std::ops`](../std/ops.md#compare) |
+| A function for a product or difference of two types, `money_scale(m, 3)` | `m * 3`, with `impl ops::Mul<long> for Money` | [Generics](../rationale/generics.md#operators-between-two-types) |
 | A type-generic macro, `#define MAX(a, b) ((a) > (b) ? (a) : (b))` | `T max<T: ops::Ord>(T a, T b)`, called as `max(x, y)`, which infers `T` from its arguments | [Generics](../rationale/generics.md) |
 
 ## Integers, vectors and matrices

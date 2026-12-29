@@ -247,6 +247,58 @@ A function passed to an `inline` parameter adds, in each module that passes it, 
 - A `<=>` operator or a separate trait for a three-way result: `Ord` already declares `compare`, so a bounded body calls it as any bound's method (the user's choice, 2026-12-08).
 - Calling `equals`, `add`, `sub`, `mul` and `div` on a `T`: their operators say the same. And the copy of `add` for a built-in type would have to convert the promoted result of `+` back to `T`.
 
+## Operators between two types
+
+`impl ops::Mul<long> for Money` defines `Money * long`, and `impl ops::Sub<Instant, Duration> for Instant` a difference whose type is neither operand's. Rules: [spec 8.8](../spec/8-generics.md#88-operator-traits).
+
+```cove
+// price.cove
+import std::ops;
+
+struct Money {
+    long cents;
+}
+
+impl ops::Mul<long> for Money {
+    [[commutative]] Self mul(const long *count) const {
+        return (Self){ self.cents * *count };
+    }
+}
+
+Money both(Money price) {
+    Money three = price * 3;
+
+    return 2 * three;
+}
+```
+```c
+// generated C, abridged
+struct price__Money price__Money__std__ops__Mul__mul__long(const struct price__Money *self, const long *count) {
+    return (struct price__Money){ self->cents * *count };
+}
+struct price__Money price__both(struct price__Money price) {
+    struct price__Money three = price__Money__std__ops__Mul__mul__long(&price, (long[1]){ 3 });
+
+    return price__Money__std__ops__Mul__mul__long(&three, (long[1]){ 2 });
+}
+```
+
+**Why.** Many quantities meet a value of another type: an amount and a count, a rotation and a vector, two moments whose difference is a duration. In C each is a function with a name to remember, `money_scale(price, 3)`, and nesting them hides the formula.
+
+A type may have several such impls of one trait, one per other type. An impl of any other trait is the type's only one, and inference relies on that. So these impls serve the operator and nothing else: no bound, no call by name.
+
+The user chose what follows (2026-12-29). `3 * price` works only if the impl says `[[commutative]]`, since a product may depend on its order, as that of two rotations does. A number converts to the impl's type only without loss, so `price * 2.5` does not silently become `price * 2`.
+
+**Cost.** None beyond the call, which is the one a named function would be. A number is passed by the address of a one-element array, which the C compiler removes when it inlines the function.
+
+**Not chosen.**
+
+- Both orders always: `rotation * vector` would then allow `vector * rotation`, which reads as another operation.
+- An impl per order, as in Rust: two functions with one meaning, which can come to differ.
+- C's conversions for the operands: `price * 2.5` would drop the half, and with two impls C has no rule to pick one.
+- Calls by name, `price.mul(3)`: two impls give two functions of one name, and Cove has no overloading.
+- `price *= 3`, bounds such as `T: ops::Mul<long>`, and generic impls, `impl<T> ops::Add<T> for Pair<T>`: left for later. Each is an error today, so adding one changes no program.
+
 ## The bound `ops::Float`
 
 A type parameter bounded by `ops::Float` stands for `float` or `double`, and its body uses it as a real floating type: C's arithmetic, comparisons and casts, number literals beside it, and vectors and matrices of it. Rules: [spec 8.4](../spec/8-generics.md#84-checking-generic-bodies), [8.8](../spec/8-generics.md#88-operator-traits).

@@ -49,6 +49,29 @@ geo::Point m = box::max<geo::Point>(p, q);    // compare(&a, &b) < 0 in the copy
 bool before = p < q;                          // (geo__Point__std__ops__Ord__compare(&p, &q) < 0)
 ```
 
+An operator may also be between two types. The impl names the right operand's type after the trait:
+
+```cove
+struct Money {
+    long cents;
+}
+
+impl ops::Mul<long> for Money {
+    [[commutative]] Self mul(const long *count) const {
+        return (Self){ self.cents * *count };
+    }
+}
+```
+
+```cove
+Money price = { 250 };
+Money three = price * 3;    // the 3 becomes a long
+Money same = 3 * price;     // allowed by [[commutative]]
+Money half = price * 0.5;   // error: a double may lose its value as a long
+```
+
+Without `[[commutative]]`, only `price * 3` works. Such an impl serves the operator only: it satisfies no bound, and there is no `price.mul(3)`. If the result has another type, the impl names it second, as in `impl ops::Sub<Instant, Duration> for Instant`.
+
 Any trait can be a bound, and `+` joins several. A body calls a bound's methods on a `T` as on a struct, and in each copy the call goes straight to that type's impl:
 
 ```cove
@@ -147,7 +170,7 @@ impl show::Show for Stack<int> {
 
 Now `a == b` works on two `Stack<int>`, since `int` is `Eq`, and `Sorted<Vec2>` is an error when `Vec2` has no `Ord` impl.
 
-A trait may take type parameters, for what differs between its impls, such as the type a measurement comes in. Each impl gives the arguments, a type implements the trait once, and a bound states them, `X: Measure<float>`. A call reads a type parameter that only a bound names, as `T` of `total` here, from the impl of the type the call's arguments decided:
+A trait may take type parameters, for what differs between its impls, such as the type a measurement comes in. Each impl gives the arguments, a type implements the trait once, but for an operator between two types, and a bound states them, `X: Measure<float>`. A call reads a type parameter that only a bound names, as `T` of `total` here, from the impl of the type the call's arguments decided:
 
 ```cove
 trait Measure<T> {
