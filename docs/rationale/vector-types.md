@@ -73,6 +73,8 @@ Two vectors of different lane types do not mix: `v + n` with a `float<4> v` and 
 
 `int` and `unsigned` lanes do not mix either. C gives the result the type of the left operand. So whether it then divides as signed or unsigned would depend on the order, `n + u` or `u + n`.
 
+A number beside a vector converts only where a lane holds it exactly, so `v * 0.5` stays and `v * share` with a `double share` needs `(float)share`. The C compiler refuses the same, but only when the program is built, and it lets a `double` beside a `float<2>` through, whose bytes it reads as two floats.
+
 The lane count follows the type, so a vector needs no typedef. It reads like the generic types beside it (`Stack<int>`, `Pair<float<2>>`). And `<` followed by a number was free after a type: no type argument starts with a number, and no C expression puts a type before `<`.
 
 **Cost.** None at run time beyond C's: the operators are the C compiler's. A value that a lowering reads more than once costs a local, which the compiler keeps in a register. A cast between lane types costs nothing, and `__builtin_convertvector` from `int` to `float` lanes is one instruction. `==` costs a reduction over the mask. For a mask of up to 16 bytes, clang turns that reduction into one mask move.
