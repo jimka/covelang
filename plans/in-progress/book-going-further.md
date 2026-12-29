@@ -1450,6 +1450,16 @@ Fixed before the book, on the user's word, by `vector-operand-errors`:
 - errors of Cove's own for a `double` or `int` variable beside a `float` vector, for `day = 5;` and for `bool b = day > 5;`;
 - hints for a `Str` passed to a `const char *`, for a C library that isn't linked, and for `--release` on a single file.
 
+## Implementation Notes
+
+- **A number written out beside a vector:** the plan says that a literal is fine. `0.5` is, but `0.1` is an error, as a `float` doesn't hold it exactly. The page says so, and shows `0.1f`.
+- **The three messages were copied** once the branch was rebased on `vector-operand-errors`. The page on zlib shows only Cove's note, and tells of the linker's lines before it.
+- **The measured times are new,** and close to the plan's. Each table was measured in one session. The tables of one version can differ by 0.01 s between pages.
+- **Adding up the reports was timed too:** 0.007 s with four threads, 0.019 with eight and 0.039 with sixteen. The page gives it as the reason why more threads don't help.
+- **The four forms of a sentence before a block are unchanged.** The prose around them says more than the plan's, after two readings: that the experiments must not overwrite `report.txt`, that the project is the one of Part 4 without its exercises, that a test file imports `std::map` and `std::set` for their methods, and that a walk through a `Set` gives pointers.
+- **The script and the test image have a commit of their own,** as the coordinator asked, where the plan has zlib's part with the chapters on C.
+- **The exercise with `float<8>`** asks for more values in the test, as seven never reach the loop over eight.
+
 ## Notes
 
 [^perf]: On the author's WSL, `perf` needs the path of an installed version, `kernel.perf_event_paranoid` may need a change, and the readable view needs `cove-perf2cpuprofile` and VS Code. Its flat text report, tried on 2026-12-29, says that `memcmp` takes 49% of the analyser's time and `main` 45%, as the release build puts everything into `main`. Leaving out one table at a time gives a newcomer the answer more directly.
