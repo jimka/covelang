@@ -2,12 +2,33 @@
 import box;
 import lib;
 import std::io;
+import std::ops;
 import std::sort;
 import std::string { Str };
 import std::types;
 
 static int plus_one(int x) {
     return x + 1;
+}
+
+static bool same<T: ops::Eq>(T a, T b) {
+    return a == b;
+}
+
+static bool same_beside<A, T: ops::Eq>(A n, T a, T b) {
+    (void)n;
+
+    return a == b;
+}
+
+struct Texts {
+    int n;
+}
+
+impl Texts {
+    bool both<U: ops::Ord>(U a, U b) const {
+        return a < b;
+    }
 }
 
 static double half(int x) {
@@ -41,6 +62,12 @@ int main(void) {
     // A callee's name in parentheses is the same callee, a method's too (spec 3.4).
     io::printf("%d %g %g %g %d\n", (box::max)(2, 8), (box::Mapper::apply)(&n, half), (b.map)(half), ((n.apply))(half),
                (s.at)(r).key);
+    // The calls that the error for a compared text in quotes advises compare the texts.
+    char typed[] = "yes";
+    Texts t = { 1 };
+    io::printf("%d %d %d %d %d %d\n", ops::compare<Str>("b", "a") > 0, same<Str>("yes", string::view(typed)),
+               same<Str>(l > 0 ? "yes" : string::view(name), string::view(typed)), same<Str>("x", .b = "y"),
+               t.both<Str>("a", "b"), same_beside<int, Str>(1, "yes", "yes"));
 
     return 0;
 }

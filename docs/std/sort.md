@@ -173,6 +173,8 @@ compiler inlines where it sees its body.
   never allocates, so a caller that sorts often can keep one buffer, or take one from an `Arena`.
 - The order is `<`: a `const char *` or any other object pointer sorts by address, not by the text it points to.
   Sort `Str` views (`p.to_str()`) to order C strings by their bytes; `String`s sort with `sort::sort<String>`.
+  `sort::search(names, "ada")` among `const char *` elements is an error, as it would search for the literal's address
+  ([spec 8.3](../spec/8-generics.md#83-type-arguments)).
 - A comparator is negative, 0 or positive as its first argument orders before, with or after its second, as `qsort`'s
   and `ops::Ord`'s `compare` are; `sort_with` reads only whether it is negative, `search_with` also whether it is 0.
   Write [`ops::compare(a, b)`](ops.md#compare), not `a - b`, which overflows for ints far apart.

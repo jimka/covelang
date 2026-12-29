@@ -1,0 +1,8 @@
+// A module where two imports give `Str`, which is ambiguous, so that the error shows no call to write.
+import std::ops;
+import std::string { * };
+import text { * };
+
+int compared() {
+    return ops::compare("b", "a") + order();
+}

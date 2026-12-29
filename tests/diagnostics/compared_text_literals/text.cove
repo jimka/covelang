@@ -1,0 +1,10 @@
+// A module with a `Str` of its own, so that the error shows no call to write.
+import std::ops;
+
+struct Str {
+    int n;
+}
+
+int order() {
+    return ops::compare("b", "a");
+}

@@ -182,8 +182,8 @@ impl of [`Ord`](#Ord) compares its fields with it. A subtraction, `a - b`, overf
 
 Type parameters:
 
-- `T`: what both values are, inferred from them. Two string literals infer `const char *`, which orders by address:
-write `compare<Str>` for them.
+- `T`: what both values are, inferred from them. A string literal beside another, or beside a C string, is an error,
+as `T` would be a pointer, which orders by address: write `compare<Str>("b", "a")` to order the texts.
 
 Parameters:
 

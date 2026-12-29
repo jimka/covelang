@@ -1,0 +1,9 @@
+// A module that imports another `Str` than std::string's, so that the error shows no call to write.
+import std::ops;
+import text { Str };
+
+int order() {
+    Str s = { 1 };
+
+    return ops::compare("b", "a") + s.n;
+}
