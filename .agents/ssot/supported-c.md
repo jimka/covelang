@@ -52,6 +52,8 @@ Plan choices, open to change (`plans/implemented/third-review-fixes.md`):
 
 - `typedef const struct X X;` at file scope is an error, not a second type name whose qualifier only the bare name `X` has, as in C: the two names are one symbol, which impls, `Self`, type arguments and the generated C read.
 
+Plan choices, not the user's and open to change (plan `run-tsan-and-messages`, 2026-12-29; the user asked for the fix, wording and design are the plan's): a string or an address in a `constexpr` object's initializer, at any depth of its lists and also as a `Str` or a slice, is Cove's error, once per object, at the first such value. It says to replace the word `constexpr`, by `const` in a function and by `static const` at file scope, where a `constexpr` object is `static`. It leaves out `const` where the object is a pointer or an array of them, since that `const` would be the pointee's, and where the declaration has one.
+
 ## Known gaps
 
 - A parenthesized parameter name, `void f(int (x))` with `x` no type, is not reported, as a parameter's parentheses may hold a function type's parameter (`gap:parenthesized-parameter-name`) (stopping rule: rare).
@@ -62,3 +64,4 @@ Plan choices, open to change (`plans/implemented/third-review-fixes.md`):
 - A C header's name spelled `atomic`, `complex` or `bitint`, like one spelled as any Cove keyword, cannot be named in Cove: a use is a parse error such as `expected an expression, found 'atomic'` (`gap:c-name-spelled-as-a-keyword`). No system header declares one; `complex.h`'s `complex` is a macro for the same type (stopping rule: rare).
 - Where the hard limit of the stack is below 128 MB (`ulimit -Hs`), a program nested thousands of levels deep, but within spec 7.1's limit, can still end cove by a signal.
 - Structs nested thousands deep in one another, and calls tens of thousands deep before their error, are slow to check.
+- An address in a `constexpr` initializer that Cove does not recognize is left to the C compiler, whose error, "constexpr pointer initializer is not null", stands at the Cove line but at the build only: a header's macro for a string, `?:` between addresses (`gap:address-in-constexpr-left-to-c`), an integer cast to a pointer, a compound literal's address, `1 + "abc"`, `&*p` and `__func__` (plan `run-tsan-and-messages`, stopping rule: rare, and nothing wrong is built).

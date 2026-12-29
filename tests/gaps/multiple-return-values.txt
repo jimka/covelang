@@ -28,3 +28,18 @@ int main() {
 $ cove check main.cove
 main.cove:8:29: error: expected ')' to close the argument list, found '1'
 [1]
+
+== declaration-list-with-a-constant
+-- main.cove
+(int, int) both() {
+    return 1, 2;
+}
+
+int main() {
+    const int e = 0;
+    int b, e = both();
+    return b;
+}
+$ cove check main.cove
+main.cove:7:10: error: a declaration declares only one name in Cove (spec 7.3); declare 'e' in a separate declaration, or, if 'both(…)' returns a value for each name, declare 'b' alone and then write 'b, e = both(…);'
+[1]
