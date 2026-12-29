@@ -246,3 +246,17 @@ These stay valid, with no message:
 [^bound]: A generic body is checked once against its bounds, so it can compare two `T`s only through `Eq` or `Ord` (spec 8.7). A bound cannot include another one, since traits do not inherit in Cove. A function might have the bound and only pass the value on. Its call is then an error as well, and the explicit type argument keeps it.
 
 [^beside]: The user's decision speaks of a text that makes Cove infer the pointer, and keeps `const char *` variables comparing by address. Read strictly, the variable decides in `same(s, "yes")`. The reported call `same("yes", typed)` is the same case, though, as the array decides there. Clang also calls `s == "yes"` unspecified. Reporting only calls where the literal decides would leave the most likely mistake silent.
+
+## Implementation Notes
+
+- **The advice is left out in more cases than planned,** since every advised call must compile and compare the texts (asked for by the coordinator). It is left out where a parameter's type holds `T` inside another type, so for `has(names, "a")`, `sort::search(names, "a")` and `Slice<const T>` in general, whose elements would have to be `Str` too. It is also left out where another type parameter is no built-in type, type parameter or pointer to one, as a struct's name may need its module; where another type parameter has a bound, since this error comes before the check of bounds; where the callee spans lines; and in a module where `Str` means something else than std::string's, a C name included, or is ambiguous.
+- **Every type parameter that compares a literal becomes `Str`,** not only the reported one. With the plan's rule, `two("a", "b", "c", "d")` would advise `two<Str, char *>(…)`, which still compares two addresses.
+- **The advice's wording:** `with 'string::view(s)' for a C string 's' given as a 'Str'`. A call can also have C strings for parameters that stay pointers, as in `two("a", "b", s, t)`.
+- **The advised arguments start at the first `(` after the callee.** `call.lhs->end`, which the plan names, lies inside the parentheses of `(p.both)("a", "b")`, so the advice would show `p.both<Str>)("a", "b")`.
+- **A call over several lines** shows its callee as written and `(…)`, not the function's name alone, which may not compile without its module.
+- **The structure is smaller than planned.** `InferredTypeArgs::texts` holds one argument per type parameter, `compares_literal` judges it, and `text_fix` writes its own list, so `example` is unchanged. The reported literal is the first one of the first such type parameter.
+- **A `?:` of a literal and a `void *`** is no error, as the plan's fourth condition says; its type is a `void *`.
+- **The plan's `same(.b = "x", .a = "y")`** is no valid call, since named arguments follow the parameters' order. The test uses `same("x", .b = "y")`.
+- **One more known gap:** `compared-text-nearer-str`, for a type parameter or local type named `Str` and other rare places where the advised call is wrong.
+- **Size:** `src/` grows by 45 lines of code, 65 with comments and blank lines.
+- **Checks:** the full `make test` and `make test-checked` are left out here. The coordinator runs them on the branch's tip.
