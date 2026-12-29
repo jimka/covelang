@@ -50,6 +50,8 @@ On identifier keys, std is behind `BTreeMap` beyond the spreads in this pair, wh
 
 **Cost.** A map lookup is a hash and usually one probe of a group of control bytes and one key comparison. A `Map` or a `Set` is 48 bytes on 64-bit targets, and its table is one block of `cap * (slot + 1)` bytes. A growth hashes every key again. A lookup by a key's form in a map keyed by `String` costs what one in a `Map<Str, V>` costs, plus reading each compared key's view; a `String` argument becomes its view, with no copy of its 32 bytes. An ordered lookup by the form costs about what one by a `String` costs, as `compare_key` reads words. A debug build's insert into a `Map` or `Set` hashes the key's form too, to check that it hashes as the key does.
 
+A map that grows while it fills spends much of its time moving entries to a larger table. During such a move, each new group's last control byte counts the group's slots in use, so the next free slot is found by reading one byte. A load of the whole group would wait for the byte stored in it just before. The count took 16 to 21% off the time to put 10,000 new `uint64_t` keys, and 36 to 39% off that of 1,000 (2026-12-29, Ryzen 9 7900, clang 20.1.2, default flags). `reserve(n)` before a known number of puts avoids the moves altogether.
+
 An ordered map's lookup reads a few nodes, each scanned to the first key not less. An insert or remove moves the later slots of one node, and of a few more when a node splits or merges.
 
 **Not chosen.**
