@@ -296,8 +296,8 @@ void reject_cc(Options & /*opts*/, const std::string & /*value*/) {
 
 /** Every option (docs/build/commands.md, Options), in the order the usage text lists them. */
 constexpr auto OPTIONS = std::to_array<Option>({
-    {"--release", "", "deps emit check build run test query fmt", OptionMode::Project, "a single file has no profiles",
-     set_flag<&Options::release>,
+    {"--release", "", "deps emit check build run test query fmt", OptionMode::Project,
+     "a single file has no profiles; '--cflag -O2' builds one optimized", set_flag<&Options::release>,
      "build the project's release profile instead of debug"},
     {"--no-debug-info", "", "build run test", OptionMode::Any, "", set_flag<&Options::no_debug_info>,
      "leave out debug information, whatever the profile's debug_info says"},
@@ -1368,6 +1368,17 @@ bool generate_program(const Options &opts, const cove::Project &project, BuildTa
     // The marks of the files a test build does not load are reported whatever the build found.
     bool generated = generate_c(program, opts, output.cmd, target.c_dir, output.c_files);
     bool unloaded = !tests || check_unloaded_files(opts, project, profile, program, target.c_dir);
+
+    for (const auto &module : program.modules) {
+        for (const auto &[name, meaning] : module->c_meanings) {
+            const cove::CHeaderLine *line = meaning.value.line;
+
+            if (line != nullptr && line->import->libs.empty() && line->import->packages.empty()) {
+                output.cmd.unlinked.try_emplace(name, line->import->loc, line->import->header);
+            }
+        }
+    }
+
     output.debug_names = std::move(program.debug_names);
     output.cpu_copies = std::move(program.cpu_copies);
 

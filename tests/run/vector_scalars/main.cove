@@ -1,0 +1,173 @@
+// The numbers that convert to a vector's lanes by themselves (spec 7.11): of a type whose every value a lane holds, and
+// constants whose value it holds, as clang folds them. tests/diagnostics/vector_scalars has those that do not.
+import c "lanes.h";
+import c "string.h";
+import std::io;
+import std::ops;
+import std::slice { Slice };
+import std::string { Str };
+
+typedef float<2> Vec2;
+typedef float<4> Vec4;
+
+enum Side { LEFT, RIGHT };
+
+const double HERE = 0.5;
+static const double STATIC_HERE = 0.5;
+constexpr double FIXED = 0.5;
+
+struct Point {
+    double x;
+    double y;
+}
+
+/** A constant that a type parameter decides is left to each copy's C. */
+Vec4 by_size<T>(Vec4 v, T item) {
+    (void)item;
+    const double size = sizeof(T);
+
+    return v * sizeof(T) * size;
+}
+
+T<2> halved<T: ops::Float>(T<2> v, T half) {
+    return v * half + 0;
+}
+
+Vec4 constants(Vec4 v) {
+    const double half = 0.5;
+    const auto same = 0.5;
+    const int two = 2;
+    constexpr double fixed = 0.5;
+    const double halves[2] = { 0.5, 1 };
+    static const Point p = { .x = 0.5, .y = 2 };
+    const double<2> pair = { 0.5, 2 };
+    const double *const at = &HERE;
+    v = v * 0.5 * half * same * two * fixed;
+    v = v * HERE * STATIC_HERE * FIXED * HALF * halves[0];
+    v = v * p.x * pair.x * *at;
+    v = v * (half * 4) * (two + 1) * -1 * (1 ? 2.0 : 3) * strlen("abc") * RIGHT * SUM * 'a' * true;
+    v *= 1024;
+    v += 0;
+
+    return v;
+}
+
+struct Named {
+    Str name;
+    double scale;
+}
+
+struct Tagged<T> {
+    T *item;
+    double scale;
+}
+
+/** In a generic body, a lane, a member and a count that clang folds in each copy. */
+Vec4 generic<T>(Vec4 v, T item) {
+    (void)item;
+    const Tagged<T> tagged = { .scale = 0.5 };
+    const T *const none = nullptr;
+    const int absent = none == nullptr;
+
+    return v * tagged.scale * absent * (sizeof(T) * strlen("ab")) * (sizeof(T) * RIGHT);
+}
+
+/** Constants whose C is not what the source says: the C compiler judges them, so none is an error here. */
+Vec4 lowered(Vec4 v) {
+    static const double half = 0.5;
+    const double *const at = &half;
+    const Str text = "abcd";
+    static int counts[4] = {};
+    const Slice<int> items = counts;
+    const Named named = { "abc", 0.5 };
+    const double copied = named.scale;
+    const double<2, 2> m = { { 2, 2 }, { 3, 4 } };
+    DECLARE(two, 2.0);
+
+    return v * *at * text.len * items.len * named.scale * copied * m[0][0] * two * *&half;
+}
+
+/** Constants from builtins and the compiler's macros, whose type Cove cannot tell. */
+Vec4 builtins(Vec4 v) {
+    const double size = __builtin_fabs(-0.5);
+    const double bits = __builtin_popcount(7);
+    const double part = 2.0 / __SIZEOF_INT__;
+    const double bytes = sizeof(__builtin_inf());
+    const double table[2] = { 0.5, __DBL_MIN_EXP__ + 1024 };
+
+    return v * size * bits * part * bytes * table[0];
+}
+
+/** Each constant names the last twice, which clang still folds, and which must not double the work. */
+Vec4 chain(Vec4 v) {
+    const double a = 0.0009765625;
+    const double b = a + a;
+    const double c = b + b;
+    const double d = c + c;
+    const double e = d + d;
+    const double f = e + e;
+    const double g = f + f;
+    const double h = g + g;
+    const double i = h + h;
+    const double j = i + i;
+    const double k = j + j;
+    const double l = k + k;
+    const double m = l + l;
+    const double n = m + m;
+    const double o = n + n;
+    const double p = o + o;
+    const double q = p + p;
+    const double r = q + q;
+    const double s = r + r;
+    const double t = s + s;
+    const double u = t + t;
+    const double w = u + u;
+    const double x = w + w;
+    const double y = x + x;
+    const double z = y + y;
+
+    return v * z;
+}
+
+int main(void) {
+    Vec4 v = constants((Vec4){ 1, 2, 3, 4 });
+    io::printf("%g %g %g %g\n", (double)v.x, (double)v.y, (double)v.z, (double)v.w);
+
+    short s = 3;
+    bool b = true;
+    int k = 5;
+    long n = 1;
+    float f = 0.5f;
+    v = 1 + (Vec4){ 1, 2, 3, 4 } * s * f * b;
+    io::printf("%g %g\n", (double)v.x, (double)v.w);
+    v = by_size(v, k);
+    io::printf("%g\n", (double)v.x);
+
+    double<2> d = (double<2>){ 1, 2 } * k + f;
+    long<2> l = (long<2>){ 1, 2 } * k + s;
+    int<4> i = ((int<4>){ 1, 2, 3, 4 } * 3L << n) + 'a';
+    unsigned<4> u = (unsigned<4>){ 1, 2, 3, 4 } + k + 1;
+    signed char<16> bytes = { 1 };
+    bytes = bytes + 100 - 1;
+    io::printf("%g %ld %d %u %d %d\n", d.x, l.y, i.x, u.w, bytes[0], (int)(d == 5.5));
+
+    Vec2 uv = { 1, 2 };
+    uv = uv * 0.5 + 2;
+    uv.xy *= 0.5;
+    d = halved(d, 0.5);
+    X4f x = { 1, 2, 3, 4 };
+    x = x * d.x * 0.1;
+    x = 3;
+    io::printf("%g %g %g\n", (double)uv.x, d.x, (double)x.w);
+
+    v = generic((Vec4){ 1, 2 }, k);
+    io::printf("%g %g\n", (double)v.x, (double)v.y);
+    v = lowered((Vec4){ 1, 2 });
+    io::printf("%g %g\n", (double)v.x, (double)v.y);
+    v = builtins((Vec4){ 1, 2 });
+    io::printf("%g %g\n", (double)v.x, (double)v.y);
+    v = chain((Vec4){ 1, 2 });
+    io::printf("%g %g\n", (double)v.x, (double)v.y);
+
+    return 0;
+}

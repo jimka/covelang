@@ -55,6 +55,57 @@ $ cove build main.cove
 main.cove:3:...: error: invalid conversion between vector type 'typeof(__attribute__((__vector_size__(4 * sizeof(int)))) int)' (vector of 4 'int' values) and integer type 'long' of different size
 [1]
 
+== lane-of-a-const-vector-beside-a-vector
+-- main.cove
+int main() {
+    const double<2> weights = { 0.5, 0.1 };
+    float<4> v = {};
+    v = v * weights.y;
+    return (int)v[0];
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:4:...: error: cannot convert between scalar type 'double' and vector type 'typeof(__attribute__((__vector_size__(4 * sizeof(float)))) float)' (vector of 4 'float' values) as implicit conversion would cause truncation
+[1]
+
+== const-number-in-an-inline-function-of-another-module
+-- half.cove
+const double HALF = 0.5;
+
+inline float<4> halved(float<4> v) {
+    return v * HALF;
+}
+-- main.cove
+import half;
+
+int main() {
+    float<4> v = {};
+    v = half::halved(v);
+    return (int)v[0];
+}
+$ cove check main.cove
+$ cove build -j 1 main.cove
+In file included from cove-out/main.c:3:
+half.cove:4:...: error: cannot convert between scalar type 'double' and vector type 'typeof(__attribute__((__vector_size__(4 * sizeof(float)))) float)' (vector of 4 'float' values) as implicit conversion would cause truncation
+[1]
+
+== number-a-type-parameter-decides
+-- main.cove
+float<4> scaled<T>(float<4> v, T item) {
+    (void)item;
+    return v * (sizeof(T) * 0.1);
+}
+
+int main() {
+    float<4> v = {};
+    v = scaled(v, 1);
+    return (int)v[0];
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:3:...: error: cannot convert between scalar type 'double' and vector type 'typeof(__attribute__((__vector_size__(4 * sizeof(float)))) float)' (vector of 4 'float' values) as implicit conversion would cause truncation
+[1]
+
 == write-into-a-volatile-vector
 -- main.cove
 int main() {

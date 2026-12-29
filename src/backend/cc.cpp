@@ -460,7 +460,8 @@ std::map<std::string, std::set<std::string>> instruction_keys(const std::string 
 }
 
 /**
- * Link `objects` into `exe` with `cmd`'s compiler and link flags.
+ * Link `objects` into `exe` with `cmd`'s compiler and link flags. Where the linker finds no definition for a name of
+ * CcCommand::unlinked, a note at its import, one for each header, says that a library must be named (spec 2.4).
  *
  * @returns false after reporting how the C compiler failed (report_cc_failure).
  */
@@ -470,9 +471,22 @@ bool link_objects(const CcCommand &cmd, const std::vector<std::string> &objects,
     argv.insert(argv.end(), {"-o", exe});
     argv.insert(argv.end(), cmd.ldflags.begin(), cmd.ldflags.end());
 
-    int status = run_and_wait(argv, "", "");
+    std::string log = make_temp_file("link");
+    int status = run_and_wait(argv, "", log);
+    std::string text = log.empty() ? "" : take_log(log);
+    std::fputs(text.c_str(), stderr);
+    bool linked = status == 0 || report_cc_failure(cmd, status);
+    std::set<std::string> told;
 
-    return status == 0 || report_cc_failure(cmd, status);
+    for (const auto &[name, from] : cmd.unlinked) {
+        if (text.find("undefined reference to `" + name + "'") != text.npos && told.insert(from.second).second) {
+            note(from.first, "'" + from.second + "' declares '" + name + "', which nothing the program links defines; "
+                             "name its library on the import line, with 'link \"x\"' for '-lx' or 'pkg \"x\"' for a "
+                             "pkg-config package (spec 2.4)");
+        }
+    }
+
+    return linked;
 }
 
 } // namespace

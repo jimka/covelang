@@ -628,6 +628,12 @@ void Checker::declare_expansion_local(const NamePath &path, const std::string &n
         std::string typed = is_integer(type) ? written_type(_types.without_quals(type), name, question, written)
                                              : declared(name);
         declaration = "constexpr " + typed + " = " + written_object(*local.decl(), question);
+    } else if (!exported && local.param() == nullptr) {
+        if (question.folds && local.decl() != nullptr && !question.objects.try_emplace(local.decl(), name).second) {
+            return;  // declared already, with the names of its initializer, or by this call's caller
+        }
+
+        declaration += folded_value(type, local.decl(), question);
     }
 
     std::string line = "    " + declaration + ";\n";

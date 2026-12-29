@@ -14,6 +14,8 @@ Plan choices, not the user's and open to change: the lexer skips a first `#!` li
 
 Plan choices, not the user's and open to change (plan `run-tsan-and-messages`, 2026-12-29; the user asked for the fix, wording and design are the plan's): where a flag of the link starts with `-fsanitize=`, whichever sanitizer it names, the descriptor stays open at the exec, since ThreadSanitizer's runtime starts the program again by the path the kernel gave it, `/dev/fd/<n>`. Any other program still inherits none. Running the executable by its path instead would let another run replace or remove it between the two starts, and a temporary directory would have to outlive the program.
 
+From the vector-operand-errors plan (`plans/implemented/vector-operand-errors.md`, 2026-12-29; the user asked for the hint, wording and design are the plan's), open to change: `--release` on a single file names `--cflag -O2`, the release profile's default flag. Unlike a release build, it keeps the asserts, which `--cflag -DNDEBUG` removes; the message leaves that out.
+
 ## Known gaps
 
 - `size` misses the empty directories that `cove check` makes for a file and what a killed `cove run` compiled, until a run measures all directories.

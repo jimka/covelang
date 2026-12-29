@@ -187,6 +187,27 @@ void Checker::check_exact_argument(const Expr *arg, const SemType *param, const 
 }
 
 /**
+ * True if Cove sees that clang converts the number `scalar` to a vector's lanes of type `lane` by itself (spec 7.11):
+ * one of that type or a narrower one whose every value it holds, or a constant whose value it holds. False also where
+ * only clang tells: it goes by the rank of integers, not of an enum, and folds more than Cove knows as constants.
+ */
+bool Checker::fits_lanes(const Expr *scalar, const SemType *lane) {
+    const SemType *type = _types.without_quals(scalar->sem);
+    std::string sign;
+    const Expr *literal = under_signs(scalar, sign);
+
+    if (literal->kind == ExprKind::FloatLiteral && is_float_or_double(type)) {
+        return is_float_or_double(lane) && fits_floating(literal->text, lane);
+    }
+
+    size_t bytes = lane_bytes(type);  // 0 for a type of no lane, as `bitint(40)`, which clang ranks otherwise
+    ConstantValue value = bytes != 0 ? constant_value(scalar) : ConstantValue{};
+
+    return same_type(type, lane) || (value.state == ConstantValue::State::Known && holds_integer(lane, value.value)) ||
+           (bytes != 0 && bytes < lane_bytes(lane) && holds_every_value(lane, type));
+}
+
+/**
  * Check `leaf`, the value `names` names, against `param`, a parameter's type, when either is a type parameter: a
  * floating literal it adopted only if `float`, which the type parameter may be, holds it exactly (spec 7.13, 8.4);
  * else as a conversion (spec 8.4).

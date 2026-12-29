@@ -1203,6 +1203,8 @@ std::optional<std::string> Checker::standing_operand(const Expr *expr, MacroQues
     bool split = !own && question.split && operator_hold(expr) < POSTFIX_HOLD;
 
     if (!leaf && !split && (expr->sem == nullptr || (is_unknown(expr->sem) && (own || !uses_macro(expr))))) {
+        question.block(question.folds ? expr->sem : nullptr);  // as `__builtin_inf()`, which clang folds
+
         return "__cove_any__";
     }
 
@@ -1214,6 +1216,9 @@ std::optional<std::string> Checker::standing_operand(const Expr *expr, MacroQues
         return std::nullopt;
     }
 
+    // The stand-in of `sizeof(T)`, or of a `const` vector's lane, would hide a constant that clang folds.
+    bool folded = question.folds && (local ? (expr->sem->quals & QUAL_CONST) != 0 : !runtime_operand(expr, true));
+    question.block(folded ? _types.untold("a constant here has no C a question can write") : nullptr);
     std::string stand_in = written_stand_in(expr->sem, question);
 
     return is_value(expr) ? "(0, " + stand_in + ")" : stand_in;
@@ -1357,11 +1362,33 @@ std::string Checker::written_name(const NamePath &path, MacroQuestion &question)
         return known->second;
     }
 
+    const Symbol *sym = path.to.sym();
+    bool before = sym != nullptr && sym->loc.file == path.loc().file && sym->loc.offset < path.loc().offset;
+    std::string value = before ? folded_value(type, decl, question) : "";  // clang has read the object's definition there
     question.stand_in_count++;
     question.add_value(is_plain(decl, param) && (type->kind != SemKind::Array || type->length || written->array_size));
-    question.locals += "    extern " + written_type(type, name, question, written) + ";\n";
+    question.locals += value.empty() ? "    extern " : "    static ";
+    question.locals += written_type(type, name, question, written) + value + ";\n";
 
     return name;
+}
+
+/**
+ * ` = <initializer>` of the `const` object `decl` of type `type`, by which clang folds it, in a question that folds; else
+ * empty. One that is no number or array of them, or without an initializer Cove has, as a macro's, blocks the question: what C initializes
+ * it with is not what the source says.
+ */
+std::string Checker::folded_value(const SemType *type, const Decl *decl, MacroQuestion &question) {
+    bool constant = question.folds && (type->quals & QUAL_CONST) != 0;
+    const SemType *number = type->kind == SemKind::Array ? type->base : type;
+
+    if (constant && decl != nullptr && decl->init != nullptr && is_arithmetic(number)) {
+        return " = " + written_initializer(*decl->init, question);
+    }
+
+    question.block(constant ? _types.untold("a constant here has no C a question can write") : nullptr);
+
+    return "";
 }
 
 /**

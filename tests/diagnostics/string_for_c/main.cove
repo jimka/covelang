@@ -1,0 +1,28 @@
+// A string type where C wants a `const char *`: what to write (spec 7.7). A `String` ends in a zero byte also when it is
+// empty, and a `Str` need not. No advice where another pointer is wanted, or for another struct.
+import c "string.h";
+import c "stdlib.h";
+import std::string { Str, String };
+
+struct Name {
+    int id;
+}
+
+int main(void) {
+    Str view = "17";
+    String text = {};
+    const String fixed = {};
+    Name name = { 1 };
+    int n = atoi(view) + atoi(text) + atoi(fixed) + atoi(name);
+    const char *p = view;
+    p = text;
+    char *q = text;
+    const void *any = view;
+    n += (int)strlen(text.data());
+    String copy, string::Error e = String::from(view);
+    n += atoi(copy.data());
+    copy.free();
+    (void)p, (void)q, (void)any, (void)e;
+
+    return n;
+}

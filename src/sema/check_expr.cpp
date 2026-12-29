@@ -611,8 +611,12 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
     auto address = [](const SemType *type) { return is_pointer(type) || type->kind == SemKind::Nullptr; };
     bool to_bool = to->kind == SemKind::Builtin && to->builtin == BuiltinKind::Bool;
     bool null = address(to) && is_integer(from) && written != nullptr && null_pointer_constant(written) != false;
-    bool apart = wrong || (!param && ((address(to) && is_arithmetic(from) && !null) ||
-                                      (address(from) && is_arithmetic(to) && !to_bool)));
+    // A vector and a number or a pointer, but a number for the lanes of an `ext_vector_type` one (spec 7.11).
+    bool number = is_arithmetic(from);
+    bool lanes = !refused && ((to->kind == SemKind::Vector && (address(from) || (number && !to->ext))) ||
+                              (from->kind == SemKind::Vector && (address(to) || is_arithmetic(to))));
+    bool apart = wrong || lanes || (!param && ((address(to) && number && !null) ||
+                                               (address(from) && is_arithmetic(to) && !to_bool)));
 
     if ((!apart && (pointers || compatibility != Compatibility::No)) ||
         (assigned && as_c_reads(nullptr, apart ? "pointers" : "") != nullptr)) {
@@ -623,10 +627,13 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
         bool cast = is_pointer(to) && (is_integer(from) || (wrong && !dropped)) && written != nullptr &&
                     composed_part(written, to).empty();
         error(loc, "cannot convert '" + describe_type(from) + "' to '" + describe_type(target) + "': " +
-                       (wrong         ? POINTER_CONVERSION_RULE
+                       (lanes         ? "a vector converts only to and from a vector of its lane count and type; braces "
+                                        "give each lane, 'v[0]' reads one, and '==' and '!=' give one 'bool' for all"
+                        : wrong       ? POINTER_CONVERSION_RULE
                         : address(to) ? "only a pointer or a null pointer constant converts to a pointer without a cast"
                                       : "a pointer converts to no number but a 'bool' without a cast") +
-                       (cast ? cast_example(written, source_type(_program, *_at.module, to)) : "") + " (C23 6.5.17.2)");
+                       (cast ? cast_example(written, source_type(_program, *_at.module, to)) : "") +
+                       (lanes ? " (spec 7.11)" : " (C23 6.5.17.2)"));
         const Expr *bare = written != nullptr ? strip_parens(written) : nullptr;
         bool address_of = is_pointer(to) && bare != nullptr && !uses_macro(bare) && bare->kind == ExprKind::Unary &&
                           bare->op == "&";
@@ -666,6 +673,16 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
         note(loc, "'" + describe_type(from) + "' gives its 'Str' view with 'as_str()'; it becomes a 'Str' by itself "
                   "only as an argument whose parameter is declared 'Str' or is a lookup's key form 'Str' (spec 7.7)" +
                       hint);
+    }
+
+    // `fnmatch("*.txt", name, 0)`, whose parameter only a string that a zero byte ends fits.
+    bool c_text = is_pointer(to) && to->base == _types.with_quals(_types.builtin(BuiltinKind::Char), QUAL_CONST);
+
+    if (c_text && is_std_str(from)) {
+        note(loc, "a 'Str' may lack the zero byte that ends a string in C: copy it with std::string's 'String::from', "
+                  "which adds one, and use the copy's 'data()'");
+    } else if (c_text && from->kind == SemKind::Tag && is_std(from->tag->sym, "std::string", "String")) {
+        note(loc, "a 'String' gives its bytes, with the zero byte that ends a string in C, with its method 'data()'");
     }
 
     return true;
@@ -1639,16 +1656,18 @@ const SemType *Checker::binary_type(Expr *expr) {
 
 /**
  * The type of a binary operator with a vector operand, `left` and `right` without qualifiers (spec 7.11): the vector's,
- * a scalar operand broadcast after converting to the lane type; for an ordering comparison the lane mask; for `==` and
- * `!=` a `bool`, the mask held in a temporary to reduce. Two vectors must have one lane count and, but for a shift, one
- * lane type (same_lanes), also for a compound assignment such as `+=`, and a vector of `T` lanes compares with no other
- * operator, as no mask of `T` has a name.
+ * a scalar operand broadcast after converting to the lane type, which it must do by itself, but in a shift (fits_lanes,
+ * else clang's word); for an ordering comparison the lane mask; for `==` and `!=` a `bool`, the mask held in a
+ * temporary to reduce. Two vectors must have one lane count and, but for a shift, one lane type (same_lanes), also for a
+ * compound assignment such as `+=`, and a vector of `T` lanes compares with no other operator, as no mask of `T` has a
+ * name.
  */
 const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, const SemType *right) {
     const std::string op(expr->op);
     const SemType *vector = left->kind == SemKind::Vector && !right->ext ? left : right;  // `ext` with one that is
     bool both = left->kind == SemKind::Vector && right->kind == SemKind::Vector;
     bool compares = op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=";
+    bool shifts = op.starts_with("<<") || op.starts_with(">>");
 
     if (both && left->lanes != right->lanes) {
         if (const SemType *read = as_c_reads()) {
@@ -1664,11 +1683,25 @@ const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, co
     if (both && (holds_param(left) || holds_param(right))) {
         check_type_parameter_conversion(left, right, expr->loc);
     } else if (!both) {
-        convert_value(left->kind == SemKind::Vector ? expr->rhs : expr->lhs, vector->base, expr->loc);
+        Expr *scalar = left->kind == SemKind::Vector ? expr->rhs : expr->lhs;
+        const SemType *type = _types.without_quals(scalar->sem);
+        convert_value(scalar, vector->base, expr->loc);
+
+        if (!shifts && is_arithmetic(type) && !holds_param(vector) && !fits_lanes(scalar, vector->base) &&
+            as_c_reads(nullptr, "a scalar") == nullptr) {
+            error(expr->loc, "'" + op + "' does not convert the '" + describe_type(type) + "' to the lane type of '" +
+                                 describe_type(vector) + "' by itself" +
+                                 (holds_every_value(vector->base, type) ? "" : ", as its value may change") +
+                                 "; a cast converts it" +
+                                 cast_example(scalar, source_type(_program, *_at.module, vector->base)) +
+                                 " (spec 7.11)");
+
+            return _types.unknown();
+        }
     }
 
     // A shift's counts need lanes of the value's width, of either sign, which clang checks.
-    if (both && op.find("<<") != 0 && op.find(">>") != 0 && !same_lanes(left->base, right->base)) {
+    if (both && !shifts && !same_lanes(left->base, right->base)) {
         if (const SemType *read = as_c_reads(nullptr, "lanes")) {
             return read;
         }
@@ -2047,9 +2080,9 @@ std::optional<bool> Checker::null_pointer_constant(const Expr *expr) {
 /**
  * True if `expr` has an operand no integer constant expression may have outside `sizeof` and `alignof` (C23 6.6): a
  * call, an assignment, `++`, `--`, a comma, or an object that is no `constexpr` one, which a header's `const` one may
- * be.
+ * be. With `folds`, one that clang folds in none: not a `const` variable or a call of a C function, `strlen("a")`.
  */
-bool Checker::runtime_operand(const Expr *expr) {
+bool Checker::runtime_operand(const Expr *expr, bool folds) {
     if (expr == nullptr || expr->kind == ExprKind::SizeofExpr || expr->kind == ExprKind::SizeofType ||
         expr->kind == ExprKind::AlignofType) {
         return false;
@@ -2060,14 +2093,16 @@ bool Checker::runtime_operand(const Expr *expr) {
     const CName *c = name.to.c_name();
     const Decl *decl = sym != nullptr && sym->kind == SymbolKind::Variable ? sym->decl : name.to.decl();
     bool object = expr->kind == ExprKind::Name &&
-                  (name.to.param() != nullptr || (decl != nullptr && (decl->group->storage & STORAGE_CONSTEXPR) == 0) ||
+                  (name.to.param() != nullptr || (decl != nullptr && (decl->group->storage & STORAGE_CONSTEXPR) == 0 &&
+                                                  !(folds && (expr->sem->quals & QUAL_CONST) != 0)) ||
                    (c != nullptr && c->kind == CKind::Variable && (expr->sem->quals & QUAL_CONST) == 0));
-    bool side_effect = expr->kind == ExprKind::Call || expr->kind == ExprKind::Assign || expr->kind == ExprKind::Comma ||
+    bool call = expr->kind == ExprKind::Call && !(folds && expr->lhs->name.to.c_name() != nullptr);
+    bool side_effect = call || expr->kind == ExprKind::Assign || expr->kind == ExprKind::Comma ||
                        expr->kind == ExprKind::PostIncDec ||
                        (expr->kind == ExprKind::Unary && (expr->op == "++" || expr->op == "--"));
 
-    return object || side_effect || runtime_operand(expr->lhs) || runtime_operand(expr->rhs) ||
-           runtime_operand(expr->cond);
+    return object || side_effect || runtime_operand(expr->lhs, folds) || runtime_operand(expr->rhs, folds) ||
+           runtime_operand(expr->cond, folds);
 }
 
 /**

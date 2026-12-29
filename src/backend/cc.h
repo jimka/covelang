@@ -5,9 +5,12 @@
 #pragma once
 
 #include <functional>
+#include <map>
 #include <string>
 #include <sys/types.h>
 #include <vector>
+
+#include "support/source.h"
 
 namespace cove {
 
@@ -130,6 +133,9 @@ struct CcCommand {
 
     /** Link flags: the user's flags, then the libraries. */
     std::vector<std::string> ldflags;
+
+    /** Names that `import c` lines without a library declare, each with its place and header, for a failed link. */
+    std::map<std::string, std::pair<Loc, std::string>> unlinked = {};
 
     /** Asks for the flags of a package the program need not use, reporting nothing; the link flags only if `link`. */
     std::function<PackageFlags(const LinkItem &package, bool link)> package_flags;

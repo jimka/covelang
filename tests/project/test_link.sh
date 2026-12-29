@@ -39,3 +39,30 @@ deps=$("$COVE" deps)
 sed -i 's/^ldflags = .*/ldflags = ["-Lother"]/' cove.project
 prints "a is 3" "$COVE" run --cflag -Lclib
 grep -qE -- ' -Lother -Lclib -la -lb -lc -lm$' build/debug/obj/command
+
+# A name that a header declares and nothing defines: the linker's error, then a note at the import that names no library.
+mkdir unlinked
+cat >unlinked/main.cove <<'END'
+import std::io;
+import c "ab.h";
+import c "other.h";
+
+int main() {
+    io::printf("%d %d\n", a(), a() + b());
+
+    return 0;
+}
+END
+echo 'int c_only(void);' >unlinked/other.h
+echo 'int a(void); int b(void);' >unlinked/ab.h
+fails "unlinked/main.cove:2:1: note: 'ab.h' declares 'a', which nothing the program links defines; name its library on the import line, with 'link \"x\"' for '-lx' or 'pkg \"x\"' for a pkg-config package (spec 2.4)" \
+    "$COVE" build unlinked/main.cove
+[[ $stderr == *'undefined reference to `a'"'"* ]]
+[ "$(grep -c 'nothing the program links' <<<"$stderr")" -eq 1 ]
+
+# The import names the library, so what is missing is not that; and a name of Cove's own is no header's.
+sed -i 's/"ab.h"/& link "a"/' unlinked/main.cove
+fails 'undefined reference to `b'"'" "$COVE" build --cflag -Lclib unlinked/main.cove
+[[ $stderr != *'nothing the program links'* ]]
+sed -i 's/link "a"/link "a", "b"/' unlinked/main.cove
+prints "3 5" "$COVE" run --cflag -Lclib unlinked/main.cove
