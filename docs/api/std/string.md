@@ -135,7 +135,7 @@ assert(path == "/srv/backups/2026-12-24/notes.tar.gz");
 assert(path.len() > string::INLINE_CAPACITY);    // too long to stay inside the struct: it owns a block
 ```
 
-Impls: [`impl Hash for String`](hash.md#impl-Hash-for-String), [`impl String`](#impl-String), [`impl ops::Eq for String`](#impl-ops.Eq-for-String), [`impl ops::Ord for String`](#impl-ops.Ord-for-String), [`impl AsStr for String`](#impl-AsStr-for-String), [`impl ops::Key<Str> for String`](#impl-ops.Key-Str-for-String).
+Impls: [`impl String`](fmt.md#impl-String), [`impl Hash for String`](hash.md#impl-Hash-for-String), [`impl String`](#impl-String), [`impl ops::Eq for String`](#impl-ops.Eq-for-String), [`impl ops::Ord for String`](#impl-ops.Ord-for-String), [`impl AsStr for String`](#impl-AsStr-for-String), [`impl ops::Key<Str> for String`](#impl-ops.Key-Str-for-String).
 
 [lib/std/string.cove:95](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L95)
 

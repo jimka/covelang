@@ -4,7 +4,7 @@
 
 /**
  * `format_double` and its siblings write numbers as text into a caller's `BUFFER_SIZE`-byte buffer, a float as the
- * shortest decimal that reads back; `append_` and `write_` functions add to a `String`, `string::Builder` or
+ * shortest decimal that reads back; `append_` and `write_` methods add to a `String`, `string::Builder` or
  * `string::Writer`, and `Builder::printf` formats. `parse_double` and its siblings read a `Str`, a float as the
  * nearest value. Only `String` and `Builder` growth allocates; only `vsnprintf` reads the locale.
  *
@@ -1031,149 +1031,147 @@ size_t _write_float(char *out, float value) {
     return write_shortest(out, bits & (((uint32_t)1 << 23) - 1), (int)(bits >> 23 & 0xFF), bits >> 31 != 0, 32);
 }
 
-/**
- * Appends `format_int`'s text of a number to a string.
- *
- * Parameters:
- * - `s`: the string to append to.
- * - `value`: the number.
- *
- * Returns:
- * - `Error`: `String::append`'s `Error`, with `s` unchanged on failure.
- *
- * Cost:
- * `format_int` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
- *
- * Example:
- * ```cove
- * import std::fmt;
- * import std::libc::assert;
- * import std::string { String };
- *
- * String reading, fmt::Error e = String::from("outside: ");
- * defer reading.free();
- * fmt::Error e2 = fmt::append_int(&reading, -12);
- * fmt::Error e3 = reading.append(" degrees");
- *
- * assert(!e.failed() && !e2.failed() && !e3.failed());
- * assert(reading == "outside: -12 degrees");
- * ```
- */
-inline Error append_int(String *s, int64_t value) {
-    char text[BUFFER_SIZE];
-    size_t len = format_int(text, value);
+impl String {
+    /**
+     * Appends `format_int`'s text of a number.
+     *
+     * Parameters:
+     * - `value`: the number.
+     *
+     * Returns:
+     * - `Error`: `String::append`'s `Error`, with the string unchanged on failure.
+     *
+     * Cost:
+     * `format_int` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
+     *
+     * Example:
+     * ```cove
+     * import std::fmt;
+     * import std::libc::assert;
+     * import std::string { String };
+     *
+     * String reading, fmt::Error e = String::from("outside: ");
+     * defer reading.free();
+     * fmt::Error e2 = reading.append_int(-12);
+     * fmt::Error e3 = reading.append(" degrees");
+     *
+     * assert(!e.failed() && !e2.failed() && !e3.failed());
+     * assert(reading == "outside: -12 degrees");
+     * ```
+     */
+    inline Error append_int(int64_t value) {
+        char text[BUFFER_SIZE];
+        size_t len = format_int(text, value);
 
-    return s.append((Str){ text, len });
-}
+        return self.append((Str){ text, len });
+    }
 
-/**
- * Appends `format_uint`'s text of a number to a string.
- *
- * Parameters:
- * - `s`: the string to append to.
- * - `value`: the number.
- *
- * Returns:
- * - `Error`: `String::append`'s `Error`, with `s` unchanged on failure.
- *
- * Cost:
- * `format_uint` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
- *
- * Example:
- * ```cove
- * import std::types { uint64_t };
- * import std::fmt;
- * import std::libc::assert;
- * import std::string { String };
- *
- * uint64_t top_bit = (uint64_t)1 << 63;    // negative as an int64_t
- * String flags, fmt::Error e = String::from("flags=");
- * defer flags.free();
- * fmt::Error e2 = fmt::append_uint(&flags, top_bit);
- *
- * assert(!e.failed() && !e2.failed());
- * assert(flags == "flags=9223372036854775808");
- * ```
- */
-inline Error append_uint(String *s, uint64_t value) {
-    char text[BUFFER_SIZE];
-    size_t len = format_uint(text, value);
+    /**
+     * Appends `format_uint`'s text of a number.
+     *
+     * Parameters:
+     * - `value`: the number.
+     *
+     * Returns:
+     * - `Error`: `String::append`'s `Error`, with the string unchanged on failure.
+     *
+     * Cost:
+     * `format_uint` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
+     *
+     * Example:
+     * ```cove
+     * import std::types { uint64_t };
+     * import std::fmt;
+     * import std::libc::assert;
+     * import std::string { String };
+     *
+     * uint64_t top_bit = (uint64_t)1 << 63;    // negative as an int64_t
+     * String flags, fmt::Error e = String::from("flags=");
+     * defer flags.free();
+     * fmt::Error e2 = flags.append_uint(top_bit);
+     *
+     * assert(!e.failed() && !e2.failed());
+     * assert(flags == "flags=9223372036854775808");
+     * ```
+     */
+    inline Error append_uint(uint64_t value) {
+        char text[BUFFER_SIZE];
+        size_t len = format_uint(text, value);
 
-    return s.append((Str){ text, len });
-}
+        return self.append((Str){ text, len });
+    }
 
-/**
- * Appends `format_double`'s text of a number to a string.
- *
- * Parameters:
- * - `s`: the string to append to.
- * - `value`: the number.
- *
- * Returns:
- * - `Error`: `String::append`'s `Error`, with `s` unchanged on failure.
- *
- * Cost:
- * `format_double` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
- *
- * Example:
- * ```cove
- * import std::fmt;
- * import std::libc::assert;
- * import std::string { String };
- *
- * double prices[] = { 9.95, 12, 0.5 };
- * String row = {};    // a line of a CSV file
- * defer row.free();
- *
- * for (size_t i = 0; i < 3; i++) {
- *     fmt::Error e = i > 0 ? row.append(",") : (fmt::Error){};
- *     fmt::Error e2 = fmt::append_double(&row, prices[i]);
- *     assert(!e.failed() && !e2.failed());
- * }
- *
- * assert(row == "9.95,12,0.5");
- * ```
- */
-inline Error append_double(String *s, double value) {
-    char text[BUFFER_SIZE];
-    size_t len = format_double(text, value);
+    /**
+     * Appends `format_double`'s text of a number.
+     *
+     * Parameters:
+     * - `value`: the number.
+     *
+     * Returns:
+     * - `Error`: `String::append`'s `Error`, with the string unchanged on failure.
+     *
+     * Cost:
+     * `format_double` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
+     *
+     * Example:
+     * ```cove
+     * import std::fmt;
+     * import std::libc::assert;
+     * import std::string { String };
+     *
+     * double prices[] = { 9.95, 12, 0.5 };
+     * String row = {};    // a line of a CSV file
+     * defer row.free();
+     *
+     * for (size_t i = 0; i < 3; i++) {
+     *     fmt::Error e = i > 0 ? row.append(",") : (fmt::Error){};
+     *     fmt::Error e2 = row.append_double(prices[i]);
+     *     assert(!e.failed() && !e2.failed());
+     * }
+     *
+     * assert(row == "9.95,12,0.5");
+     * ```
+     */
+    inline Error append_double(double value) {
+        char text[BUFFER_SIZE];
+        size_t len = format_double(text, value);
 
-    return s.append((Str){ text, len });
-}
+        return self.append((Str){ text, len });
+    }
 
-/**
- * Appends `format_float`'s text of a number to a string.
- *
- * Parameters:
- * - `s`: the string to append to.
- * - `value`: the number.
- *
- * Returns:
- * - `Error`: `String::append`'s `Error`, with `s` unchanged on failure.
- *
- * Cost:
- * `format_float` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
- *
- * Example:
- * ```cove
- * import std::fmt;
- * import std::libc::assert;
- * import std::string { String };
- *
- * float gain = 0.7f;
- * String setting, fmt::Error e = String::from("gain=");
- * defer setting.free();
- * fmt::Error e2 = fmt::append_float(&setting, gain);
- *
- * assert(!e.failed() && !e2.failed());
- * assert(setting == "gain=0.7");    // append_double would write 0.699999988079071
- * ```
- */
-inline Error append_float(String *s, float value) {
-    char text[BUFFER_SIZE];
-    size_t len = format_float(text, value);
+    /**
+     * Appends `format_float`'s text of a number.
+     *
+     * Parameters:
+     * - `value`: the number.
+     *
+     * Returns:
+     * - `Error`: `String::append`'s `Error`, with the string unchanged on failure.
+     *
+     * Cost:
+     * `format_float` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
+     *
+     * Example:
+     * ```cove
+     * import std::fmt;
+     * import std::libc::assert;
+     * import std::string { String };
+     *
+     * float gain = 0.7f;
+     * String setting, fmt::Error e = String::from("gain=");
+     * defer setting.free();
+     * fmt::Error e2 = setting.append_float(gain);
+     *
+     * assert(!e.failed() && !e2.failed());
+     * assert(setting == "gain=0.7");    // append_double would write 0.699999988079071
+     * ```
+     */
+    inline Error append_float(float value) {
+        char text[BUFFER_SIZE];
+        size_t len = format_float(text, value);
 
-    return s.append((Str){ text, len });
+        return self.append((Str){ text, len });
+    }
 }
 
 /**
