@@ -140,8 +140,8 @@ void Checker::check_results_return(Stmt *stmt, const SemType *results) {
     if (call != nullptr && call->kind == ExprKind::Call) {
         const SemType *type = check_expr_allowing(stmt->expr, call);
 
-        if (type->kind == SemKind::Results) {
-            if (!matches_trait_type(results, type)) {
+        if (type->kind == SemKind::Results || after_error(type)) {
+            if (type->kind == SemKind::Results && !matches_trait_type(results, type)) {
                 Ident callee = callee_ident(call);
                 error(callee.loc, "'" + _at.function->name.name + "' returns '" + describe_type(results) + "', but " +
                                       call_description(callee) + " returns '" + describe_type(type) + "' (spec 6.2)");
@@ -186,8 +186,8 @@ void Checker::check_destructuring_declaration(Stmt *stmt) {
 
     const SemType *type = check_expr_allowing(stmt->expr, call->kind == ExprKind::Call ? call : nullptr);
 
-    // A misplaced multi-value call inside the value was already reported; a second error would repeat it.
-    if (_at.misplaced_calls != misplaced_before) {
+    // A misplaced multi-value call or another error inside the value was already reported; a second would repeat it.
+    if (_at.misplaced_calls != misplaced_before || after_error(type)) {
         return;
     }
 
@@ -223,14 +223,15 @@ bool Checker::check_destructuring_assignment(Stmt *stmt) {
     }
 
     Expr *call = strip_parens(assign->rhs);
+    const SemType *type = call->kind == ExprKind::Call ? check_expr_allowing(assign->rhs, call) : nullptr;
 
-    if (call->kind != ExprKind::Call || check_expr_allowing(assign->rhs, call)->kind != SemKind::Results) {
+    if (type == nullptr || (type->kind != SemKind::Results && !after_error(type))) {
         return false;
     }
 
     targets.back() = assign->lhs;
 
-    const std::vector<const SemType *> &results = assign->rhs->sem->results;
+    const std::vector<const SemType *> &results = type->results;
 
     // A `_` target names nothing, so name resolution's finding for it goes (spec 2.4, 6.3).
     std::vector<NameFinding> &findings = _program.modules[static_cast<size_t>(_at.module->index)]->name_findings;
@@ -253,7 +254,7 @@ bool Checker::check_destructuring_assignment(Stmt *stmt) {
         }
     }
 
-    check_destructured_count(call, assign->rhs->sem, targets.size());
+    check_destructured_count(call, type, targets.size());
     stmt->destructures = true;
 
     return true;
@@ -273,7 +274,7 @@ void Checker::convert_destructured(const SemType *target, const SemType *value, 
 
 /** Report a destructuring whose number of elements or targets differs from the call's number of values (spec 6.3). */
 void Checker::check_destructured_count(const Expr *call, const SemType *results, size_t count) {
-    if (count == results->results.size()) {
+    if (after_error(results) || count == results->results.size()) {
         return;
     }
 
