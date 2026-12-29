@@ -109,6 +109,15 @@ nav:
           - book/ordered-maps.md
           - book/choosing-a-container.md
           - book/a-log-analyser.md
+      - Systems:
+          - book/dates-and-times.md
+          - book/measuring-time.md
+          - book/running-other-programs.md
+          - book/threads.md
+          - book/sharing-between-threads.md
+          - book/waiting-for-another-thread.md
+          - book/a-server-and-a-client.md
+          - book/a-key-value-server.md
   - A Tour of Cove:
       - tour.md
       - tour/modules.md

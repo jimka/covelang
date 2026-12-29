@@ -80,9 +80,16 @@ The book is being written. Chapters with a link are ready; the others are planne
 10. [Choosing a container](book/choosing-a-container.md)
 11. [A log analyser](book/a-log-analyser.md)
 
-### Part 5: Systems (not written yet)
+### Part 5: Systems
 
-Processes, time, threads and networking. You will build a key-value server.
+1. [Dates and times](book/dates-and-times.md)
+2. [Measuring time](book/measuring-time.md)
+3. [Running other programs](book/running-other-programs.md)
+4. [Threads](book/threads.md)
+5. [Sharing between threads](book/sharing-between-threads.md)
+6. [Waiting for another thread](book/waiting-for-another-thread.md)
+7. [A server and a client](book/a-server-and-a-client.md)
+8. [A key-value server](book/a-key-value-server.md)
 
 ### Part 6: Going further (not written yet)
 
