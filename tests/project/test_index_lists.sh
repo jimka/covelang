@@ -162,6 +162,47 @@ told(BODY % TRIPLE)
 os.remove("added.cove")
 told(BODY % "(void)quadruple(1);")
 
+# The functions of a module's impls, by the type each impl is on, but for the `_` ones; the module changed since.
+IMPLS = """import held { P };
+
+impl P {
+    int m() const {
+        return 1;
+    }
+
+    static int f() {
+        return 1;
+    }
+
+    int _g() const {
+        return 1;
+    }
+}
+"""
+CALLS_M = "import held { P };\n\n" + BODY % "P p = { 1 };\n    (void)p.m();"
+write("held.cove", "struct P {\n    int x;\n}\n")
+write("methods.cove", IMPLS)
+assert "'m' is defined in an impl in module 'methods', which this file does not import" in check(CALLS_M)[1]
+extends = [line[1:] for line in names() if line[0] == "extends"]
+assert sorted(key for file, key in extends if file == "methods.cove") == ["held::P.m", "held::P::f"], extends
+assert "std::string::Builder.append_int" in [key for _, key in extends], extends
+write("methods.cove", IMPLS.replace("int m()", "int n()"))
+stderr = check(CALLS_M)[1]
+assert "has no member named 'm'\n" in stderr, stderr
+
+# One of an impl that the program loads is found there, by each way to it, without reading a list.
+write("methods.cove", IMPLS)
+write("loads.cove", "import methods;\n")
+write("holder.cove", "import held { P };\n\nstruct H {\n    compose P base;\n}\n")
+for use in ("(void)h.m();", "(void)h.base.f();", "(void)P::m();"):
+    text = "import held { P };\nimport holder { H };\nimport loads;\n\n" + BODY % ("H h = {};\n    " + use)
+    stderr = check(text, XDG_CACHE_HOME=os.path.abspath("unread-xdg"))[1]
+    assert "is defined in an impl in module 'methods', which this file does not import" in stderr, stderr
+    assert not [name for _, _, files in os.walk("unread-xdg") for name in files if name.endswith(".names")], use
+
+for name in ("held", "methods", "loads", "holder"):
+    os.remove(name + ".cove")
+
 # C headers found elsewhere than when the list was kept: an inner header, by each way to name a directory.
 os.makedirs("first")
 os.makedirs("second")

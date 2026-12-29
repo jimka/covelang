@@ -305,6 +305,12 @@ bool impl_in_scope(const Module &from, const Module &impl_module);
 ImplLookup lookup_impl_function(const TypeFunctions &functions, const std::string &name, const Module &from,
                                 ImplFunctionKind kind);
 
+/**
+ * A key of `type`'s function `name`, the same in every program and no other type's, for each owner whose impls give
+ * `type` functions (functions_of), loaded or not, the type itself first; none for a type Cove cannot tell.
+ */
+std::vector<std::string> function_keys(const SemType *type, const std::string &name, ImplFunctionKind kind);
+
 /** The function a use copies, and its type arguments: its impl's, then its own (spec 8.6). */
 struct CopiedFunction {
     const Symbol *function = nullptr;
@@ -427,9 +433,9 @@ std::string impl_function_spelling(const Symbol &function);
 std::string impl_type_spelling(const Symbol &type);
 
 /**
- * The hint appended to a "not found" error when `name` exists in an impl in `impl_module`, which the current file
- * does not import (spec 3.5).
+ * The hint appended to a "not found" error when `name` exists in an impl in each of `impl_modules`, which the
+ * current file does not import (spec 3.5).
  */
-std::string out_of_scope_hint(const std::string &name, const Module &impl_module);
+std::string out_of_scope_hint(const std::string &name, const std::vector<std::string> &impl_modules);
 
 } // namespace cove

@@ -226,6 +226,8 @@ const std::string &ModuleNames::lines() {
     each_index_line(_lines, [this](const IndexLine &line) {
         if (line[0] == "export") {
             _exports.emplace(line[1], std::pair{line.files[1], line[2]});
+        } else if (line[0] == "extends") {
+            _exports.emplace(line[1], std::pair{line.files[1], "method"});
         } else if (line[0] == "module") {
             _names.emplace(line.files[1], line[1]);
         } else if (line[0] == "unread") {

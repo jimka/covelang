@@ -761,6 +761,8 @@ private:
     void reject_arrow(const Expr *member, const SemType *object);
     MemberLookup find_member(Expr *member, bool called, bool expands);
     void report_arrow_promotion(const Expr &member, const MemberLookup &found);
+    std::vector<std::string> method_modules(const Ident &member, const SemType *target, const Expr *access,
+                                            NameUse use);
     void report_member_lookup(const Ident &member, const SemType *target, const MemberLookup &found,
                               const Expr *access, NameUse use);
     void suggest_member(const Ident &member, const SemType *target, NameUse use);

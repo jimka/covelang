@@ -29,7 +29,7 @@ Where Cove knows the correction of an error or warning, Ctrl+. on it offers the 
 | the same, when a module the file imports declares it | `Add 'Str' to the import of 'std::string'` and `Write 'string::Str'`, for each such import | the entry in the import's list; the module's name before the use |
 | `'[a:b]' needs 'import std::slice;'`, and the same for `[]`; the module of the type otherwise: `std::string` for a `Str`, `std::list` for a list, `std::deque` for a `Deque` | `Import 'std::slice'`, `Import 'std::string'`, `Import 'std::list'` or `Import 'std::deque'` | the import |
 | an error that `p[i]` causes with `p` a pointer to one of std's lists or deques, where the element was meant, as in `int x = p[0];` | `Write '(*p)[0]'`, where that solves the error | the `(*` and `)` around `p` |
-| a function or trait impl `is defined in an impl in module 'm', which this file does not import` | `Import 'm'` | the import |
+| a method or static function `is defined in an impl in module 'm', which this file does not import`, or the same for a function of a trait | `Import 'm'`, one for each such module | the import |
 | an unknown name with the note `did you mean 'count'?` | `Change to 'count'`, one for each name the note gives | that name in place of the misspelled one |
 | a C name or tag that is not visible and that module `m` exposes | `Import 'm'`; before it, when a module the file imports declares a function of its own by that name, as `std::io` does for `printf`, `Add 'printf' to the import of 'std::io'` and `Write 'io::printf'` | the import; the entry in the import's list; the module's name before the use |
 | an item of a brace list `needs braces of its own` | `Add the braces` | each brace, leaving comments and line breaks as they are |
@@ -75,6 +75,14 @@ If no module declares the name, but the text of one that Cove cannot read may do
 main.cove:2:5: error: 'totl' is not declared (spec 2.4)
 main.cove:2:5: note: 'totl' may be declared in module 'shapes', which Cove cannot read: shapes.cove:4:8: expected a type, found {
 ```
+
+A method or static function that a type lacks is looked for in the same modules. The error itself names those with an impl that defines it for that type, or only the one that another file of the program imports already:
+
+```text
+main.cove:5:7: error: 'char *' has no method named 'to_str'; 'to_str' is defined in an impl in module 'std::string', which this file does not import (spec 3.5)
+```
+
+A function whose name starts with `_` is internal to its library, so its module is not named unless a file of the program imports it. Nor is a module that Cove cannot read, whose text does not tell for certain which type an impl is on.
 
 [`cove check --names`](../build/editor-index.md#names) lists every module that cannot be read. It is the only place that shows a module that passes on a whole C header Cove cannot read, as `std::text::simdutf::raw` does without simdutf's package: Cove cannot tell the header's names, so no note mentions it.
 

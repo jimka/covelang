@@ -288,7 +288,87 @@ $ sed -i '1i static int helper(int n) {\n    return n;\n}\n' main.cove; cove che
 main.cove:10:16: error: 'inline' function 'twice' is copied into the modules that call it, but it uses 'helper', which is static in its module (spec 7.5)
 [1]
 
-== no-note-for-method-not-loaded
+== no-note-for-trait-impl-not-loaded
+-- show.cove
+trait Show {
+    int show() const;
+}
+
+int shown<T: Show>(const T *t) {
+    return t.show();
+}
+-- ints.cove
+import show { Show };
+
+impl Show for int {
+    int show() const {
+        return *self;
+    }
+}
+-- main.cove
+import show;
+
+int main() {
+    int n = 0;
+    int called = show::Show::show(&n);
+    return called + show::shown(&n);
+}
+$ cove check main.cove
+main.cove:5:35: error: 'int' does not implement trait 'Show'
+main.cove:6:21: error: 'int' does not satisfy the bound 'Show' of type parameter 'T' of 'shown' (spec 8.7)
+[1]
+
+== no-note-for-method-of-opaque-struct
+-- handle.h
+struct handle;
+struct handle *open_handle(void);
+-- handles.cove
+import c "handle.h";
+
+impl struct handle {
+    int number() const {
+        return 1;
+    }
+}
+-- main.cove
+import c "handle.h";
+
+int main() {
+    return open_handle().number();
+}
+$ cove check main.cove
+main.cove:4:26: error: 'struct handle' is incomplete here: this module's C file declares it but does not define it; no header of the program defines it (spec 2.4)
+[1]
+$ sed -i '1i import handles;' main.cove; cove check main.cove
+
+== no-note-for-method-of-c-struct-by-place
+-- node.h
+struct node {
+    int value;
+};
+-- ahead.h
+struct node;
+-- counts.cove
+import c "ahead.h";
+
+impl struct node {
+    int count() const {
+        return 1;
+    }
+}
+-- main.cove
+import c "node.h";
+
+int main() {
+    struct node n = { 0 };
+    return n.count();
+}
+$ cove check main.cove
+main.cove:5:14: error: 'struct node' has no member named 'count'
+[1]
+$ sed -i '1i import counts;' main.cove; cove check main.cove
+
+== no-note-for-method-of-unread-module
 -- point.cove
 struct Point {
     int x;
@@ -300,6 +380,9 @@ impl Point {
     int doubled() const {
         return 2 * self.x;
     }
+}
+
+impl Missing {
 }
 -- main.cove
 import point { Point };

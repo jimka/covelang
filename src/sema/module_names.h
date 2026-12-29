@@ -55,7 +55,10 @@ public:
      */
     const std::string &lines();
 
-    /** The modules that declare `name` as something that fits `use`, fewest segments first, then by path. */
+    /**
+     * The modules that declare `name` as something that fits `use`, or have an impl's function of the key `name`
+     * (function_keys; NameUse::Any), fewest segments first, then by path.
+     */
     std::vector<std::string> declaring(const std::string &name, NameUse use, bool in_test_file);
 
     /**
@@ -96,7 +99,7 @@ private:
     std::string _lines;
     bool _read = false;
 
-    /** The `export` lines by name, the `unread` lines in order, and each module's name by its file. */
+    /** The `export` lines by name and the `extends` lines by key, the `unread` ones, and each module's name by file. */
     std::unordered_multimap<std::string_view, std::pair<std::string_view, std::string_view>> _exports;
     std::vector<Fields> _unread;
     std::unordered_map<std::string_view, std::string_view> _names;

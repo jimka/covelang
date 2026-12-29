@@ -1,0 +1,5 @@
+impl int {
+    int show() const {
+        return *self;
+    }
+}

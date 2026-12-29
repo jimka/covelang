@@ -1,0 +1,14 @@
+// C applies the cast of 'AS_INT' to 'rec_p->show', a field, though 'AS_INT' alone is an 'int *' (spec 2.4). The impl in
+// ints.cove, which nothing imports, gives 'int' a method of that name and must not make it an error (spec 3.5).
+import std::io;
+import c "rec.h";
+
+int main() {
+    int n = 7;
+    struct rec r = { &n };
+    struct rec *rec_p = &r;
+    int *q = AS_INT->show;
+    io::printf("%d\n", *q);
+
+    return 0;
+}

@@ -1,0 +1,10 @@
+// A struct with the C name of p.cove's, in a module that main.cove does not import.
+struct [[export("Twin")]] Twin {
+    int y;
+}
+
+impl Twin {
+    int twin() const {
+        return self.y;
+    }
+}

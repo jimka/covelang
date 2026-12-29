@@ -36,7 +36,7 @@ Member lookup of an instance searches its own impls, then its generic's (`Checke
 
 ## Impls on built-in and pointer types
 
-Impls on built-in and pointer types (spec 3.8): `Checker::find_member`'s `called` member through `.` first looks for a method in the impls of each pointer level of the receiver, outermost first, recording the depth in `Expr::auto_derefs`, and a built-in target looks in its type's impls, falling back to a static function for the caller's hint, and where no impl in scope or out defines the member reports it as for a type without impls; `method_call_type`'s owner is then null.
+Impls on built-in and pointer types (spec 3.8): `Checker::find_member`'s `called` member through `.` first looks for a method in the impls of each pointer level of the receiver, outermost first, recording the depth in `Expr::auto_derefs`, and a built-in target looks in its type's impls, falling back to a static function for the caller's hint; where no impl in scope defines the member, the error names the modules of `method_modules`, and without any it is that of a type without impls; `method_call_type`'s owner is then null.
 
 ## Bounds and trait conformance
 

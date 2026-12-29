@@ -1,0 +1,77 @@
+// Methods and static functions of impls in modules that no file of the program imports, but for loaded.cove. An error
+// names each module whose impl is on the receiver's own type, its generic or its family, and no other (spec 3.5).
+import p { Box, Holder, Point, Twin };
+import mid;
+import c "two.h";
+
+void on_struct(Point pt, Point *pp, Holder h) {
+    (void)pt.doubled();
+    (void)pp?.doubled();
+    (void)pp->doubled();
+    int unread = pt.doubled;
+    (void)pt.origin();
+    (void)h.doubled();
+    (void)h.origin();
+    (void)pt._hidden();
+    (void)pt.nope();
+    Point q = { .doubled = 1 };
+}
+
+void on_instance(Box<int> bi, Box<long> bl, Box<char> bc) {
+    (void)bi.got();
+    (void)bi.only_int();
+    (void)bl.only_int();
+    (void)bl.got();
+    (void)bc.only_int();
+}
+
+void on_builtin(int n, int *np, char *c) {
+    (void)n.show();
+    (void)np.show();
+    (void)np->show();
+    (void)np.deref();
+    (void)np->deref();
+    (void)c.to_str();
+}
+
+void on_vector(float<3> f, double<3> d, int<3> i) {
+    (void)f.length();
+    (void)d.length();
+    (void)i.length();
+}
+
+void on_c_struct(struct node nd) {
+    (void)nd.count();
+}
+
+// '->' reaches no method of the pointer that 'text' points to.
+void through_arrow(char **text, int **npp) {
+    (void)text->to_str();
+    (void)npp->deref();
+    (void)npp?.deref();
+}
+
+// loaded.cove, which mid.cove imports, is named alone, though other.cove has a 'far' too, and also for '_' functions.
+void of_loaded(int n, int *np, Point *pp, Holder h) {
+    (void)n._method();
+    (void)n._static();
+    (void)np._pointed();
+    (void)pp.far();
+    (void)h._composed();
+}
+
+// Another module's struct has the C name of this one, and the method.
+void of_exported_struct(Twin t) {
+    (void)t.twin();
+}
+
+// Types near those with impls: arrays of 'Point' and 'int', and 'nullptr_t'.
+void of_like_forms(Point (*pa)[3], int (*pn)[3]) {
+    (void)pa.deref();
+    (void)pn.deref();
+    (void)nullptr.show();
+}
+
+int main() {
+    return 0;
+}

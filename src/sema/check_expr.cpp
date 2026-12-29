@@ -658,7 +658,7 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
     const Module *module = found.function != nullptr ? found.function->impl->module : nullptr;
 
     if (module != nullptr && module->name == "std::string") {
-        std::string hint = found.outcome == MemberLookup::Outcome::NotFound ? out_of_scope_hint("to_str", *module) : "";
+        std::string hint = impl_in_scope(*_at.module, *module) ? "" : out_of_scope_hint("to_str", {module->name});
         note(loc, "a C string becomes a 'Str' with its method 'to_str()', which measures it with strlen; only a "
                   "string literal converts to 'Str' by itself (spec 7.7)" + hint);
     }
@@ -668,8 +668,8 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
     const TraitFunctions *view = is_std_str(to) ? find_as_str_functions(functions_of(_impls, from)) : nullptr;
 
     if (view != nullptr && lookup_impl_member(from, "as_str").function == view->find("as_str")) {
-        std::string hint =
-            impl_in_scope(*_at.module, *view->impl->module) ? "" : out_of_scope_hint("as_str", *view->impl->module);
+        const Module &impl = *view->impl->module;
+        std::string hint = impl_in_scope(*_at.module, impl) ? "" : out_of_scope_hint("as_str", {impl.name});
         note(loc, "'" + describe_type(from) + "' gives its 'Str' view with 'as_str()'; it becomes a 'Str' by itself "
                   "only as an argument whose parameter is declared 'Str' or is a lookup's key form 'Str' (spec 7.7)" +
                       hint);
@@ -2478,7 +2478,7 @@ bool Checker::make_view(Expr *&value, const TraitFunctions *found, const std::st
     if (found != nullptr && !impl_in_scope(*_at.module, *found->impl->module)) {
         error_out_of_scope(*_at.module, value->loc, "'" + describe_type(_types.without_quals(value->sem)) +
                                                      "' becomes a '" + form + "' here through its '" + method + "()'",
-                           method, found->impl->module);
+                           method, {found->impl->module->name});
     }
 
     Expr *member = made_expr(ExprKind::Member, place);
@@ -2858,26 +2858,22 @@ MemberLookup Checker::find_member(Expr *member, bool called, bool expands) {
         found = function != nullptr
                     ? MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = function, .owner = target}
                     : found;
-        bool missing = found.outcome == MemberLookup::Outcome::NotFound;
 
-        // One no impl defines, in scope or out, is reported below, as for a type without impls.
-        if (!missing || found.function != nullptr) {
-            // A call finds only a method an impl out of scope defines (spec 3.5).
-            if (called && missing) {
-                error_out_of_scope(*_at.module, loc,
-                                   "'" + describe_type(target) + "' has no method named '" + name + "'", name,
-                                   found.function->impl->module);
-            } else {
-                report_member_lookup(member->access->member, target, found, member, use);
-            }
+        // One no impl in scope defines is reported below, as for a type without impls.
+        if (found.outcome != MemberLookup::Outcome::NotFound) {
+            report_member_lookup(member->access->member, target, found, member, use);
 
             return found;
         }
     }
 
     if (!is_record(target)) {
-        // A call found no impl's method above.
-        if (member->op == "->") {
+        std::vector<std::string> modules = method_modules(member->access->member, target, member, use);
+
+        if (!modules.empty()) {
+            error_out_of_scope(*_at.module, loc, "'" + describe_type(object) + "' has no method named '" + name + "'",
+                               name, modules);
+        } else if (member->op == "->") {
             reject_arrow(member, object);
         } else if (member->op == "." && called) {
             // The trait that gives an `int` a method of the name may tell why this type has none.
@@ -3151,13 +3147,6 @@ bool Checker::report_pointer_step(const SemType *type, const Loc &loc) {
 
 namespace {
 
-/** Report `name` missing from `record`, with the import hint when an impl out of scope defines it (spec 3.5). */
-void report_missing_member(const Module &module, const Ident &member, const std::string &record,
-                           const MemberLookup &found) {
-    error_out_of_scope(module, member.loc, "'" + record + "' has no member named '" + member.name + "'", member.name,
-                       found.function != nullptr ? found.function->impl->module : nullptr);
-}
-
 /**
  * The argument to suggest for `Tr::m(p)` when `access` reached `m` through composed fields: the composed field's
  * address, `&c.base` or `&p->base`, for a receiver that is a plain name; else empty.
@@ -3227,13 +3216,15 @@ void Checker::report_member_lookup(const Ident &member, const SemType *target, c
     std::string record = describe_type(target);
 
     if (found.outcome == MemberLookup::Outcome::NotFound) {
-        report_missing_member(*_at.module, member, record, found);
+        std::vector<std::string> modules = method_modules(member, target, access, use);
+        error_out_of_scope(*_at.module, member.loc, "'" + record + "' has no member named '" + member.name + "'",
+                           member.name, modules);
 
         if (access != nullptr) {
             note_element(access->lhs, member.loc, element_member(access, use == NameUse::Callee));
         }
 
-        if (found.function == nullptr) {
+        if (modules.empty()) {
             suggest_member(member, target, use);
             offer_function(_program, *_at.module, member, target);
         }
@@ -3242,6 +3233,39 @@ void Checker::report_member_lookup(const Ident &member, const SemType *target, c
     } else if (found.outcome == MemberLookup::Outcome::Clash) {
         report_clash(member, record, found);
     }
+}
+
+/**
+ * The modules to import for `member`, by the types whose impls its lookup in `target` searched (spec 3.8, 5.2, 5.3);
+ * none for a designator, nor for an `->` on a pointer to a pointer or that C reads otherwise (reject_arrow).
+ */
+std::vector<std::string> Checker::method_modules(const Ident &member, const SemType *target, const Expr *access,
+                                                 NameUse use) {
+    bool arrow = access != nullptr && access->op == "->" && !is_record(target);
+
+    if (use == NameUse::Field || (arrow && (is_pointer(target) || as_c_reads() != nullptr))) {
+        return {};
+    }
+
+    std::vector<SearchedOwner> owners;
+    std::vector<ComposedStruct> depth{ComposedStruct{.path = {}, .tag = target->tag}};
+    const SemType *object = use == NameUse::Callee && access->op == "." ? access->lhs->sem : target;
+
+    for (; object->kind == SemKind::Pointer; object = object->base) {
+        owners.emplace_back(object, ImplFunctionKind::Method);
+    }
+
+    owners.emplace_back(target, ImplFunctionKind::Method);
+
+    while (is_record(target) && !(depth = next_depth(depth, *target->tag)).empty()) {
+        for (const ComposedStruct &composed : depth) {
+            owners.emplace_back(_types.tag_type(*composed.tag), ImplFunctionKind::Method);
+        }
+    }
+
+    owners.emplace_back(target, ImplFunctionKind::Static);
+
+    return missing_impl_modules(_program, *_at.module, owners, member.name);
 }
 
 /** Suggest for `member`, which `target` lacks, a field or, unless `use` is Field, a method; in a call, a callable one. */

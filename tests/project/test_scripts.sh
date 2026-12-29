@@ -230,8 +230,10 @@ threads() {
 printf 'int main(void) {\n    return 0;\n}\n' >empty.cove
 if "$COVE" build --cflag -fsanitize=thread empty.cove -o empty >/dev/null 2>&1 && ./empty >/dev/null 2>&1; then
     for stack in "$(ulimit -Ss)" "$(ulimit -Hs)"; do
-        # AddressSanitizer, in a checked cove, refuses to start with an unlimited stack.
-        (ulimit -Ss "$stack"; "$COVE" help) >/dev/null 2>&1 || continue
+        # AddressSanitizer, in a checked cove, refuses at random to start with an unlimited stack.
+        if [ "$stack" = unlimited ] && grep -q __asan_init "$COVE"; then
+            continue
+        fi
         (
             ulimit -Ss "$stack"
             threads "$COVE" run --cflag -fsanitize=thread threads.cove

@@ -89,11 +89,21 @@ void offer_matching_modules(const Program &program, const Module &module, const 
 void offer_declared_name(const Module &module, const Import &import, const Ident &name);
 
 /**
- * Report `message` at `loc`, and when `name`, which it says is missing, is defined in an impl in `impl_module`, which
- * `module` does not import, say so and offer the import (spec 3.5); `impl_module` is null for none.
+ * Report `message` at `loc`, and when `name`, which it says is missing, is defined in an impl in each of `impl_modules`,
+ * which `module` does not import, say so and offer each import (spec 3.5).
  */
 void error_out_of_scope(const Module &module, const Loc &loc, const std::string &message, const std::string &name,
-                        const Module *impl_module);
+                        const std::vector<std::string> &impl_modules);
+
+/** A type and the kind of its impls' functions that a lookup searched for a name. */
+using SearchedOwner = std::pair<const SemType *, ImplFunctionKind>;
+
+/**
+ * The modules to import for the function `name`, which a lookup in `module` did not find in scope in `owners`: that of
+ * the first one that the program loads, else each whose impls define it, by the list of names (function_keys).
+ */
+std::vector<std::string> missing_impl_modules(const Program &program, const Module &module,
+                                              const std::vector<SearchedOwner> &owners, const std::string &name);
 
 /** `type`, its own qualifiers aside, as `module`'s file writes it without a further import; none if it cannot. */
 std::optional<std::string> source_type(const Program &program, const Module &module, const SemType *type);

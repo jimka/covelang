@@ -11,7 +11,7 @@ source "$(dirname "$0")/lib.sh"
 fixes <<'PY'
 import os
 
-from fixes import NO, NO_STR, apply, check, row, write
+from fixes import NO, NO_STR, SUPPORT, apply, check, row, write
 
 # Modules whose path ends as the name's; the note on the missing index stays the last line.
 MAIN = 'int main() {\n    (void)io::printf("é\\n");\n\n    return 0;\n}\n'
@@ -212,6 +212,16 @@ for use, owner in [("p.area()", "area"), ("P::unit().x", "area"), ("tr::Tr::m(&o
                    ("hub::O::tr::Tr::s()", "own"), ("p.x.twice()", "own"), ("length(o)", "own")]:
     row(HUB % use, f"is defined in an impl in module '{owner}'", f"Import '{owner}'",
         leaves=["imported but never used"])
+
+# An impl whose module no file of the program imports.
+LONE = "import shape { P };\n\nint main() {\n    P p = { 1 };\n\n    return p.x + %s;\n}\n"
+for use, owner in [("p.area()", "area"), ("P::unit().x", "area"), ("P::area()", "area"), ("p.x.twice()", "own")]:
+    row(LONE % use, f"is defined in an impl in module '{owner}'", f"Import '{owner}'",
+        leaves=["is a method of 'P', not a static function"])
+write("more.cove", SUPPORT["area.cove"])
+row(LONE % "p.area()", "is defined in impls in modules 'area', 'more'", "Import 'area'", "Import 'more'")
+os.remove("more.cove")
+row(LONE % "P::units()", "has no static function named 'units'")
 
 # A postponed error, which a macro's expansion settles twice, and its fix are reported once.
 lines, stderr = check('import shape { P };\nimport hub;\nimport c "macros.h";\n\nint main() {\n    P p = { 1 };\n\n'
