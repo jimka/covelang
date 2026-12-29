@@ -1,0 +1,10 @@
+// A module that imports std::string's `Str`, which hides the C type of the name: the error shows the call to write.
+import std::ops;
+import std::string { Str };
+import c "str.h";
+
+int order() {
+    Str s = "a";
+
+    return ops::compare("b", "a") + (int)s.len;
+}

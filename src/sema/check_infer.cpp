@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "sema/check_internal.h"
+#include "sema/lookup.h"
 #include "support/diag.h"
 
 namespace cove {
@@ -27,6 +28,8 @@ struct InferredTypeArgs {
     std::vector<size_t> by;              // per parameter: the index in Expr::args of the argument that decided it
     std::vector<bool> fixed;             // per parameter: decided by the first pass, which the second does not change
     std::vector<std::pair<size_t, size_t>> fitting;  // per fitted constant: its index in Expr::args, its parameter's
+    std::vector<size_t> texts{};         // per parameter: the first string literal given for it, as in `by`
+    const std::vector<const SemType *> *params = nullptr;  // the types of the function's parameters
     std::vector<size_t> objects{};       // the arguments that have an address where their parameter is a pointer
     size_t clash = SIZE_MAX;              // the first parameter two arguments decide differently
     size_t clash_by = 0;                  // the second of those arguments, an index in Expr::args
@@ -125,7 +128,7 @@ bool Checker::infer_type_args(const Expr &call, const SemType *function, const s
 
     const std::vector<const SemType *> &params = pointer->base->params;
     InferredTypeArgs inferred{own, std::vector<const SemType *>(own.size()), std::vector<size_t>(own.size(), SIZE_MAX),
-                              std::vector<bool>(own.size()), {}};
+                              std::vector<bool>(own.size()), {}, std::vector<size_t>(own.size(), SIZE_MAX), &params};
     // A method's `self` takes no argument written in `x.m(…)`, but the first of `Tr::m(p, …)` (spec 3.4).
     size_t skipped = call.lhs->kind == ExprKind::Member && names.has_self ? 1 : 0;
     size_t first_named = call.args.size() - call.called->arg_names.size();
@@ -173,10 +176,14 @@ bool Checker::infer_type_args(const Expr &call, const SemType *function, const s
                 inferred.objects.push_back(i);
             }
 
-            size_t fitted = pass == 2 ? own_index(own, _types.without_quals(params[at])) : SIZE_MAX;
+            size_t given = own_index(own, _types.without_quals(params[at]));
 
-            if (fitted != SIZE_MAX && inferred.fixed[fitted]) {
-                inferred.fitting.emplace_back(i, fitted);
+            if (pass == 2 && given != SIZE_MAX && inferred.fixed[given]) {
+                inferred.fitting.emplace_back(i, given);
+            }
+
+            if (given != SIZE_MAX && (converts_to_str(arg) || strip_parens(arg)->kind == ExprKind::StringLiteral)) {
+                inferred.texts[given] = std::min(inferred.texts[given], i);
             }
 
             // An array beside a slice parameter is matched by its element (spec 7.14), and so is a container, for the
@@ -355,12 +362,60 @@ std::string Checker::call_with_addresses(const Expr &call, const std::vector<siz
     return !shown.empty() && !is_unknown(check_expr(tried)) && found.empty() ? shown : "";
 }
 
+/** True if `bound` is a trait of std::ops whose operators compare two values, `Eq` or `Ord` (spec 8.8). */
+static bool compares_values(const NamePath &bound) {
+    const OperatorTrait *row = bound.to.sym() != nullptr ? find_operator_trait(*bound.to.sym()) : nullptr;
+
+    return row != nullptr && row->compares;
+}
+
+/** True if parameter `i` of `found`, all decided, compares the address of a string literal of `call` (spec 8.3). */
+static bool compares_literal(const Expr &call, const InferredTypeArgs &found, size_t i) {
+    // The literal's character type; `void` for a `?:` of it and a `void *`.
+    const SemType *text = found.texts[i] == SIZE_MAX ? nullptr : strip_parens(call.args[found.texts[i]])->sem->base;
+
+    return text != nullptr && !is_void(text) && is_pointer(found.types[i]) &&
+           same_type(found.types[i]->base, text) && std::ranges::any_of(found.own[i].bounds, compares_values);
+}
+
+/**
+ * The ending of compares_literal's error: the call with `Str`, left out where it may not compile or be the right one,
+ * as where `str`, what `Str` means in the module, is something else than std::string's.
+ */
+static std::string text_fix(const NameMeaning &str, const Expr &call, const InferredTypeArgs &args) {
+    const Expr *callee = strip_parens(call.lhs);
+    const std::string &source = callee->loc.file->text;
+    size_t eol = source.find('\n', callee->begin);
+    size_t open = source.find('(', callee->end);  // past the callee's own parentheses, as in `(ops::compare)("b", "a")`
+    bool right = eol >= callee->end && (str.cove.empty() ? !str.c->visible : is_std(str.sym(), "std::string", "Str"));
+    std::string list;
+
+    for (size_t i = 0; i < args.own.size(); i++) {
+        bool text = compares_literal(call, args, i);
+        const SemType *type = is_pointer(args.types[i]) ? args.types[i]->base : args.types[i];
+        // `Str` fits no `Slice<T>` of C strings.
+        auto fits = [&](const SemType *p) { return !text || own_index(args.own, p) == i || !holds(p, args.own[i]); };
+        // A prefixed literal is no `Str`, a struct's name may need its module's, and another's bounds are not checked.
+        right = right && (text ? type->builtin == BuiltinKind::Char : args.own[i].bounds.empty()) &&
+                (type->kind == SemKind::Builtin || type->kind == SemKind::Param) && !is_void(args.types[i]) &&
+                std::ranges::all_of(args.own[i].bounds, compares_values) && std::ranges::all_of(*args.params, fits);
+        list += (list.empty() ? "" : ", ") + (text ? "Str" : describe_type(args.types[i]));
+    }
+
+    auto literal = [](const Expr *arg) { return strip_parens(arg)->kind == ExprKind::StringLiteral; };
+    bool shown = eol >= call.end && std::ranges::all_of(call.args, literal);
+
+    return (!right ? "" : "; to compare texts, write '" + source.substr(callee->begin, callee->end - callee->begin) +
+                              "<" + list + (shown ? ">" + source.substr(open, call.end - open) + "'" : ">(…)', with "
+                              "'string::view(s)' for a C string 's' given as a 'Str'")) + " (spec 8.3)";
+}
+
 /**
  * Finish the inference of `inferred` for `call` of the function `name` (spec 8.3): each parameter no argument decided
  * takes its default; then the first of these is reported, with the call to write: an argument whose type Cove cannot
- * tell, two arguments giving one parameter different types, a parameter that nothing decides, or an argument giving a
- * type that cannot be a type argument. Then records the ending of each fitted constant's 7.13 error in
- * `_fitting_constants`.
+ * tell, two arguments giving one parameter different types, a parameter that nothing decides, an argument giving a type
+ * that cannot be a type argument, or a string literal whose address the function would compare. Then records the ending
+ * of each fitted constant's 7.13 error in `_fitting_constants`.
  *
  * @param out - receives every type argument.
  * @returns false after an error, or where an argument or a default gave the silent unknown, an earlier error's.
@@ -433,6 +488,16 @@ bool Checker::settle_type_args(const Expr &call, InferredTypeArgs &inferred, con
     for (size_t i = 0; i < types.size(); i++) {
         if (inferred.by[i] != SIZE_MAX && !unusable_type_argument(types[i], true).empty()) {
             return unusable(i);
+        }
+
+        if (compares_literal(call, inferred, i)) {
+            error(call.args[inferred.texts[i]]->loc,
+                  label(inferred.texts[i]) + " of '" + name + "' passes a text in quotes, but '" +
+                      inferred.own[i].name.name + "' is '" + describe_type(types[i]) + "', which '" +
+                      std::ranges::find_if(inferred.own[i].bounds, compares_values)->to.sym()->name +
+                      "' compares by address" + text_fix(meaning(*_at.module, "", "Str"), call, inferred));
+
+            return false;
         }
     }
 

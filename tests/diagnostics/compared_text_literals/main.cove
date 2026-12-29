@@ -1,0 +1,123 @@
+// A text in quotes for a type parameter whose values a generic function compares (spec 8.3): the call would compare
+// addresses. The calls after `valid` have no error.
+import both;
+import c_text;
+import hidden;
+import std::hash;
+import std::io;
+import std::ops;
+import std::slice { Slice };
+import std::sort;
+import std::string { Str };
+import std::test;
+import other;
+import text;
+
+struct Item { int n; }
+
+struct Pair { int n; }
+
+impl Pair {
+    bool both<U: ops::Ord>(U a, U b) const { return a < b; }
+}
+
+trait Shape {
+    bool like<U: ops::Eq>(U a, U b) const;
+}
+
+impl Shape for Pair {
+    bool like<U: ops::Eq>(U a, U b) const { return a == b; }
+}
+
+trait Holder<T> {
+    T held() const;
+}
+
+impl Holder<char *> for Item {
+    char *held() const { return nullptr; }
+}
+
+bool same<T: ops::Eq>(T a, T b) { return a == b; }
+bool three<A, T: ops::Eq>(A n, T a, T b) { return a == b; }
+bool has<T: ops::Eq>(Slice<const T> items, T b) { return items[0] == b; }
+bool kv<K: hash::Hash + ops::Eq>(K a, K b) { return a == b; }
+bool hashed<A: hash::Hash, T: ops::Eq>(A n, T a, T b) { return a == b; }
+bool either<T>(T a, T b, bool first) { return first; }
+bool two<T: ops::Eq, U: ops::Ord>(T a, T b, U c, U d) { return a == b && c < d; }
+bool by<T: ops::Eq>(T a, T b, bool (*equal)(T, T)) { return equal(a, b); }
+bool held<X: Holder<T>, T: ops::Eq>(const X *x, T a) { return x.held() == a; }
+bool equal_pointers(const char *a, const char *b) { return a == b; }
+bool nested<A, S: Shape>(const S *shape, A n) { return three(n, "a", "b") || shape.like("a", "b"); }
+
+int main() {
+    char typed[] = "yes";
+    const char *s = "yes";
+    const char *t = s;
+    const char *names[2] = { "a", "b" };
+    int *ip = nullptr;
+    const void *any = s;
+    Str text = "yes";
+    bool c = true;
+    Pair p = { 1 };
+    Item item = { 1 };
+
+    // Every argument is a text in quotes.
+    (void)ops::compare("b", "a");
+    (void)(ops::compare)("b", "a");
+    (void)hidden::order();    // the call to write is shown in the module hidden
+    (void)ops::compare("b",
+                       "a");
+    (void)same(("yes"), ("no"));
+    (void)same("x", .b = "y");
+    (void)p.both("a", "b");
+    (void)(p.both)("a", "b");
+    (void)p.like("a", "b");
+    (void)three("n", "a", "b");
+    (void)two("a", "b", "c", "d");
+
+    // Another argument is not.
+    (void)three(1, "a", "b");
+    (void)three(ip, "a", "b");
+    (void)same("yes", typed);
+    (void)same(s, "yes");
+    (void)same(c ? "a" : s, s);
+    (void)same(c ? "a" : "b", "a");
+    (void)nested(&p, 1);
+
+    // No call to write: `Str` is no text of the prefix, lacks a bound or does not fit another argument, another type
+    // parameter has a bound, or its struct's name may need a module.
+    // The modules text, other, c_text and both show more, where `Str` names no or not only std::string's.
+    (void)text::order();
+    (void)other::order();
+    (void)c_text::order();
+    (void)both::compared();
+    (void)same(L"a", L"b");
+    (void)same(u8"a", u8"b");
+    (void)two("a", "b", L"c", L"d");
+    (void)kv("a", "b");
+    (void)two("a", "b", s, t);
+    (void)hashed("n", "a", "b");
+    test::equal(s, "a");
+    (void)has(names, "a");
+    (void)sort::search(names, "a");
+    (void)by("a", "b", equal_pointers);
+    (void)held(&item, "a");
+    (void)three(item, "a", "b");
+
+    // Another error of the call comes first.
+    (void)same(ip, "x");
+    (void)same(1, "x");
+
+    // valid
+    (void)same(s, t);
+    sort::sort(names);
+    (void)same<const char *>(s, "a");
+    (void)same<const char *>("a", "b");
+    (void)same(text, "a");
+    (void)same("yes", string::view(typed));
+    (void)ops::compare<Str>("b", "a");
+    (void)either("a", "b", true);
+    (void)same(c ? "a" : any, any);
+
+    return 0;
+}
