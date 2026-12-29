@@ -123,6 +123,14 @@ The table of `LineReader` above, each row a test, and:
 
 ---
 
+## Implementation Notes
+
+- **The pipe's descriptors are moved to 3 or more.** The plan took `pipe2`'s numbers as they came. In a process that had closed 0, 1 or 2, the pipe got those numbers. Its own buffered output then went into the text, and a child could hold the pipe's read end, so that it never got `SIGPIPE`. Both came up in review. `make_pipe` in `os.cove` holds the rule, and `output_keeps_its_pipe_off_closed_standard_descriptors` failed before it.
+- **A child inherits an ignored `SIGPIPE`,** so after a failed read `output` can wait for one that never checks its writes. The doc comment says so.
+- **`lib/` grew by 98 lines of code**, of a budget of 140.
+
+---
+
 ## Notes
 
 [^home]: A `read_line` on `TcpStream` itself has no place to keep the bytes past the line, since a stream is a copyable 4-byte handle. `fdopen` with `File::read_line` allocates a stream and its buffer, needs a second descriptor to write, and stops at null bytes.
