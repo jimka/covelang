@@ -18,7 +18,7 @@ import std::time;
 int main() {
     time::Instant start = time::Instant::now();
 
-    time::sleep(250 * time::MILLISECOND);
+    time::sleep(250, time::MILLISECOND);
     io::printf("slept for %lld ms\n", (long long)(start.elapsed() / time::MILLISECOND));
 
     return 0;
@@ -33,7 +33,8 @@ be negative. The units `NANOSECOND`, `MICROSECOND`, `MILLISECOND` and `SECOND` m
 division truncates toward zero. Overflow is undefined behaviour, which UBSan reports. `time::FOREVER` is the longest
 `Duration`, `INT64_MAX` nanoseconds, which [`io::poll`](io.md#readiness-poll) takes as no timeout.
 
-A `Duration` is an integer, so `time::sleep(250)` sleeps 250 ns. Write the unit.
+A `Duration` is an integer, so a plain number beside one counts nanoseconds: `d > 250` compares with 250 ns, and
+`io::poll(entries, 250)` waits 1 ms. Write the unit.
 
 ## Instants
 
@@ -52,8 +53,14 @@ if (stopped.elapsed() >= STOP_GRACE) {
 
 ## Sleeping
 
-`time::sleep(d)` suspends the thread for at least `d`, and for more when the system is busy. A signal handler that
-runs during the sleep does not end it: `sleep` sleeps again for the rest. A duration of zero or less returns at once.
+`time::sleep(count, unit)` suspends the thread for at least `count` units, and for more when the system is busy:
+`time::sleep(250, time::MILLISECOND)` sleeps a quarter of a second. The unit is required, so `time::sleep(250)` is a
+compile error. A signal handler that runs during the sleep does not end it: `sleep` sleeps again for the rest. A count
+of zero or less returns at once.
+
+A `Duration` is a count of nanoseconds, so sleep one with `time::sleep(pause, time::NANOSECOND)`. Any other unit
+multiplies it once more, and no message says so: with a `pause` of 250 ms, `time::sleep(pause, time::MILLISECOND)`
+sleeps almost three days.
 
 ## Wall-clock time
 

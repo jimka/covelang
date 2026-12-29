@@ -269,7 +269,7 @@ static constexpr time::Duration POLL = 10 * time::MILLISECOND;
             return status, waited;
         }
 
-        time::sleep(POLL);
+        time::sleep(POLL, time::NANOSECOND);
     }
 
     // A child that ended since the last look stays a zombie until waited for, so no other process gets the signal.

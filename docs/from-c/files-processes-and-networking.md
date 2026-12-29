@@ -57,7 +57,7 @@ Each table shows how C works with files, processes, sockets, time and threads, b
 | In C | In Cove | Why |
 | --- | --- | --- |
 | `clock_gettime(CLOCK_MONOTONIC, &t)` before and after, and a subtraction of the two `timespec`s | `time::Instant start = time::Instant::now();`, then `start.elapsed()`, a `time::Duration` in nanoseconds, with `import std::time;` | [The standard library](../rationale/the-standard-library.md) |
-| `nanosleep` in a loop that sleeps again for the time left after `EINTR` | `time::sleep(250 * time::MILLISECOND)`, with `import std::time;` | [The standard library](../rationale/the-standard-library.md) |
+| `nanosleep` in a loop that sleeps again for the time left after `EINTR` | `time::sleep(250, time::MILLISECOND)`, with `import std::time;` | [The standard library](../rationale/the-standard-library.md) |
 | `clock_gettime(CLOCK_REALTIME, &t)` | `time::Time::now()`, Unix time in nanoseconds, with `import std::time;` | [The standard library](../rationale/the-standard-library.md) |
 | `gmtime_r` and `strftime`, or `snprintf` for the fraction | `Str stamp = time::DateTime::from(t).format(text);`, RFC 3339 into a `char text[time::BUFFER_SIZE]` | [The standard library](../rationale/the-standard-library.md) |
 | `strptime` or `sscanf`, then `timegm` | `time::DateTime::parse(text)`, then `time::Time::from(d)`, each with an `Error` | [The standard library](../rationale/the-standard-library.md) |

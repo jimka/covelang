@@ -21,7 +21,7 @@ bool wait_for_file(Str path) {
             return false;
         }
 
-        time::sleep(10 * time::MILLISECOND);
+        time::sleep(10, time::MILLISECOND);
     }
 
     return true;
@@ -74,7 +74,7 @@ Take the start with `time::Instant::now()`. After that, `start.elapsed()` is the
 
 A sleep lasts at least as long as you ask, and often a little longer.
 
-**Always write the unit.** `time::sleep(250)` means 250 nanoseconds, which is nearly nothing. Cove doesn't warn about it. For a quarter of a second, write `time::sleep(250 * time::MILLISECOND)`.
+**Always write the unit.** `time::sleep(250, time::MILLISECOND)` sleeps for a quarter of a second. If you forget the unit, Cove reports an error. It doesn't when you compare: `start.elapsed() >= 500` compiles, and means 500 nanoseconds, which is nearly nothing. Write `500 * time::MILLISECOND` there, as `LIMIT` does.
 
 ## Printing a duration
 
