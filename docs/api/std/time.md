@@ -123,7 +123,7 @@ import std::libc::assert;
 import std::time;
 
 time::Instant frame = time::Instant::now();
-time::sleep(time::MILLISECOND);    // the work on a frame
+time::sleep(1, time::MILLISECOND);    // the work on a frame
 time::Instant next = time::Instant::now();
 
 time::Duration taken = next.since(frame);
@@ -198,9 +198,9 @@ import std::libc::assert;
 import std::time;
 
 time::Instant opened = time::Instant::now();
-time::sleep(time::MILLISECOND);
+time::sleep(1, time::MILLISECOND);
 time::Instant parsed = time::Instant::now();
-time::sleep(time::MILLISECOND);
+time::sleep(1, time::MILLISECOND);
 time::Instant done = time::Instant::now();
 
 time::Duration parse = parsed.since(opened);    // two parts from three readings
@@ -234,7 +234,7 @@ import std::libc::assert;
 import std::time;
 
 time::Instant start = time::Instant::now();
-time::sleep(3 * time::MILLISECOND);    // the work to time
+time::sleep(3, time::MILLISECOND);    // the work to time
 
 time::Duration taken = start.elapsed();
 assert(taken >= 3 * time::MILLISECOND);
@@ -246,18 +246,23 @@ io::printf("took %.1f ms\n", (double)taken / time::MILLISECOND);
 ## <a id="sleep"></a>`sleep`
 
 ```cove
-void sleep(Duration duration)
+void sleep(int64_t count, Duration unit)
 ```
 
-Suspends the calling thread for at least a duration. After a signal handler runs, it sleeps for the rest.
+Suspends the calling thread for at least `count` units of time. After a signal handler runs, it sleeps for the rest.
+A [`Duration`](#Duration) is a count of nanoseconds, so sleep one with `time::sleep(pause, time::NANOSECOND)`. Any other unit
+multiplies it once more, and no message says so: `time::sleep(pause, time::MILLISECOND)` with a `pause` of 250 ms
+sleeps almost three days.
 
 Parameters:
 
-- `duration`: how long to sleep; zero or less returns at once.
+- `count`: how many units to sleep; zero or less returns at once. `count * unit` past ±292 years, a [`Duration`](#Duration)'s
+span, is undefined behaviour.
+- `unit`: the length of one unit, a constant such as [`MILLISECOND`](#MILLISECOND); a plain number counts nanoseconds.
 
 Cost:  
-One `nanosleep` system call, and one more after each signal handler that interrupts it; none for zero or less. The
-kernel decides how long past `duration` the thread wakes.
+A multiply, then one `nanosleep` system call, and one more after each signal handler that interrupts it; no call for
+zero or less. The kernel decides how long past the time asked for the thread wakes.
 
 Example:
 
@@ -266,17 +271,17 @@ import std::libc::assert;
 import std::time;
 
 time::Instant start = time::Instant::now();
-time::Duration pause = time::MILLISECOND;
+int pause = 1;    // in milliseconds
 
 for (int attempt = 0; attempt < 3; attempt++) {    // waits 1, 2 and 4 ms
-    time::sleep(pause);
+    time::sleep(pause, time::MILLISECOND);
     pause *= 2;
 }
 
 assert(start.elapsed() >= 7 * time::MILLISECOND);
 ```
 
-[lib/std/time.cove:222](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L222)
+[lib/std/time.cove:227](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L227)
 
 ## <a id="Time"></a>`Time`
 
@@ -304,7 +309,7 @@ assert(shown.hour == 23 && shown.minute == 13);
 
 Impls: [`impl Time`](#impl-Time).
 
-[lib/std/time.cove:252](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L252)
+[lib/std/time.cove:259](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L259)
 
 ## <a id="DateTime"></a>`DateTime`
 
@@ -344,7 +349,7 @@ Fields:
 
 Impls: [`impl DateTime`](#impl-DateTime).
 
-[lib/std/time.cove:275](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L275)
+[lib/std/time.cove:282](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L282)
 
 ### <a id="DateTime.year"></a>`DateTime.year`
 
@@ -354,7 +359,7 @@ int32_t year
 
 0 to 9999
 
-[lib/std/time.cove:276](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L276)
+[lib/std/time.cove:283](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L283)
 
 ### <a id="DateTime.month"></a>`DateTime.month`
 
@@ -364,7 +369,7 @@ int32_t month
 
 1 to 12
 
-[lib/std/time.cove:277](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L277)
+[lib/std/time.cove:284](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L284)
 
 ### <a id="DateTime.day"></a>`DateTime.day`
 
@@ -374,7 +379,7 @@ int32_t day
 
 1 to the month's length
 
-[lib/std/time.cove:278](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L278)
+[lib/std/time.cove:285](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L285)
 
 ### <a id="DateTime.hour"></a>`DateTime.hour`
 
@@ -384,7 +389,7 @@ int32_t hour
 
 0 to 23
 
-[lib/std/time.cove:279](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L279)
+[lib/std/time.cove:286](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L286)
 
 ### <a id="DateTime.minute"></a>`DateTime.minute`
 
@@ -394,7 +399,7 @@ int32_t minute
 
 0 to 59
 
-[lib/std/time.cove:280](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L280)
+[lib/std/time.cove:287](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L287)
 
 ### <a id="DateTime.second"></a>`DateTime.second`
 
@@ -404,7 +409,7 @@ int32_t second
 
 0 to 59, or 60 for a leap second, 23:59:60 UTC on a month's last day
 
-[lib/std/time.cove:281](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L281)
+[lib/std/time.cove:288](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L288)
 
 ### <a id="DateTime.nanosecond"></a>`DateTime.nanosecond`
 
@@ -414,7 +419,7 @@ int32_t nanosecond
 
 0 to 999,999,999
 
-[lib/std/time.cove:282](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L282)
+[lib/std/time.cove:289](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L289)
 
 ### <a id="DateTime.offset"></a>`DateTime.offset`
 
@@ -424,11 +429,11 @@ int32_t offset
 
 seconds east of UTC that the other fields are in: 3600 for +01:00
 
-[lib/std/time.cove:283](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L283)
+[lib/std/time.cove:290](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L290)
 
 ## <a id="impl-DateTime"></a>`impl DateTime`
 
-[lib/std/time.cove:586](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L586)
+[lib/std/time.cove:593](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L593)
 
 ### <a id="DateTime.from"></a>`DateTime::from`
 
@@ -468,7 +473,7 @@ assert(new_york.year == 1969 && new_york.month == 12 && new_york.day == 31 && ne
 See: written from Neri and Schneider, "Euclidean affine functions and their application to calendar algorithms",
 Software: Practice and Experience 53 (2023); https://arxiv.org/abs/2102.06959.
 
-[lib/std/time.cove:617](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L617)
+[lib/std/time.cove:624](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L624)
 
 ### <a id="DateTime.parse"></a>`DateTime::parse`
 
@@ -510,7 +515,7 @@ _, e = time::DateTime::parse("2023-02-29T18:30:00Z");    // no leap year
 assert(e.code == error::INVALID_TIME && e.domain == error::STD);
 ```
 
-[lib/std/time.cove:662](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L662)
+[lib/std/time.cove:669](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L669)
 
 ### <a id="DateTime.format"></a>`DateTime::format`
 
@@ -550,7 +555,7 @@ time::Str stamp = start.format(text);    // a view of text
 assert(stamp == "2024-07-01T08:00:00.5+02:00");
 ```
 
-[lib/std/time.cove:734](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L734)
+[lib/std/time.cove:741](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L741)
 
 ### <a id="DateTime.weekday"></a>`DateTime::weekday`
 
@@ -581,11 +586,11 @@ bool weekend = day.weekday() >= 6;    // Saturday is 6 and Sunday 7
 assert(!weekend);
 ```
 
-[lib/std/time.cove:812](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L812)
+[lib/std/time.cove:819](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L819)
 
 ## <a id="impl-Time"></a>`impl Time`
 
-[lib/std/time.cove:820](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L820)
+[lib/std/time.cove:827](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L827)
 
 ### <a id="Time.now"></a>`Time::now`
 
@@ -617,7 +622,7 @@ io::write(utc.format(stamp));
 io::write_line(" server started");
 ```
 
-[lib/std/time.cove:844](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L844)
+[lib/std/time.cove:851](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L851)
 
 ### <a id="Time.from_unix"></a>`Time::from_unix`
 
@@ -651,7 +656,7 @@ time::DateTime utc = time::DateTime::from(t);
 assert(utc.year == 2000 && utc.month == 2 && utc.day == 29);
 ```
 
-[lib/std/time.cove:877](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L877)
+[lib/std/time.cove:884](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L884)
 
 ### <a id="Time.unix"></a>`Time::unix`
 
@@ -683,7 +688,7 @@ assert(waited / (3600 * time::SECOND) == 72);        // hours
 assert(sent.unix() / time::SECOND == 1709251200);    // for a protocol that takes Unix seconds
 ```
 
-[lib/std/time.cove:904](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L904)
+[lib/std/time.cove:911](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L911)
 
 ### <a id="Time.from"></a>`Time::from`
 
@@ -730,7 +735,7 @@ assert(e.code == error::INVALID_TIME && e.domain == error::STD);
 See: written from Neri and Schneider, "Euclidean affine functions and their application to calendar algorithms",
 Software: Practice and Experience 53 (2023); https://arxiv.org/abs/2102.06959.
 
-[lib/std/time.cove:945](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L945)
+[lib/std/time.cove:952](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L952)
 
 ### <a id="Time.local_offset"></a>`Time::local_offset`
 
@@ -764,4 +769,4 @@ assert(!e.failed());
 assert(back.unix() == t.unix());    // the same moment, whatever the zone
 ```
 
-[lib/std/time.cove:985](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L985)
+[lib/std/time.cove:992](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L992)

@@ -48,7 +48,7 @@ static void note_alarm([[maybe_unused]] int signal_number) {
 [[test]] void since_is_the_difference_both_ways() {
     time::Instant a = time::Instant::now();
 
-    time::sleep(time::MILLISECOND);
+    time::sleep(1, time::MILLISECOND);
     time::Instant b = time::Instant::now();
 
     test::check(b.since(a) >= time::MILLISECOND);
@@ -59,16 +59,25 @@ static void note_alarm([[maybe_unused]] int signal_number) {
     time::Instant start = time::Instant::now();
 
     // 20 ms: long beside the clock's resolution, short beside the test's time limit.
-    time::sleep(20 * time::MILLISECOND);
+    time::sleep(20, time::MILLISECOND);
 
     test::check(start.elapsed() >= 20 * time::MILLISECOND);
+}
+
+[[test]] void sleep_takes_a_duration_in_nanoseconds() {
+    time::Duration pause = 20 * time::MILLISECOND;    // as long as the sleep of the test above
+    time::Instant start = time::Instant::now();
+
+    time::sleep(pause, time::NANOSECOND);
+
+    test::check(start.elapsed() >= pause);
 }
 
 [[test]] void sleep_of_zero_or_less_returns_at_once() {
     time::Instant start = time::Instant::now();
 
-    time::sleep(0);
-    time::sleep(-time::SECOND);
+    time::sleep(0, time::MILLISECOND);
+    time::sleep(-1, time::SECOND);
 
     test::check(start.elapsed() < time::SECOND);
 }
@@ -91,7 +100,7 @@ static void note_alarm([[maybe_unused]] int signal_number) {
     time::Instant start = time::Instant::now();
 
     // 1,100 ms: the alarm interrupts the sleep after 1 s, so the sleep must go on for the rest.
-    time::sleep(1100 * time::MILLISECOND);
+    time::sleep(1100, time::MILLISECOND);
     time::Duration slept = start.elapsed();
 
     (void)signal(SIGALRM, previous);    // the handler it replaced, whatever it was
@@ -397,6 +406,6 @@ static uint64_t random_bits(uint64_t i) {
 [[test]] void format_into_a_buffer_one_byte_short_names_the_line() {
     time::DateTime day = { .year = 2024, .month = 2, .day = 29 };
     char text[time::BUFFER_SIZE - 1];
-    test::expect_abort("time_test.cove:401: the buffer has length 39 and needs at least 40");
+    test::expect_abort("time_test.cove:410: the buffer has length 39 and needs at least 40");
     (void)day.format(text);
 }
