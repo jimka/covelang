@@ -170,6 +170,7 @@ void Checker::check_group(DeclGroup *group) {
 
         Scoped header(_at.in_header, initializer_header(*group));  // spec 7.9
         Scoped initializer(_at.in_initializer, true);
+        Scoped object_values(_at.constexpr_object, (group->storage & STORAGE_CONSTEXPR) != 0 ? group : nullptr);
         check_initializer(decl->init, decl->init != nullptr ? decl->sem : nullptr);
     }
 }
@@ -451,6 +452,47 @@ void Checker::check_tag(TagDecl *tag) {
     check_composed_fields(*tag);
 }
 
+/** True if `expr`, checked, holds the address of a variable, string or function, never null; `object`: if it is one. */
+static bool holds_address(const Expr *expr, bool object) {
+    expr = strip_parens(expr);
+    bool address = expr->kind == ExprKind::Unary && expr->op == "&";
+    const SemType *type = expr->rare->converted_from != nullptr ? expr->rare->converted_from : expr->sem;
+    bool named = type->kind == SemKind::Function || expr->kind == ExprKind::StringLiteral;
+    object = object || named || type->kind == SemKind::Array;
+    bool part = object && ((expr->kind == ExprKind::Member && expr->op == "." && expr->auto_derefs == 0) ||
+                           (expr->kind == ExprKind::Index && expr->lhs->sem->kind == SemKind::Array));
+
+    bool inside = part || address || expr->kind == ExprKind::Cast || expr->kind == ExprKind::Binary;  // `text + 1`
+
+    return inside ? holds_address(expr->lhs, part || address) : object && (named || names_variable(expr));
+}
+
+/**
+ * Report `value`, checked and converted to `target`, if it is an address in the initializer of a `constexpr` object,
+ * which holds no pointer but a null one (C23 6.7.2), once per object, with the words that declare one that may hold it.
+ * A list inside a value, as a compound literal's, is another object's.
+ */
+void Checker::refuse_constexpr_address(const Expr *value, const SemType *target) {
+    const DeclGroup *group = _at.constexpr_object;
+
+    if (group == nullptr || (!is_pointer(target) && !is_record(target)) || !holds_address(value, false)) {
+        return;
+    }
+
+    _at.constexpr_object = nullptr;
+    const SemType *element = group->decl->sem;
+
+    for (; element->kind == SemKind::Array; element = element->base) {
+    }
+
+    // A second `const` is one too many, and one before a pointer's declaration would be its pointee's.
+    bool constant = (group->base->quals & QUAL_CONST) != 0 || is_pointer(element);
+    bool at_file_scope = _at.function == nullptr && (group->storage & STORAGE_STATIC) == 0;
+    std::string words = at_file_scope ? (constant ? "static" : "static const") : constant ? "" : "const";
+    error(value->loc, "a 'constexpr' object cannot hold the address of a string, object or function (C23 6.7.2); " +
+                          (words.empty() ? "leave out 'constexpr'" : "write '" + words + "' in place of 'constexpr'"));
+}
+
 /**
  * Check an initializer expression, or a brace list item by item.
  *
@@ -467,7 +509,9 @@ void Checker::check_initializer(Initializer *init, const SemType *target) {
         const MacroAnswer *answer = initializer_answer(init->expr, target);
 
         if (answer == nullptr) {
-            convert_value(init->expr, target, init->expr->loc);
+            if (!convert_value(init->expr, target, init->expr->loc) && _at.checking == nullptr) {
+                refuse_constexpr_address(init->expr, target);
+            }
         } else if (answer->value == nullptr) {
             std::string why = answer->problem.empty() ? "its expansion is more than one initializer"
                                                       : "libclang reports \"" + answer->problem + "\" for this initializer";

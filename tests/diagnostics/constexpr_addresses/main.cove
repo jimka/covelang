@@ -1,0 +1,75 @@
+// A constexpr object holds no address but a null pointer (C23 6.7.2): what to write instead compiles in each place.
+import std::string { Str };
+import std::slice { Slice };
+import c "values.h";
+
+struct Named { const char *name; int n; };
+struct Outer { compose Named named; Str title; };
+
+int number = 1;
+int numbers[3] = { 1, 2, 3 };
+Outer outer = {};
+int one() { return 1; }
+
+constexpr Str STR = "a.txt";
+static constexpr Str STATIC = "a.txt";
+constexpr const char *TEXT = "a.txt";
+static constexpr const char *STATIC_TEXT = "a.txt";
+constexpr const char *const HELD = "a.txt";
+constexpr Named NAMED = { "x", 1 };
+constexpr Outer OUTER = { .name = "x" };
+constexpr Outer TITLE = { .title = "x" };
+constexpr const char *TEXTS_OF[] = { nullptr, "a", "b" };
+constexpr Named ROWS[2] = { [1] = { "a", 1 } };
+constexpr const char *MACRO = VERSION;
+constexpr const char *PIECES = "v" VERSION;
+constexpr auto INFERRED = "abc";
+constexpr struct { const char *text; } UNNAMED = { "a" };
+constexpr const void *CAST = (const void *)"a";
+constexpr const char *REST = "abc" + 1;
+constexpr int *OBJECT = &number;
+constexpr int *OBJECTS[1] = { &number };
+constexpr int *ARRAY = numbers;
+constexpr int *ELEMENT = &numbers[1];
+constexpr int *OFFSET = numbers + 1;
+constexpr int *MEMBER = &outer.named.n;
+constexpr Slice<int> SLICE = numbers;
+constexpr int (*FUNCTION)() = one;
+constexpr int (*C_FUNCTION)(void) = &header_function;
+constexpr const int *C_VARIABLE = &header_variable;
+constexpr const int *C_ARRAY = header_array;
+
+void locals() {
+    static int kept = 1;
+    int local = 1;
+    constexpr Str str = "abc";
+    static constexpr Str lasting = "abc";
+    constexpr int *object = &kept;
+    constexpr const int *of_local = &local;
+
+    for (constexpr Str once = "a"; local > 0; local--) {
+        (void)once;
+    }
+}
+
+// What C takes: null pointers, a string for an array, a compound literal, and values that hold no pointer.
+constexpr char LETTERS[] = "abc";
+constexpr char ROWS_OF_LETTERS[2][4] = { "ab", "cd" };
+constexpr int *NULLPTR = nullptr;
+constexpr int *ZERO = 0;
+constexpr const char *HEADER_NULL = NOTHING;
+constexpr const char *NULL_ROW = NO_ROW;
+constexpr int *COPIED = NULLPTR;
+constexpr int *CANCELLED = &*(int *)0;
+constexpr Str EMPTY = {};
+constexpr Named ONLY_NUMBER = { .n = 3 };
+constexpr Named NULL_NAME = { nullptr, 3 };
+constexpr Named WHOLE = ONLY_NUMBER;
+constexpr Named LITERAL = (Named){ "abc", 3 };
+constexpr bool COMPARED = &number != nullptr;
+constexpr char LETTER = "abc"[1];
+constexpr int SIZE = sizeof("abc") + sizeof((Named){ "a", 1 });
+
+int main() {
+    return 0;
+}

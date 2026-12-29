@@ -547,6 +547,8 @@ private:
         const Decl *in_header = nullptr;
         /** Whether the expressions being checked are in `in_header`'s initializer, which only a definition prints. */
         bool in_initializer = false;
+        /** The `constexpr` object whose initializer is checked, until a value in it is refused (spec 7.1); or null. */
+        const DeclGroup *constexpr_object = nullptr;
         /** True while the expressions of an `[[inline]]` statement are checked. */
         bool in_inline_statement = false;
         /** The one call the statement being checked may hold with several values (spec 6.4), or null. */
@@ -615,6 +617,7 @@ private:
     void check_base_exprs(Type *type);     // mirrors Resolver::resolve_base
     void check_tag(TagDecl *tag);          // member groups and enumerator values
     void check_initializer(Initializer *init, const SemType *target);
+    void refuse_constexpr_address(const Expr *value, const SemType *target);
     void check_stmt(Stmt *stmt);
     const Decl *header_declaration(const Decl &decl);
     void report_repeated_tag(const Decl &decl);
