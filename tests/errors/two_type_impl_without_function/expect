@@ -1,0 +1,1 @@
+impl of trait 'Mul' for 'Money' is missing 'mul' (spec 3.3)

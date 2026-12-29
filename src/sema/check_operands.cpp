@@ -363,6 +363,10 @@ bool is_value(const Expr *expr) {
            expr->kind != StringLiteral && expr->kind != MacroTokens && (expr->kind != Unary || expr->op != "*");
 }
 
+bool is_lane(const Expr *object) {
+    return object->swizzle || (object->kind == ExprKind::Index && object->lhs->sem->kind == SemKind::Vector);
+}
+
 std::string cast_example(const Expr *value, const std::optional<std::string> &source) {
     const Expr *bare = strip_parens(value);
     bool literal = bare->kind >= ExprKind::IntLiteral && bare->kind <= ExprKind::CharLiteral;
@@ -795,7 +799,7 @@ bool Checker::reject_unaddressable(const Expr *operand, const std::string &op, c
     const Expr *object = strip_parens(operand);
     object = object->kind == ExprKind::Chain ? strip_parens(object->lhs) : object;  // `&p?.x` is `&p->x` (spec 4.4)
     bool address = op == "&";
-    bool lane = object->swizzle || (object->kind == ExprKind::Index && object->lhs->sem->kind == SemKind::Vector);
+    bool lane = is_lane(object);
     std::string what = is_bit_field(object)          ? "a bit-field"
                        : address && lane             ? "a vector's lane"
                        : address && is_value(object) ? value_text(object)

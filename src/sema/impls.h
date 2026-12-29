@@ -48,6 +48,15 @@ struct ImplInfo {
     Symbol *trait = nullptr;
 
     /**
+     * For an operator between two types (spec 8.8), `impl ops::Mul<int> for Money`, its right operand's type, `int`;
+     * else null. Only an operator calls its function: TypeFunctions lists it for operators alone.
+     */
+    const SemType *other = nullptr;
+
+    /** Whether its operator serves both orders: an `[[commutative]]` one, and a comparison (spec 8.8). */
+    bool both_orders = false;
+
+    /**
      * The functions this block defines, by name: what conformance and a block's own twins read. A type's functions
      * are its TypeFunctions (functions_of), never this.
      */
@@ -95,6 +104,12 @@ struct TypeFunctions {
 
     /** One entry per trait implemented, its own impls' first, each holding the shared entry's unhidden functions. */
     std::vector<TraitFunctions> traits;
+
+    /** The type's impls of operators between it and another type (ImplInfo::other). */
+    std::vector<const ImplInfo *> operators;
+
+    /** The impls of such operators on other types that take this struct as the right operand. */
+    std::vector<const ImplInfo *> operators_from_right;
 
     /** The entry of `trait`, or null if the type does not implement it. */
     const TraitFunctions *implemented(const Symbol &trait) const;
@@ -324,11 +339,15 @@ CopiedFunction copied_function(const ImplTable &table, TypeTable &types, const S
 /** An operator an operator trait provides (spec 8.8). Its call prints as `before + function(lhs, rhs) + after`. */
 struct OperatorTrait {
     std::string_view op;
+    std::string_view turned;  // the operator that gives `b op a` for `a op b`; empty for `-` and `/`, which have none
     std::string_view trait;
     std::string_view method;
     std::string_view before;
     std::string_view after;
-    bool compares;  // the result is `int`; else it has the operands' type
+    bool compares;  // the result is `int`; else it has the operands' type, or the impl's `Result`
+
+    /** True if `[[commutative]]` may mark the trait's impl for two types: for `+` and `*`. */
+    constexpr bool may_commute() const { return !compares && !turned.empty(); }
 };
 
 /** The operator trait row of operator `op`, or null for an operator no operator trait provides (spec 8.8). */
@@ -350,8 +369,14 @@ bool callable_on_bound(const Symbol &trait);
  */
 const Decl *bound_function(const NamePath &bound, const std::string &name);
 
+/**
+ * The end of an error that finds no impl of `trait`, or no function named `function`, where `functions` has one for two
+ * types (spec 8.8): it serves the operator only. Empty where it has none.
+ */
+std::string operator_only(const TypeFunctions &functions, const Symbol *trait, const std::string &function = "");
+
 /** Why no impl can give `type` the trait `trait`, null for none, as the end of an error; empty for no reason. */
-std::string why_lacking(const SemType *type, const Symbol *trait);
+std::string why_lacking(const ImplTable &table, const SemType *type, const Symbol *trait);
 
 /** True if `trait` is std::ops' `Float` (spec 8.8). */
 bool is_float_trait(const Symbol &trait);

@@ -1,0 +1,18 @@
+// The errors in the functions and type arguments of impls of operators between two types (spec 3.3, 8.7, 8.8).
+import std::ops;
+
+struct A {
+    int n;
+}
+
+impl ops::Add<int> for A { Self add(int n) const { return (Self){ self.n + n }; } }
+impl ops::Sub<int, int> for A { Self sub(const int *n) const { return (Self){ self.n - *n }; } }
+impl ops::Mul<void> for A { Self mul(const int *n) const { return (Self){ *n }; } }
+
+T twice<T: ops::Mul<int>>(T value) {
+    return value;
+}
+
+int main() {
+    return 0;
+}

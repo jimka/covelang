@@ -30,6 +30,10 @@
  * other converted to it, and a generic body bounded by `Eq` may use both on a `T`. Arithmetic types, enums and pointers
  * satisfy it, with no impl.
  *
+ * Type parameters:
+ * - `Other`: the type of the other operand. `Self`, this type, when an impl leaves it out; another type, as in
+ *   `impl ops::Eq<int> for Money`, gives the comparisons between the two, in both orders.
+ *
  * Example:
  * ```cove
  * import std::ops;
@@ -46,7 +50,7 @@
  * }
  * ```
  */
-trait Eq {
+trait Eq<Other = Self> {
     /**
      * Whether this value equals another; `==` calls it and `!=` negates it.
      *
@@ -76,13 +80,17 @@ trait Eq {
      * assert(typed == stored);          // calls equals
      * ```
      */
-    bool equals(const Self *other) const;
+    bool equals(const Other *other) const;
 }
 
 /**
  * A type whose values are ordered: `<`, `<=`, `>` and `>=` compare the result of `compare` with 0, with an operand of
  * the type, the other converted to it, and a generic body bounded by `Ord` may use them on a `T`. Arithmetic types,
  * enums and object pointers satisfy it, with no impl.
+ *
+ * Type parameters:
+ * - `Other`: the type of the other operand. `Self`, this type, when an impl leaves it out; another type, as in
+ *   `impl ops::Ord<int> for Money`, gives the comparisons between the two, in both orders.
  *
  * Example:
  * ```cove
@@ -104,7 +112,7 @@ trait Eq {
  * }
  * ```
  */
-trait Ord {
+trait Ord<Other = Self> {
     /**
      * How this value orders against another; `<`, `<=`, `>` and `>=` compare its result with 0.
      *
@@ -137,7 +145,7 @@ trait Ord {
      * assert(installed.compare(&installed) == 0);
      * ```
      */
-    int compare(const Self *other) const;
+    int compare(const Other *other) const;
 }
 
 /**
@@ -283,6 +291,11 @@ trait Key<L> {
  * A type whose values combine with `+`, which calls `add`; a generic body bounded by `Add` may use `+` on a `T`.
  * Arithmetic types satisfy it, with no impl.
  *
+ * Type parameters:
+ * - `Other`: the type of the right operand. `Self`, this type, when an impl leaves it out; another type, as in
+ *   `impl ops::Add<int> for Money`, gives the operator between the two.
+ * - `Result`: the type of the sum. `Self` when an impl leaves it out.
+ *
  * Example:
  * ```cove
  * import std::ops;
@@ -298,7 +311,7 @@ trait Key<L> {
  * }
  * ```
  */
-trait Add {
+trait Add<Other = Self, Result = Self> {
     /**
      * This value plus another; `+` calls it.
      *
@@ -306,7 +319,7 @@ trait Add {
      * - `other`: the value to add.
      *
      * Returns:
-     * - `Self`: the sum.
+     * - `Result`: the sum.
      *
      * Cost:
      * The impl's function, whose cost the impl decides. `+` calls it directly, and the C compiler can inline it. Each
@@ -350,12 +363,17 @@ trait Add {
      * }
      * ```
      */
-    Self add(const Self *other) const;
+    Result add(const Other *other) const;
 }
 
 /**
  * A type whose values combine with `-`, which calls `sub`; a generic body bounded by `Sub` may use `-` on a `T`.
  * Arithmetic types satisfy it, with no impl.
+ *
+ * Type parameters:
+ * - `Other`: the type of the right operand. `Self`, this type, when an impl leaves it out; another type, as in
+ *   `impl ops::Sub<int> for Money`, gives the operator between the two.
+ * - `Result`: the type of the difference. `Self` when an impl leaves it out.
  *
  * Example:
  * ```cove
@@ -372,7 +390,7 @@ trait Add {
  * }
  * ```
  */
-trait Sub {
+trait Sub<Other = Self, Result = Self> {
     /**
      * This value minus another; `-` calls it.
      *
@@ -380,7 +398,7 @@ trait Sub {
      * - `other`: the value to subtract.
      *
      * Returns:
-     * - `Self`: the difference.
+     * - `Result`: the difference.
      *
      * Cost:
      * The impl's function, whose cost the impl decides. `-` calls it directly, and the C compiler can inline it. Each
@@ -412,12 +430,17 @@ trait Sub {
      * }
      * ```
      */
-    Self sub(const Self *other) const;
+    Result sub(const Other *other) const;
 }
 
 /**
  * A type whose values combine with `*`, which calls `mul`; a generic body bounded by `Mul` may use `*` on a `T`.
  * Arithmetic types satisfy it, with no impl.
+ *
+ * Type parameters:
+ * - `Other`: the type of the right operand. `Self`, this type, when an impl leaves it out; another type, as in
+ *   `impl ops::Mul<int> for Money`, gives the operator between the two.
+ * - `Result`: the type of the product. `Self` when an impl leaves it out.
  *
  * Example:
  * ```cove
@@ -434,7 +457,7 @@ trait Sub {
  * }
  * ```
  */
-trait Mul {
+trait Mul<Other = Self, Result = Self> {
     /**
      * This value times another; `*` calls it.
      *
@@ -442,7 +465,7 @@ trait Mul {
      * - `other`: the value to multiply by.
      *
      * Returns:
-     * - `Self`: the product.
+     * - `Result`: the product.
      *
      * Cost:
      * The impl's function, whose cost the impl decides. `*` calls it directly, and the C compiler can inline it. Each
@@ -484,12 +507,17 @@ trait Mul {
      * }
      * ```
      */
-    Self mul(const Self *other) const;
+    Result mul(const Other *other) const;
 }
 
 /**
  * A type whose values combine with `/`, which calls `div`; a generic body bounded by `Div` may use `/` on a `T`.
  * Arithmetic types satisfy it, with no impl.
+ *
+ * Type parameters:
+ * - `Other`: the type of the right operand. `Self`, this type, when an impl leaves it out; another type, as in
+ *   `impl ops::Div<int> for Money`, gives the operator between the two.
+ * - `Result`: the type of the quotient. `Self` when an impl leaves it out.
  *
  * Example:
  * ```cove
@@ -506,7 +534,7 @@ trait Mul {
  * }
  * ```
  */
-trait Div {
+trait Div<Other = Self, Result = Self> {
     /**
      * This value divided by another; `/` calls it.
      *
@@ -514,7 +542,7 @@ trait Div {
      * - `other`: the value to divide by.
      *
      * Returns:
-     * - `Self`: the quotient.
+     * - `Result`: the quotient.
      *
      * Cost:
      * The impl's function, whose cost the impl decides. `/` calls it directly, and the C compiler can inline it. Each
@@ -546,7 +574,7 @@ trait Div {
      * }
      * ```
      */
-    Self div(const Self *other) const;
+    Result div(const Other *other) const;
 }
 
 /**

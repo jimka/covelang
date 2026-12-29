@@ -795,7 +795,9 @@ std::string vector_equality_text(const Expr *expr) {
 
 /** A binary operator: C's, or the call of the impl function of its operator trait for the operands' type (spec 8.8). */
 std::string binary_text(const Expr *expr) {
-    if (is_matrix(expr->lhs) || is_matrix(expr->rhs)) {
+    CalledName called = active_instances().called_name(*expr);
+
+    if (called.name.empty() && (is_matrix(expr->lhs) || is_matrix(expr->rhs))) {
         return matrix_text(expr);
     }
 
@@ -803,19 +805,24 @@ std::string binary_text(const Expr *expr) {
         return vector_equality_text(expr);
     }
 
-    CalledName called = active_instances().called_name(*expr);
-
     // C's own operator, which calls nothing, or a bound's on a type that satisfies its trait as C does.
     if (called.name.empty()) {
         return expr_text(expr->lhs) + " " + line_mark(expr->loc) + std::string(expr->op) + " " + expr_text(expr->rhs);
     }
 
+    const Callee &callee = expr->called->callee;
     const OperatorTrait *entry = find_operator(expr->op);
+    entry = callee.turned ? find_operator(entry->turned) : entry;
+    const SemType *self = callee.receiver_type;
+    const SemType *other = callee.other_type != nullptr ? callee.other_type : self;
+    std::string first = operand_text(expr->lhs, expr->receiver, callee.turned ? other : self);
+    std::string second = operand_text(expr->rhs, expr->rhs_receiver, callee.turned ? self : other);
 
-    const SemType *receiver_type = expr->called->callee.receiver_type;
+    if (callee.turned) {
+        std::swap(first, second);
+    }
 
-    return std::string(entry->before) + called.name + "(" + operand_text(expr->lhs, expr->receiver, receiver_type) +
-           ", " + operand_text(expr->rhs, expr->rhs_receiver, receiver_type) + ")" + std::string(entry->after);
+    return std::string(entry->before) + called.name + "(" + first + ", " + second + ")" + std::string(entry->after);
 }
 
 /**

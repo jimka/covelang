@@ -273,6 +273,7 @@ private:
         if (expr->kind == ExprKind::Binary && call_site(*expr) &&
             (expr->receiver == ReceiverKind::Temporary || expr->rhs_receiver == ReceiverKind::Temporary)) {
             spell(expr->called->callee.receiver_type);
+            spell(expr->called->callee.other_type);
         }
 
         type(expr->type);

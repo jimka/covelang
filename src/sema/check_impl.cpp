@@ -84,10 +84,6 @@ bool is_lvalue(const Expr *expr) {
 }
 
 const SemType *operator_struct(const SemType *left, const SemType *right) {
-    auto is_struct = [](const SemType *type) {
-        return type != nullptr && type->kind == SemKind::Tag && type->tag->kind == TagKind::Struct;
-    };
-
     return is_struct(left) ? left : is_struct(right) ? right : nullptr;
 }
 
@@ -385,10 +381,12 @@ void Checker::check_trait_function(const ImplInfo &impl, const Decl &declared, c
         return;
     }
 
-    if (!same_signature(declared, defined, trait_binding)) {
+    // A type argument in error was reported at the impl's head.
+    if (!std::ranges::any_of(impl.decl->trait.type_arg_types, after_error) &&
+        !same_signature(declared, defined, trait_binding)) {
         error(defined.name.loc, "'" + name + "' does not match trait '" + trait + "': the trait declares '" +
-                                    describe_type(decl_type(&declared)) + "', this impl defines '" +
-                                    describe_type(decl_type(&defined)) + "' (spec 3.3)");
+                                    describe_type(_types.substitute(decl_type(&declared), trait_binding)) +
+                                    "', this impl defines '" + describe_type(decl_type(&defined)) + "' (spec 3.3)");
     }
 }
 
@@ -800,7 +798,7 @@ void Checker::report_missing_trait_impl(const Expr *call, const SemType *type, c
     const Expr *first = call->args.front();
     error_out_of_scope(*_at.module, first->loc,
                        "'" + describe_type(type) + "' does not implement trait '" + trait.name + "'" +
-                           why_lacking(type, &trait),
+                           why_lacking(_impls, type, &trait),
                        call->lhs->name.segments.back().name,
                        impl != nullptr ? std::vector{impl->module->name} : std::vector<std::string>{});
 
@@ -840,18 +838,26 @@ const SemType *Checker::bounded_operator_type(Expr *expr, const OperatorTrait &e
 }
 
 /**
- * The struct a comparison with a struct operand calls (spec 8.8): `Str` when its struct operands are each of a type
- * with an impl of std::string's `AsStr`, `Str` included, and are not both of one type with an impl of its trait, each
- * operand of such a type but `Str` made its view (view_as_str); else `type`, which operator_struct picked.
+ * True if a comparison with an operand of the struct `type` compares `Str` views (spec 8.8): its struct operands are
+ * each of a type with an impl of std::string's `AsStr`, `Str` included, and are not both of one type with an impl of
+ * its trait.
  */
-const SemType *Checker::compared_struct(Expr *expr, const OperatorTrait &entry, const SemType *type) {
+bool Checker::compares_views(const Expr *expr, const OperatorTrait &entry, const SemType *type) {
     auto own = [this](const Expr *e) { return _types.without_quals(e->sem); };
     auto as_str = [&](const Expr *e) { return find_as_str_functions(functions_of(_impls, own(e))); };
-    auto string = [&](const Expr *e) { return operator_struct(own(e), nullptr) == nullptr || as_str(e) != nullptr; };
+    auto string = [&](const Expr *e) { return !is_struct(own(e)) || as_str(e) != nullptr; };
     bool own_impl = own(expr->lhs) == own(expr->rhs) &&
                     find_operator_functions(functions_of(_impls, type), entry.trait) != nullptr;
 
-    if (!entry.compares || own_impl || !string(expr->lhs) || !string(expr->rhs)) {
+    return entry.compares && !own_impl && string(expr->lhs) && string(expr->rhs);
+}
+
+/**
+ * The struct a comparison with a struct operand calls (spec 8.8): `Str` for one of views (compares_views), each operand
+ * of such a type but `Str` made its view (view_as_str); else `type`, which operator_struct picked.
+ */
+const SemType *Checker::compared_struct(Expr *expr, const OperatorTrait &entry, const SemType *type) {
+    if (!compares_views(expr, entry, type)) {
         return type;
     }
 
@@ -863,6 +869,146 @@ const SemType *Checker::compared_struct(Expr *expr, const OperatorTrait &entry, 
     }
 
     return type;
+}
+
+/**
+ * True if `operand` can be the `type` of an operator between two types (spec 8.8) under `fit`: of that type, qualifiers
+ * aside; also a number that `type` holds without loss, as beside a vector (fits_lanes), and a string literal for a
+ * `Str` (spec 7.7); or any number for a number.
+ */
+bool Checker::takes_operand(const Expr *operand, const SemType *type, Fit fit) {
+    const SemType *own = _types.without_quals(operand->sem);
+    bool number = is_arithmetic(own) && is_arithmetic(type);
+
+    return same_type(own, type) || (fit == Fit::AnyNumber && number) ||
+           (fit == Fit::Lossless &&
+            ((is_std_str(type) && converts_to_str(operand)) || (number && fits_lanes(operand, type))));
+}
+
+/**
+ * Those of `impls` that take the operands of `expr`, by the first Fit up to `widest` under which one does: in its
+ * order, or turned, for one that serves both orders, with `turn_any` for each.
+ */
+std::vector<TurnedImpl> Checker::impls_taking(const std::vector<const ImplInfo *> &impls, const Expr *expr, Fit widest,
+                                              bool turn_any) {
+    std::vector<TurnedImpl> found;
+
+    for (Fit fit = Fit::Exact; found.empty() && fit <= widest; fit = static_cast<Fit>(static_cast<int>(fit) + 1)) {
+        for (const ImplInfo *impl : impls) {
+            const SemType *self = owner_type(_types, *impl->type);
+
+            if (takes_operand(expr->lhs, self, fit) && takes_operand(expr->rhs, impl->other, fit)) {
+                found.push_back({impl, false, self, impl->other});
+            } else if ((turn_any || impl->both_orders) && takes_operand(expr->lhs, impl->other, fit) &&
+                       takes_operand(expr->rhs, self, fit)) {
+                found.push_back({impl, true, impl->other, self});
+            }
+        }
+    }
+
+    return found;
+}
+
+/**
+ * The type of an operator between two types (spec 8.8), whose operand `type` is a struct: of the impl for exactly the
+ * operands' types, else of the one they convert to without loss. Null where only an impl for two values of one struct
+ * may take them (struct_operator_type); else, where none does, that is reported.
+ */
+const SemType *Checker::two_type_operator(Expr *expr, const OperatorTrait &entry, const SemType *type) {
+    const TypeFunctions &functions = functions_of(_impls, type);
+    std::vector<const ImplInfo *> impls = functions.operators;
+    std::ranges::copy(functions.operators_from_right, std::back_inserter(impls));
+    std::erase_if(impls, [&entry](const ImplInfo *impl) { return impl->trait->name != entry.trait; });
+    std::vector<TurnedImpl> found = impls_taking(impls, expr, Fit::Lossless, false);
+    const SemType *left = _types.without_quals(expr->lhs->sem);
+    const SemType *right = _types.without_quals(expr->rhs->sem);
+    bool one_struct = compares_views(expr, entry, type) ||
+                      (same_type(left, right) && find_operator_functions(functions, entry.trait) != nullptr);
+
+    if (impls.empty() || (found.empty() && one_struct)) {
+        return nullptr;
+    }
+
+    if (found.size() != 1) {
+        const SemType *read = is_unknown(left) || is_unknown(right) ? _types.unknown() : as_c_reads();
+
+        if (read == nullptr) {
+            report_no_impl(expr, entry, impls, !found.empty());
+        }
+
+        return read != nullptr ? read : _types.unknown();
+    }
+
+    const TurnedImpl &picked = found.front();
+    auto function = picked.impl->defined.find(std::string(entry.method));
+
+    // A missing function was already reported by trait conformance.
+    if (function == picked.impl->defined.end()) {
+        return _types.unknown();
+    }
+
+    module_bound_impls()->insert(picked.impl);
+    record_operator(expr, entry, *picked.impl->trait, picked.turned ? picked.right : picked.left, function->second);
+    Callee &callee = expr->called.edit().callee;
+    callee.other_type = picked.impl->other;
+    callee.turned = picked.turned;
+
+    // A converted number or string literal is a value with no address of its own.
+    auto convert = [this](Expr *operand, const SemType *to, ReceiverKind &passed) {
+        passed = same_type(_types.without_quals(operand->sem), to) ? passed : ReceiverKind::Temporary;
+        convert_value(operand, to, operand->loc);
+    };
+
+    convert(expr->lhs, picked.left, expr->receiver);
+    convert(expr->rhs, picked.right, expr->rhs_receiver);
+    const SemType *result = _types.without_quals(decl_type(function->second->decl)->base);
+
+    return entry.compares ? _types.builtin(BuiltinKind::Int) : result;
+}
+
+/**
+ * Report that not one of `impls`, those of `entry`'s trait for a struct operand of `expr` and another type, takes the
+ * operands, or that `several` do (spec 8.8). When one lacks only the order, or only that a number keeps its value, the
+ * error says so.
+ */
+void Checker::report_no_impl(const Expr *expr, const OperatorTrait &entry, const std::vector<const ImplInfo *> &impls,
+                             bool several) {
+    std::string types = " '" + describe_type(_types.without_quals(expr->lhs->sem)) + "' and '" +
+                        describe_type(_types.without_quals(expr->rhs->sem)) + "'";
+    std::string trait = " impl of '" + std::string(entry.trait) + "'";
+    std::string method(entry.method);
+    std::string text = " takes no" + types + ": no" + trait + " is for them";
+    std::vector<TurnedImpl> in_other_order = impls_taking(impls, expr, Fit::Lossless, true);
+    std::vector<TurnedImpl> casts = impls_taking(impls, expr, Fit::AnyNumber, false);
+    const ImplInfo *unmarked = nullptr;  // the one `[[commutative]]` would make serve the operands
+
+    if (several) {
+        text = " has more than one" + trait + " that fits" + types + "; a cast picks one";
+    } else if (in_other_order.size() == 1) {
+        const ImplInfo *impl = in_other_order.front().impl;
+        bool may_mark = entry.may_commute() && impl->module->in_source_root && impl->defined.contains(method);
+        unmarked = may_mark ? impl : nullptr;
+        text = " takes no" + types + ": the" + trait + " takes them in the other order" +
+               (may_mark ? "; '[[commutative]]' before its '" + method + "' makes it serve both" : "");
+    } else if (casts.size() == 1) {
+        bool left = !takes_operand(expr->lhs, casts.front().left, Fit::Lossless);
+        const Expr *number = left ? expr->lhs : expr->rhs;
+        const SemType *to = left ? casts.front().left : casts.front().right;
+        text = " does not convert the '" + describe_type(_types.without_quals(number->sem)) + "' to '" +
+               describe_type(to) + "'" + needs_cast(number, to);
+    }
+
+    error(expr->loc, "'" + std::string(entry.op) + "'" + text + " (spec 8.8)");
+
+    if (unmarked != nullptr) {
+        offer(*unmarked->module, "Write [[commutative]] before '" + method + "'",
+              {{.at = unmarked->defined.at(method)->decl->group->loc, .text = "[[commutative]] "}});
+    }
+
+    for (const ImplInfo *each : impls) {
+        note(each->decl->loc, "this one takes '" + describe_type(owner_type(_types, *each->type)) + "' and '" +
+                                  describe_type(each->other) + "'");
+    }
 }
 
 /**
@@ -919,7 +1065,10 @@ const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &en
  */
 const SemType *Checker::record_operator(Expr *expr, const OperatorTrait &entry, const Symbol &trait,
                                         const SemType *type, const Symbol *function) {
-    auto addressable = [](const Expr *e) { return is_lvalue(e) && (e->sem->quals & ~QUAL_CONST) == 0; };
+    // A number may also be a bit-field or a vector's lane, which have no address (reject_unaddressable).
+    auto addressable = [](const Expr *e) {
+        return is_lvalue(e) && (e->sem->quals & ~QUAL_CONST) == 0 && !is_bit_field(e) && !is_lane(strip_parens(e));
+    };
     std::string method(entry.method);
     expr->called.edit().callee = {.kind = function != nullptr ? Callee::Kind::Method : Callee::Kind::Bound,
                                   .sym = function != nullptr ? function : &trait,

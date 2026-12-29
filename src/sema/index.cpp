@@ -693,7 +693,7 @@ public:
 
         for (const ImplInfo &impl : _program.impls.all) {
             for (const auto &[name, function] : impl.defined) {
-                if (impl.module == &module && !name.starts_with("_")) {
+                if (impl.module == &module && impl.other == nullptr && !name.starts_with("_")) {
                     auto kind = function->decl->has_self ? ImplFunctionKind::Method : ImplFunctionKind::Static;
                     const SemType *owner = owner_type(_program.types, *impl.type);
                     keep("extends", module.file->path, function_keys(owner, name, kind).front());

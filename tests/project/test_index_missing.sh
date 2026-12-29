@@ -42,6 +42,18 @@ for listed, form, body, start in [("", "string::Str", "\n", "\n"), (" { Str }", 
     row(OPS % (listed, form, body), "is missing 'compare_key'", KEY, expect={
         KEY: "for P {" + start + "    " + form + " key() const" + TRAP + "\n    int compare_key(const " + form +
              " *form) const" + TRAP + "}\n"}, leaves=["imported but never used"])
+MONEY = "import std::ops;\n\nstruct Money {\n    long cents;\n}\n\nimpl ops::%s for Money {%s}\n\nint main() {\n    %s\n}\n"
+for trait, function in [("Div<float>", "Self div(const float *other) const"), ("Sub", "Self sub(const Self *other) const"),
+                        ("Eq<int>", "bool equals(const int *other) const")]:
+    name = trait.partition("<")[0]
+    title = f"Add the missing functions of '{name}'"
+    row(MONEY % (trait, "\n", "return 0;"), "is missing '" + function.split("(")[0].split()[1] + "'", title,
+        expect={title: "for Money {\n    " + function + TRAP + "}\n"})
+# An operator between two types that serves one order, for the other one.
+MARK = "Write [[commutative]] before 'mul'"
+TIMES = "\n    /** This many. */\n    inline Self mul(const int *n) const {\n        return (Self){ self.cents * *n };\n    }\n"
+row(MONEY % ("Mul<int>", TIMES, "return (int)(3 * (Money){ 2 }).cents;"), "takes them in the other order", MARK,
+    expect={MARK: "*/\n    [[commutative]] inline Self mul("})
 for form in ("int *", "const int"):
     row(OPS % ("", form, "\n"), "is missing 'compare_key'")
 

@@ -268,7 +268,7 @@ private:
     Type *parse_type_name(bool force_type_name);
 
     // parse_decl.cpp: generics (spec 8)
-    std::vector<TypeParam> parse_type_params();
+    std::vector<TypeParam> parse_type_params(bool of_operators = false);
     std::vector<Type *> parse_type_args();
     void close_angle(const char *purpose = "to close the type argument list");
     void check_generic_declaration(const Decl &decl, DeclContext ctx) const;
@@ -346,6 +346,9 @@ private:
 
     /** A test file of a test build, where a qualified name with type arguments may be a value (spec 7.9). */
     const bool _in_test_file;
+
+    /** The module std::ops, whose traits alone may give their type parameters defaults (spec 8.8). */
+    const bool _is_std_ops;
 
     size_t _pos = 0;
 

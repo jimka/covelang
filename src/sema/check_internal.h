@@ -367,6 +367,9 @@ bool is_value(const Expr *expr);
 /** True if C expands a macro at `expr`, a name or a call of one, or at an operand of it (check_operands.cpp). */
 bool uses_macro(const Expr *expr);
 
+/** True for lanes of a vector, `v[0]` or `v.xy`, which clang gives no address (check_operands.cpp, spec 7.11). */
+bool is_lane(const Expr *object);
+
 /** Advice to cast `value` to the pointer type `source` spells, `, as in '(int *)n'`; "" without a `source`. */
 std::string cast_example(const Expr *value, const std::optional<std::string> &source);
 
@@ -394,6 +397,17 @@ const Expr *taken_apart(const Expr *expr);
 
 /** True if no operator beside `expr`, checked, can take a macro's expansion in it apart (check_operands.cpp). */
 bool holds_together(const Expr *expr);
+
+/** How an operand meets a type of an operator between two types (Checker::takes_operand, spec 8.8). */
+enum class Fit : uint8_t { Exact, Lossless, AnyNumber };
+
+/** An impl of an operator between two types, whether its right operand is the receiver, and what each one becomes. */
+struct TurnedImpl {
+    const ImplInfo *impl = nullptr;
+    bool turned = false;
+    const SemType *left = nullptr;
+    const SemType *right = nullptr;
+};
 
 /** True for the unknown type an error that was reported leaves (TypeTable::unknown). */
 bool after_error(const SemType *type);
@@ -959,6 +973,14 @@ private:
     bool same_bounds(const Decl &declared, const Decl &defined, const Substitution &trait);
     const SemType *bounded_operator_type(Expr *expr, const OperatorTrait &entry, const SemType *lhs,
                                          const SemType *rhs);
+    bool takes_operand(const Expr *operand, const SemType *type, Fit fit);
+    std::vector<TurnedImpl> impls_taking(const std::vector<const ImplInfo *> &impls, const Expr *expr, Fit widest,
+                                         bool turn_any);
+    std::string needs_cast(const Expr *value, const SemType *to);
+    const SemType *two_type_operator(Expr *expr, const OperatorTrait &entry, const SemType *type);
+    void report_no_impl(const Expr *expr, const OperatorTrait &entry, const std::vector<const ImplInfo *> &impls,
+                        bool several);
+    bool compares_views(const Expr *expr, const OperatorTrait &entry, const SemType *type);
     const SemType *struct_operator_type(Expr *expr, const OperatorTrait &entry, const SemType *type);
     const SemType *compared_struct(Expr *expr, const OperatorTrait &entry, const SemType *type);
     const SemType *record_operator(Expr *expr, const OperatorTrait &entry, const Symbol &trait, const SemType *type,

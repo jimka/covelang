@@ -1,0 +1,8 @@
+import std::ops;
+import own { Own };
+
+impl ops::Mul<int> for Own {
+    Self mul(const int *n) const {
+        return (Self){ self.n * *n };
+    }
+}

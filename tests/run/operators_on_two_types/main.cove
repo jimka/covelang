@@ -1,0 +1,198 @@
+// Operators between two types (spec 8.8): each kind of other type, both orders, and each way an operand is passed.
+import std::io;
+import std::ops;
+import std::string { Str };
+import std::types;
+import money { Money };
+import rate { Rate };
+import c "coin.h";
+
+enum Color { RED = 2, GREEN }
+
+struct Pair<T> {
+    T a;
+    T b;
+}
+
+struct Price {
+    compose Money money;
+}
+
+struct Tag {
+    Str name;
+}
+
+struct Length {
+    float meters;
+}
+
+struct Flags {
+    int three : 3;
+}
+
+impl ops::Add for Price {
+    Self add(const Self *other) const {
+        return (Self){ { self.cents + other.cents } };
+    }
+}
+
+impl ops::Sub<Price, int> for Price {
+    int sub(const Price *other) const {
+        return (int)(self.cents - other.cents);
+    }
+}
+
+impl ops::Mul<int64_t> for Price {
+    [[commutative]] Self mul(const int64_t *count) const {
+        return (Self){ { self.cents * *count } };
+    }
+}
+
+impl ops::Eq<int64_t> for Price {
+    bool equals(const int64_t *cents) const {
+        return self.cents == *cents;
+    }
+}
+
+impl ops::Ord<int64_t> for Price {
+    int compare(const int64_t *cents) const {
+        return ops::compare(self.cents, *cents);
+    }
+}
+
+impl ops::Mul<Color> for Price {
+    Self mul(const Color *color) const {
+        return (Self){ { self.cents * 10 * (int64_t)*color } };
+    }
+}
+
+impl ops::Mul<Pair<int>> for Price {
+    [[commutative]] Self mul(const Pair<int> *pair) const {
+        return (Self){ { self.cents * pair.a * pair.b } };
+    }
+}
+
+impl ops::Mul<float<4>> for Price {
+    Self mul(const float<4> *lanes) const {
+        return (Self){ { self.cents * (int64_t)(*lanes).w } };
+    }
+}
+
+impl ops::Mul<float<2,2>> for Price {
+    [[commutative]] Self mul(const float<2,2> *matrix) const {
+        return (Self){ { self.cents * (int64_t)(*matrix)[1].y } };
+    }
+}
+
+impl ops::Eq<float<2,2>> for Price {
+    bool equals(const float<2,2> *matrix) const {
+        return self.cents == (int64_t)(*matrix)[0].x;
+    }
+}
+
+impl ops::Mul<const int *> for Price {
+    Self mul(const int *const *count) const {
+        return (Self){ { self.cents * **count } };
+    }
+}
+
+impl ops::Eq<Str> for Tag {
+    bool equals(const Str *name) const {
+        return self.name == *name;
+    }
+}
+
+impl ops::Add<int> for Pair<int> {
+    Self add(const int *n) const {
+        return (Self){ self.a + *n, self.b + *n };
+    }
+}
+
+impl ops::Mul<int> for struct coin {
+    [[commutative]] Self mul(const int *count) const {
+        return (Self){ self.pence * *count };
+    }
+}
+
+impl ops::Mul<float> for Length {
+    [[commutative]] Self mul(const float *factor) const {
+        return (Self){ self.meters * *factor };
+    }
+}
+
+Price offer() {
+    return (Price){ { 7 } };
+}
+
+int64_t four() {
+    return 4;
+}
+
+// A generic body uses the operator on its own values' types, one type argument or another.
+long generic<T>([[maybe_unused]] T any, Price price) {
+    return (price * 2).cents;
+}
+
+int main() {
+    Price price = { { 250 } };
+    const Price *p = &price;
+    int64_t n = 3;
+    int small = 2;
+
+    io::printf("number: %ld %ld %ld %ld\n", (price * n).cents, (price * 3).cents, (price * four()).cents,
+               (price * small).cents);
+    io::printf("number first: %ld %ld %ld\n", (n * price).cents, (3 * price).cents, (four() * offer()).cents);
+    io::printf("comparisons: %d%d%d%d%d%d\n", price == 250, price != 250, price < 251, price <= 249, price > 249,
+               price >= 251);
+    io::printf("number first: %d%d%d%d%d%d\n", 250 == price, 250 != price, 251 < price, 249 <= price, 249 > price,
+               251 >= price);
+    io::printf("variable first: %d%d\n", n == price, n < price);
+
+    Color color = GREEN;
+    io::printf("enum: %ld\n", (price * color).cents);
+
+    Tag tag = { "a" };
+    Str a = "a";
+    io::printf("Str: %d%d%d%d\n", tag == a, a == tag, tag == "a", "b" == tag);
+
+    Money cost = { 100 };
+    Rate half = { 0.5 };
+    io::printf("struct: %ld %ld %ld\n", (cost * half).cents, (half * cost).cents, (cost * (Rate){ 2 }).cents);
+    io::printf("double: %ld %ld\n", (2.5 * cost).cents, (half.factor * cost).cents);
+    io::printf("beside its own: %ld\n", (cost * 4).cents);
+    io::printf("instance: %ld %ld\n", (price * (Pair<int>){ 2, 3 }).cents, ((Pair<int>){ 2, 3 } * price).cents);
+    io::printf("vector: %ld\n", (price * (float<4>){ 0, 0, 0, 5 }).cents);
+
+    float<2,2> matrix = { { 250, 0 }, { 0, 5 } };
+    io::printf("matrix: %ld %ld %d%d\n", (price * matrix).cents, ((matrix + matrix) * price).cents, price == matrix,
+               matrix != price);
+
+    int six = 6;
+    const int *six_at = &six;
+    io::printf("pointer: %ld\n", (price * six_at).cents);
+    io::printf("own type: %d %d\n", price - offer(), offer() - price);
+    io::printf("with one type's: %ld\n", (price + offer() * 2).cents);
+    io::printf("through a pointer: %ld %ld\n", (*p * 3).cents, (3 * *p).cents);
+
+    Pair<int> sum = (Pair<int>){ 1, 2 } + 5;
+    io::printf("on an instance: %d %d\n", sum.a, sum.b);
+
+    struct coin coin = { 6 };
+    io::printf("on a C struct: %ld %ld\n", (coin * 2).pence, (2 * coin).pence);
+    io::printf("exact: %g %g\n", (half + 1).factor, (half + 1.5).factor);
+
+    // Numbers that have no address, or a qualifier that the impl's parameter lacks, are copied.
+    Flags flags = { 3 };
+    float<4> lanes = { 1, 2, 3, 4 };
+    volatile float factor = 3;
+    Length length = { 10 };
+    io::printf("copied: %ld %g %g %g\n", (flags.three * coin).pence, (double)(length * lanes[1]).meters,
+               (double)(lanes.z * length).meters, (double)(length * factor).meters);
+    io::printf("generic: %ld %ld\n", generic(1, price), generic('a', price));
+
+    long inlined = 0;
+    [[inline]] inlined = (cost * half).cents;
+    io::printf("inlined: %ld\n", inlined);
+
+    return 0;
+}

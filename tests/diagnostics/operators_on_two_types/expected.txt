@@ -1,0 +1,53 @@
+main.cove:94:19: error: '*' does not convert the 'T' to 'long' by itself, as a type parameter converts only to and from itself; a cast converts it, as in '(long)factor' (spec 8.8)
+main.cove:46:1: note: this one takes 'struct Money' and 'long'
+main.cove:52:1: note: this one takes 'struct Money' and 'struct Rate'
+main.cove:108:18: error: '*' takes no 'struct Money' and 'struct Weight': no impl of 'Mul' is for them (spec 8.8)
+main.cove:46:1: note: this one takes 'struct Money' and 'long'
+main.cove:52:1: note: this one takes 'struct Money' and 'struct Rate'
+main.cove:109:18: error: '/' on 'struct Money' needs an impl of 'Div' from std::ops that applies to it (spec 8.8)
+main.cove:110:18: error: '*' does not convert the 'double' to 'long' by itself, as its value may change; a cast converts it, as in '(long)2.5' (spec 8.8)
+main.cove:46:1: note: this one takes 'struct Money' and 'long'
+main.cove:52:1: note: this one takes 'struct Money' and 'struct Rate'
+main.cove:111:18: error: '*' does not convert the 'unsigned long' to 'long' by itself, as its value may change; a cast converts it, as in '(long)big' (spec 8.8)
+main.cove:46:1: note: this one takes 'struct Money' and 'long'
+main.cove:52:1: note: this one takes 'struct Money' and 'struct Rate'
+main.cove:112:18: error: '*' does not convert the 'enum Color' to 'long' by itself; a cast converts it, as in '(long)color' (spec 8.8)
+main.cove:46:1: note: this one takes 'struct Money' and 'long'
+main.cove:52:1: note: this one takes 'struct Money' and 'struct Rate'
+main.cove:113:18: error: '*' does not convert the 'bool' to 'long' by itself; a cast converts it, as in '(long)once' (spec 8.8)
+main.cove:46:1: note: this one takes 'struct Money' and 'long'
+main.cove:52:1: note: this one takes 'struct Money' and 'struct Rate'
+main.cove:114:16: error: '*' does not convert the 'double' to 'long' by itself, as its value may change; a cast converts it, as in '(long)2.5' (spec 8.8)
+main.cove:46:1: note: this one takes 'struct Money' and 'long'
+main.cove:52:1: note: this one takes 'struct Money' and 'struct Rate'
+main.cove:115:17: error: '*' takes no 'struct Rate' and 'struct Money': the impl of 'Mul' takes them in the other order; '[[commutative]]' before its 'mul' makes it serve both (spec 8.8)
+main.cove:52:1: note: this one takes 'struct Money' and 'struct Rate'
+main.cove:116:14: error: '-' takes no 'int' and 'struct Money': the impl of 'Sub' takes them in the other order (spec 8.8)
+main.cove:40:1: note: this one takes 'struct Money' and 'int'
+main.cove:117:16: error: '-' takes no 'double' and 'struct Money': no impl of 'Sub' is for them (spec 8.8)
+main.cove:40:1: note: this one takes 'struct Money' and 'int'
+main.cove:118:17: error: '+' has more than one impl of 'Add' that fits 'struct Rate' and 'short'; a cast picks one (spec 8.8)
+main.cove:71:1: note: this one takes 'struct Rate' and 'int'
+main.cove:77:1: note: this one takes 'struct Rate' and 'float'
+main.cove:119:14: error: '+' takes no 'int' and 'struct Rate': the impl of 'Add' takes them in the other order; '[[commutative]]' before its 'add' makes it serve both (spec 8.8)
+main.cove:71:1: note: this one takes 'struct Rate' and 'int'
+main.cove:77:1: note: this one takes 'struct Rate' and 'float'
+main.cove:120:21: error: '+' takes no 'short' and 'struct Rate': no impl of 'Add' is for them (spec 8.8)
+main.cove:71:1: note: this one takes 'struct Rate' and 'int'
+main.cove:77:1: note: this one takes 'struct Rate' and 'float'
+main.cove:122:18: error: '+' takes no 'struct Money' and 'int': no impl of 'Add' is for them (spec 8.8)
+main.cove:34:1: note: this one takes 'struct Money' and 'struct Weight'
+main.cove:123:18: error: '==' does not convert the 'double' to 'long' by itself, as its value may change; a cast converts it, as in '(long)2.5' (spec 8.8)
+main.cove:65:1: note: this one takes 'struct Money' and 'long'
+main.cove:124:18: error: '==' takes no 'struct Money' and 'struct Rate': no impl of 'Eq' is for them (spec 8.8)
+main.cove:65:1: note: this one takes 'struct Money' and 'long'
+main.cove:125:16: error: '==' takes no 'struct Tag' and 'struct String': no impl of 'Eq' is for them (spec 8.8)
+main.cove:83:1: note: this one takes 'struct Tag' and 'struct Str'
+main.cove:126:17: error: '*' on 'struct Wrap' needs an impl of 'Mul' from std::ops that applies to it (spec 8.8)
+main.cove:127:17: error: 'struct Money' has no member named 'mul': its impl of 'Mul' for two types serves the operator only, no bound and no call by name
+main.cove:128:25: error: 'struct Money' does not implement trait 'Mul': its impl of 'Mul' for two types serves the operator only, no bound and no call by name
+main.cove:129:11: error: 'struct Money' does not satisfy the bound 'Mul' of type parameter 'T' of 'twice': its impl of 'Mul' for two types serves the operator only, no bound and no call by name (spec 8.7)
+main.cove:130:16: error: 'struct Rate' has no member named 'mul'
+main.cove:131:11: error: 'struct Rate' does not satisfy the bound 'Mul' of type parameter 'T' of 'twice' (spec 8.7)
+main.cove:132:11: error: '*=' takes two numbers, not 'struct Money' and 'int' (C23 6.5.17.3)
+main.cove:121:20: error: 'missing' is not declared (spec 2.4)

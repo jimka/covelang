@@ -1,0 +1,18 @@
+import std::ops;
+import std::types;
+
+struct Money {
+    int64_t cents;
+}
+
+impl ops::Mul<int64_t> for Money {
+    Self mul(const int64_t *count) const {
+        return (Self){ self.cents * *count };
+    }
+}
+
+impl ops::Mul<Money, Money> for double {
+    Money mul(const Money *money) const {
+        return (Money){ (int64_t)(*self * (double)money.cents) };
+    }
+}

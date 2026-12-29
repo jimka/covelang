@@ -1,0 +1,3 @@
+struct Own {
+    int n;
+}

@@ -6604,7 +6604,7 @@ Parameters:
 
 Returns:
 
-- `Self`: the product.
+- `Result`: the product.
 
 Cost:  
 The impl's function, whose cost the impl decides. `*` calls it directly, and the C compiler can inline it. Each
@@ -6674,7 +6674,7 @@ Parameters:
 
 Returns:
 
-- `Self`: the product.
+- `Result`: the product.
 
 Cost:  
 The impl's function, whose cost the impl decides. `*` calls it directly, and the C compiler can inline it. Each
@@ -6744,7 +6744,7 @@ Parameters:
 
 Returns:
 
-- `Self`: the product.
+- `Result`: the product.
 
 Cost:  
 The impl's function, whose cost the impl decides. `*` calls it directly, and the C compiler can inline it. Each

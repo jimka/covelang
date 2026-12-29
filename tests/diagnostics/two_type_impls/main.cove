@@ -1,0 +1,59 @@
+// The errors at an impl of an operator between two types (spec 8.8), and at an attribute that means nothing there.
+import std::ops;
+import other;
+
+struct A {
+    int n;
+}
+
+struct B {
+    int n;
+}
+
+struct Pair<T> {
+    T a;
+    T b;
+}
+
+trait Shape {
+    int area() const;
+}
+
+impl ops::Mul<A> for B { [[commutative]] Self mul(const A *a) const { return (Self){ a.n }; } }
+impl ops::Mul<B> for A { Self mul(const B *b) const { return (Self){ b.n }; } }
+impl ops::Eq<A> for B { bool equals(const A *a) const { return self.n == a.n; } }
+impl ops::Eq<B> for A { bool equals(const B *b) const { return self.n == b.n; } }
+
+// Each order of `-` has its own impl.
+impl ops::Sub<A> for B { Self sub(const A *a) const { return (Self){ self.n - a.n }; } }
+impl ops::Sub<B> for A { Self sub(const B *b) const { return (Self){ self.n - b.n }; } }
+impl ops::Sub<B, int> for A { int sub(const B *b) const { return self.n - b.n; } }
+
+impl ops::Add for A { Self add(const Self *a) const { return (Self){ self.n + a.n }; } }
+impl ops::Add<A, int> for A { int add(const A *a) const { return self.n + a.n; } }
+impl ops::Add<int> for A { Self add(const int *n) const { return (Self){ self.n + *n }; } }
+impl ops::Add<const int> for A { Self add(const int *n) const { return (Self){ self.n + *n }; } }
+impl ops::Div<A> for A { Self div(const A *a) const { return (Self){ self.n / a.n }; } }
+impl ops::Div<A, A> for A { Self div(const A *a) const { return (Self){ self.n / a.n }; } }
+
+impl ops::Mul<int> for double { double mul(const int *n) const { return *self * *n; } }
+impl<T> ops::Add<T> for Pair<T> { Self add(const T *n) const { return (Self){ *n, self.b }; } }
+impl ops::Mul<Missing> for A { Self mul(const int *n) const { return (Self){ *n }; } }
+impl ops::Mul<int[3]> for A { Self mul(const int *n) const { return (Self){ *n }; } }
+
+[[commutative]] void plain() {
+}
+
+struct [[commutative]] Marked {
+    int n;
+}
+
+impl A { [[commutative]] int add(int n) const { return self.n + n; } }
+impl Shape for A { [[commutative]] int area() const { return self.n; } }
+impl ops::Mul for A { [[commutative]] Self mul(const Self *a) const { return (Self){ self.n * a.n }; } }
+impl ops::Div<double> for A { [[commutative]] Self div(const double *n) const { return (Self){ (int)*n }; } }
+impl ops::Ord<double> for A { [[commutative]] int compare(const double *n) const { return ops::compare(1.0, *n); } }
+
+int main() {
+    return 0;
+}

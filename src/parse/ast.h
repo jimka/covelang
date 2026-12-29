@@ -339,6 +339,11 @@ const Attribute *find_attribute(const Attributes &attrs, std::string_view name);
  */
 bool is_cove_attribute(const Attribute &attr);
 
+/** The error for `[[commutative]]` where it means nothing (spec 8.8). */
+constexpr const char *COMMUTATIVE_PLACE_ERROR =
+    "'[[commutative]]' goes before 'add' or 'mul' in an impl of 'Add' or 'Mul' from std::ops for two types, as in "
+    "'impl ops::Mul<int> for Money' (spec 8.8)";
+
 /** An attribute name or prefix as C23 6.7.13.1 reads it: `format` for `__format__`, `gnu` for `__gnu__`. */
 std::string canonical_attribute_name(std::string_view name);
 
@@ -1001,6 +1006,12 @@ struct Callee {
      * of the enclosing generic still in it (spec 8.6), or the `T`.
      */
     const SemType *receiver_type = nullptr;
+
+    /** An operator between two types (spec 8.8): the type its function's parameter points to; else null. */
+    const SemType *other_type = nullptr;
+
+    /** An operator between two types called for the other order: its right operand is the receiver. */
+    bool turned = false;
 
     /** The Cove function it calls; null where a copy or C finds it, or a pointer holds it. */
     const Symbol *function() const { return kind == Kind::Function || kind == Kind::Method ? sym : nullptr; }

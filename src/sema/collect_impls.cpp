@@ -134,6 +134,19 @@ void report_generic_impl_head(const NamePath &target, const Symbol &generic) {
                             generic.name + "<" + ints + ">' (spec 8.6)");
 }
 
+/** The type that `named`, an instance or a type argument in an impl's head, names; null after an error (spec 8.6). */
+const SemType *instance_head_type(Program &program, const Module &module, const auto &named) {
+    HeadProblem problem;
+    const SemType *type = impl_head_type(module, named, program.types, &problem);
+
+    // An empty `why` is a cause reported already.
+    if (type == nullptr && !problem.why.empty()) {
+        error(problem.loc, "this impl's head " + problem.why + " (spec 8.6)");
+    }
+
+    return type;
+}
+
 /**
  * The symbol an impl of the generic struct `generic` attaches to (spec 8.6): the generic's for `impl<T> S<T>`, with
  * S's type parameters in order and after them any its bounds decide, else the type symbol of the one instance an impl
@@ -154,12 +167,7 @@ Symbol *generic_impl_type(Program &program, const Module &module, const ImplDecl
     }
 
     if (impl.type_params.empty() && args.size() >= least && args.size() <= count) {
-        HeadProblem problem;
-        const SemType *type = impl_head_type(module, target, program.types, &problem);
-
-        if (type == nullptr && !problem.why.empty()) {
-            error(problem.loc, "this impl's head " + problem.why + " (spec 8.6)");
-        }
+        const SemType *type = instance_head_type(program, module, target);
 
         return type != nullptr ? &type_symbol(program, type, target.loc()) : nullptr;
     }
@@ -358,23 +366,39 @@ bool check_orphan_rule(const Module &module, const ImplDecl &impl, const Symbol 
 }
 
 /**
- * Spec 3.3: report a second impl of the same trait for the same type, which another C file's declaration or definition
- * of its tag also names (same_type, C23 6.2.7).
+ * Report `info` when an earlier impl of its trait is for the same type (spec 3.3), which another C file's declaration
+ * or definition of its tag also names (same_type, C23 6.2.7), or serves the same operands of its operator (spec 8.8).
  */
-bool implements_already(Program &program, const ImplDecl &impl, const Symbol &type, const Symbol &trait) {
-    const SemType *own = owner_type(program.types, type);
-    auto previous = std::ranges::find_if(program.impls.all, [&](const ImplInfo &other) {
-        return other.trait == &trait && same_type(owner_type(program.types, *other.type), own);
-    });
+bool implements_already(Program &program, const ImplInfo &info, const OperatorTrait *operators) {
+    auto trait = [](const ImplInfo &impl) {
+        return "'" + impl.trait->name + (impl.other != nullptr ? "<" + describe_type(impl.other) + ">" : "") + "'";
+    };
+    const SemType *self = owner_type(program.types, *info.type);
+    const SemType *other = info.other != nullptr ? info.other : self;
 
-    if (previous == program.impls.all.end()) {
-        return false;
+    for (const ImplInfo &before : program.impls.all) {
+        const SemType *left = owner_type(program.types, *before.type);
+        const SemType *right = before.other != nullptr ? before.other : left;
+        bool same = before.trait == info.trait && same_type(left, self) && same_type(right, other);
+        bool turned = before.trait == info.trait && same_type(left, other) && same_type(right, self);
+
+        if (!same && !(turned && (before.both_orders || info.both_orders))) {
+            continue;
+        }
+
+        std::string one = operators != nullptr && operators->compares ? "comparison" : "'[[commutative]]' one";
+        bool again = same && (info.other == nullptr) == (before.other == nullptr);
+        error(info.decl->loc,
+              again ? "'" + info.type->name + "' already implements trait " + trait(info) + " (spec 3.3)"
+                    : trait(info) + " for '" + describe_type(self) + "' and " + trait(before) + " for '" +
+                          describe_type(left) + "' serve the same operands" +
+                          (same ? "" : ": a " + one + " serves both orders") + " (spec 8.8)");
+        note(before.decl->loc, "previous impl is here");
+
+        return true;
     }
 
-    error(impl.loc, "'" + type.name + "' already implements trait '" + trait.name + "' (spec 3.3)");
-    note(previous->decl->loc, "previous impl is here");
-
-    return true;
+    return false;
 }
 
 /** The path of a module-level declaration as spec 3.6 uses it: module prefix plus source name, ignoring [[export]]. */
@@ -401,7 +425,7 @@ std::string impl_function_c_name(const ImplInfo &info, const Decl &decl) {
         name += symbol_path(*info.trait) + "__";
     }
 
-    return name + decl.name.name;
+    return name + decl.name.name + (info.other != nullptr ? "__" + mangled_type(info.other) : "");
 }
 
 /** The function already defined under `decl`'s name where it would clash (spec 3.2, 3.3), or null. */
@@ -458,6 +482,75 @@ void add_impl_function(Program &program, Module &module, ImplInfo &info, TypeFun
     decl.sym = raw;
 }
 
+/**
+ * The type of the right operand of `impl`, an impl of the operator trait `trait` for `type` and another (spec 8.8): the
+ * first type argument it gives. Null after an error: one of the two must be a struct, and the impl in the module that
+ * declares one of them, and the arguments must say more than the trait's defaults.
+ */
+const SemType *other_operand(Program &program, const Module &module, const ImplDecl &impl, const Symbol &type,
+                             const Symbol &trait) {
+    const SemType *self = owner_type(program.types, type);
+    std::vector<const SemType *> args;
+
+    if (!impl.type_params.empty()) {
+        error(impl.loc, "an impl of '" + trait.name + "' for two types cannot be generic yet: write one for each " +
+                            "instance, such as 'Pair<int>' (spec 8.8)");
+
+        return nullptr;
+    }
+
+    for (const Type *arg : impl.trait.type_args) {
+        const SemType *named = instance_head_type(program, module, *arg);
+
+        if (named == nullptr) {
+            return nullptr;
+        }
+
+        args.push_back(program.types.without_quals(named));
+    }
+
+    auto declares = [&module](const SemType *each) {
+        return each->kind == SemKind::Tag && (each->tag->sym == nullptr || each->tag->sym->is_c_struct() ||
+                                              each->tag->sym->module == &module);
+    };
+    const SemType *other = args.front();
+    std::string head = "'" + trait.name + "<" + describe_type(other) + ">' for '" + describe_type(self) + "'";
+
+    if (!is_struct(self) && !is_struct(other)) {
+        error(impl.loc, head + " needs a struct among its two types: C defines the operators of the others (spec 8.8)");
+    } else if (!declares(self) && !declares(other)) {
+        error(impl.loc, "impl of trait " + head +
+                            " must be in the module that declares one of the two types (spec 3.5)");
+    } else if (std::ranges::all_of(args, [self](const SemType *arg) { return same_type(arg, self); })) {
+        error(impl.loc, head + " is written '" + trait.name + "', without type arguments (spec 8.8)");
+    } else {
+        return other;
+    }
+
+    return nullptr;
+}
+
+/**
+ * Whether `[[commutative]]` marks the function of `info`, reported where the word means nothing: only the `+` and `*`
+ * of two different types have another order to serve (spec 8.8).
+ */
+bool is_commutative(Program &program, const ImplInfo &info, const OperatorTrait *operators) {
+    bool marked = false;
+
+    for (const DeclGroup *item : info.decl->items) {
+        if (const Attribute *attr = find_attribute(item->attrs, "commutative"); attr != nullptr) {
+            marked = info.other != nullptr && operators->may_commute() &&
+                     !same_type(info.other, owner_type(program.types, *info.type));
+
+            if (!marked) {
+                error(attr->loc, COMMUTATIVE_PLACE_ERROR);
+            }
+        }
+    }
+
+    return marked;
+}
+
 /** Register one impl block (spec 3.2, 3.3, 3.5). */
 void collect_impl(Program &program, Module &module, ImplDecl &impl) {
     ImplTable &table = program.impls;
@@ -497,30 +590,47 @@ void collect_impl(Program &program, Module &module, ImplDecl &impl) {
         return;
     }
 
+    bool two_types = operators != nullptr && !impl.trait.type_args.empty();
+
     // C defines the operators of arithmetic and pointer types (spec 3.8, 8.8).
-    if (operators != nullptr && type->type != nullptr && type->type->kind != SemKind::Tag) {
+    if (operators != nullptr && !two_types && type->type != nullptr && type->type->kind != SemKind::Tag) {
         error(impl.loc, "'" + type->name + "' takes no impl of '" + trait->name + "' from std::ops: C defines its " +
                             "operators (spec 3.8, 8.8)");
 
         return;
     }
 
-    if (trait != nullptr && (!check_orphan_rule(module, impl, *type, *trait) ||
-                             implements_already(program, impl, *type, *trait))) {
+    const SemType *other = two_types ? other_operand(program, module, impl, *type, *trait) : nullptr;
+
+    if (two_types ? other == nullptr : trait != nullptr && !check_orphan_rule(module, impl, *type, *trait)) {
+        return;
+    }
+
+    ImplInfo head{.decl = &impl, .module = &module, .type = type, .trait = trait, .other = other, .defined = {}};
+    head.both_orders = is_commutative(program, head, operators) || (two_types && operators->compares);
+
+    if (trait != nullptr && implements_already(program, head, operators)) {
         return;
     }
 
     TypeFunctions &functions = table.by_owner[type];
-    ImplInfo &info = table.all.emplace_back();
-    info.decl = &impl;
-    info.module = &module;
-    info.type = type;
-    info.trait = trait;
+    ImplInfo &info = table.all.emplace_back(std::move(head));
 
     for (DeclGroup *item : impl.items) {
         if (item->kind == GroupKind::Declarations) {
             add_impl_function(program, module, info, functions, *item->decl);
         }
+    }
+
+    if (two_types) {
+        functions.operators.push_back(&info);
+
+        // Its other type finds it too, if it is a struct of its own.
+        if (is_struct(other) && !same_type(other, owner_type(program.types, *type))) {
+            table.by_owner[type_owner(program, other, impl.loc)].operators_from_right.push_back(&info);
+        }
+
+        return;
     }
 
     functions.impls.push_back(&info);
