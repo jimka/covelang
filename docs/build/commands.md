@@ -50,7 +50,7 @@ Options:
 | `-d DIR` | single file only: the directory for generated C |
 | `-o FILE` | single file only: the executable to write (default: the file's name without `.cove`, in the current directory; a directory of that name, or the source file itself, is an error) |
 
-An option that does nothing for the command is an error, with exit status 2, that names the commands it belongs to, `'-o' belongs to 'cove build'`, or the mode it needs, `'--release' needs a project; a single file has no profiles`; `cove init` and `cove clean` take none. `--` belongs to `cove run` in a project.
+An option that does nothing for the command is an error, with exit status 2, that names the commands it belongs to, `'-o' belongs to 'cove build'`, or the mode it needs, `'--release' needs a project; a single file has no profiles; '--cflag -O2' builds one optimized`; `cove init` and `cove clean` take none. `--` belongs to `cove run` in a project.
 
 With a file, `cove run` takes its own options before the file, and everything after the file is the program's, `--` included: `cove run --cflag -O2 tool.cove -v` gives the program `-v`.
 
