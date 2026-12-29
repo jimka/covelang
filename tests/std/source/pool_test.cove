@@ -329,7 +329,7 @@ static int in_order_text(char *out, int used, const Pool<TreeNode> *t, Handle<Tr
     test::equal<size_t>(ints.len(), 262144);
     test::equal<uint32_t>(last.index(), 262143);
     test::equal<int>(*ints.at(last), 262143);
-    test::equal_c_text(error::message(e), "out of memory");
+    test::equal_c_text(e.message(), "out of memory");
     arena.release();
 }
 

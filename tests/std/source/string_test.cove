@@ -1000,7 +1000,7 @@ static Arena fresh_arena() {
     test::equal<size_t>(appended, 57343);
     test::equal<size_t>(t.len(), 917493);
     test::equal<size_t>(t.capacity(), 917495);
-    test::equal_c_text(error::message(e), "out of memory");
+    test::equal_c_text(e.message(), "out of memory");
     a.release();
 }
 

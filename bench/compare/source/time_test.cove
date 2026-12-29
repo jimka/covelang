@@ -10,7 +10,6 @@ import harness;
 import foreign;
 import std::time;
 import std::string { Str };
-import std::error;
 import std::bench;
 import std::test;
 import std::types;
@@ -22,7 +21,7 @@ import std::libc::time as libc_time;    // gmtime_r, timegm and struct tm; `as`,
 /** Ends the process with a message if e is a failure: a parse of the benchmark's own texts cannot fail. */
 static void ensure(time::Error e, const char *what) {
     if (e.failed()) {
-        fprintf(stderr, "time_test: cannot %s: %s\n", what, error::message(e));
+        fprintf(stderr, "time_test: cannot %s: %s\n", what, e.message());
         abort();
     }
 }

@@ -8,7 +8,6 @@
 import harness;
 import foreign;
 import std::mem::arena { Arena, GUARD_SIZE, Error, Str };
-import std::error;
 import std::bench;
 import std::test;
 import std::types;
@@ -46,7 +45,7 @@ static void prepare() {
     bump = (Bump){ malloc(GUARD_SIZE), 0, GUARD_SIZE };
 
     if (e.failed() || bump.base == nullptr) {
-        fprintf(stderr, "arena_test: cannot reserve the arenas: %s\n", e.failed() ? error::message(e) : "malloc");
+        fprintf(stderr, "arena_test: cannot reserve the arenas: %s\n", e.failed() ? e.message() : "malloc");
         abort();
     }
 }

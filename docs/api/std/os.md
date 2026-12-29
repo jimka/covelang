@@ -994,7 +994,6 @@ through an interpreter two more and a second `fexecve`. The C library and the ke
 Example (not run):
 
 ```cove
-import std::error;
 import std::fs;
 import std::io;
 import std::os;
@@ -1006,8 +1005,8 @@ if (!e.failed()) {
     e = os::exec(program, args);    // this process is ls from here
 }
 
-io::stderr.printf("cannot run ls: %s\n", error::message(e));    // reached only on failure
+io::stderr.printf("cannot run ls: %s\n", e.message());    // reached only on failure
 os::exit(127);
 ```
 
-[lib/std/os.cove:1293](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L1293)
+[lib/std/os.cove:1292](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L1292)
