@@ -21,6 +21,17 @@ The compare is the check that the integer is below the set's size. It runs in ev
 | `union_with`, 64 / 1,000 / 1M bits, a call | 1.4 / 2.7 / 2,100 ns | 1.4 / 2.9 / 2,120 ns |
 | `is_subset`, 64 / 1,000 / 1M bits, a call | 1.7 / 2.5 / 1,780 ns | 1.8 / 2.7 / 1,770 ns |
 
+`insert_unchecked` and `contains_unchecked` are for an integer already proven, where a measurement shows the check, as [`at_unchecked`](arrays-as-slices.md) is on the containers. Debug builds `assert` the integer. In a release build, a wrong one reads or writes outside the program's memory, or sets a bit past the size, which makes `count()`, `==`, `find` and the walk wrong.
+
+What they gain depends on the loop around them, so measure yours. These are 1,048,576 operations at random on 1M bits, in a release build (2026-12-29, Ryzen 9 7900, clang 20.1.2). Each figure is the range of five runs for the first loop and three for the second:
+
+| Loop | Flags | `insert` | `insert_unchecked` | `contains` | `contains_unchecked` |
+| --- | --- | --- | --- | --- | --- |
+| indices and count read through a pointer to a struct | default | 610 to 637 µs | 490 to 511 µs | 445 to 465 µs | 375 to 385 µs |
+| the same | `x86-64-v3` | 554 to 576 µs | 508 to 541 µs | 437 to 461 µs | 407 to 426 µs |
+| indices in a static array, constant count | default | 452 to 458 µs | 455 to 470 µs | 404 to 409 µs | 384 to 396 µs |
+| the same | `x86-64-v3` | 465 to 468 µs | 399 to 402 µs | 382 to 411 µs | 417 to 427 µs |
+
 **Not chosen.**
 
 - Checks in debug builds only, std's first form: a wrong integer in a release build changed memory outside the set.
