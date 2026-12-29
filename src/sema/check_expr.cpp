@@ -675,6 +675,16 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
                       hint);
     }
 
+    // `fnmatch("*.txt", name, 0)`, whose parameter only a string that a zero byte ends fits.
+    bool c_text = is_pointer(to) && to->base == _types.with_quals(_types.builtin(BuiltinKind::Char), QUAL_CONST);
+
+    if (c_text && is_std_str(from)) {
+        note(loc, "a 'Str' may lack the zero byte that ends a string in C: copy it with std::string's 'String::from', "
+                  "which adds one, and use the copy's 'data()'");
+    } else if (c_text && from->kind == SemKind::Tag && is_std(from->tag->sym, "std::string", "String")) {
+        note(loc, "a 'String' gives its bytes, with the zero byte that ends a string in C, with its method 'data()'");
+    }
+
     return true;
 }
 
