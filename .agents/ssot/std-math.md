@@ -212,6 +212,9 @@ Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
   its angle's sine and cosine from `_rotation_sincos`, `T<2>`'s `sincos`, which `Mat4d` hides with `_sincos_d_body`
   inline (decision 41). The rigid inverse's test allows 2e-6, 4 ulp of its translation column, where the copy's sine
   moved it to 3 ulp (accepted by the user (2026-12-24), as decision 37 did for `rsqrtf`).
+- Plan `operators-on-two-types` (2026-12-29): `q * v` is `q.rotate(v)`, by one impl of `ops::Mul` for `Quatf` with
+  `Vec3f` and one for `Quatd` with `Vec3d`, not `[[commutative]]`, since `v * q` is not how a rotation is written.
+  `rotate` stays, as generic code over `Quat<T>` needs it.
 
 ## Known gaps
 

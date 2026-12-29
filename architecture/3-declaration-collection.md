@@ -145,7 +145,17 @@ An impl on a C struct names it by a C typedef or `struct tag` (spec 3.7, `TypeTa
 Impls on built-in and pointer types (spec 3.8):
 
 - `resolve_impl_struct` gives an impl whose `ImplDecl::type`, or whose typedef name (`impl size_t`), names a type `allowed_type` accepts (an unqualified arithmetic built-in or vector type (spec 7.11), or an unqualified pointer whose final pointee is one of those, `void` or a struct; a Cove typedef's vector type, `float<4>` or `[[gnu::vector_size(n)]]`, applies through `impl_head_type`) the symbol `type_symbol` makes for it in `ImplTable::type_symbols`, whose `Symbol::type` is that type, so `Self` lowers to it (`Checker::lower_named`) and impls named alike share it;
-- `check_orphan_rule` accepts any module for a type with no module (a C struct, a built-in or a pointer type), `implements_already` keeping one impl per trait and type program-wide, and `collect_impl` rejects an impl of a `std::ops` trait for a built-in or pointer type (`find_operator_trait`).
+- `check_orphan_rule` accepts any module for a type with no module (a C struct, a built-in or a pointer type), `implements_already` keeping one impl per trait and type program-wide, and `collect_impl` rejects an impl of a `std::ops` trait for a built-in or pointer type (`find_operator_trait`), unless it is for two types, one of them a struct.
+
+## Impls for an operator between two types
+
+Impls for an operator between two types (spec 8.8), `impl ops::Mul<long> for Money`:
+
+- `other_operand` reads the trait's arguments with `impl_head_type`, as an impl head on an instance is read, and gives `ImplInfo::other`, the right operand's type, or reports the head: a generic impl, no struct among the types, a module that declares neither, or arguments that say only what the defaults say; it is null for an impl for one type;
+- `is_commutative` reads `[[commutative]]` from the impl's functions and reports it where it means nothing; it or a comparison sets `ImplInfo::both_orders`; the parser reports the word outside a trait impl (`COMMUTATIVE_PLACE_ERROR`);
+- `implements_already` compares both types of a new impl with those of the trait's others, in both orders if either serves both, before the functions are added, so a rejected impl claims no C name;
+- `impl_function_c_name` ends the name in the other type's mangled form;
+- the impl goes into `TypeFunctions::operators` of its type, and `operators_from_right` of the other if that is another struct, and never into `traits` or `impls`, so whatever reads those, bounds, calls and inference, still finds at most one impl of a trait on a type; `replaced_trait` answers null for it, and the index writes no `extends` line.
 
 ## Generic impls
 

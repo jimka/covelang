@@ -41,6 +41,10 @@
 - Build a value whole, with a designated initializer such as `(Self){ ._slots = slots }`, rather than by assigning one
   field at a time.
 - A field that callers should not touch starts with `_`.
+- Write an operator between two types, `impl ops::Mul<long> for Money`, where mathematics or ordinary use has one:
+  `price * 3`, `later - earlier`, `rotation * vector`. Otherwise write a named method. Mark `mul` or `add`
+  `[[commutative]]` only if the order of the operands does not matter
+  ([spec 8.8](../spec/8-generics.md#88-operator-traits)).
 - A trait whose functions differ between its impls only in a type, such as an element type, takes that type as a type
   parameter, `trait Matrix<T>`, rather than one trait per type
   ([spec 3.3](../spec/3-impl-blocks-and-traits.md#33-traits)).
