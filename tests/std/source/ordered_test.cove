@@ -235,6 +235,20 @@ static int shuffled(size_t i) { return (int)(i * 7919 % SHUFFLED); }
     m.free();
 }
 
+[[test]] void get_or_gives_the_value_or_the_other() {
+    OrderedMap<int, int> m = {};
+    test::equal<int>(m.get_or(1, 7), 7);    // an empty map
+    test::succeeded(m.put(1, 10));
+    test::succeeded(m.put(2, 0));
+
+    const OrderedMap<int, int> *view = &m;
+    test::equal<int>(view.get_or(1, 7), 10);
+    test::equal<int>(view.get_or(2, 7), 0);    // there, with the value 0
+    test::equal<int>(view.get_or(3, 7), 7);
+    test::equal<size_t>(m.len(), 2);    // it adds nothing
+    m.free();
+}
+
 [[test]] void a_walk_returns_null_after_its_end() {
     OrderedMap<int, int> m = {};
     test::succeeded(m.put(1, 10));
@@ -768,6 +782,19 @@ static void free_string_keys(OrderedMap<String, int> *m) {
         e.key.free();
     }
 
+    m.free();
+}
+
+[[test]] void get_or_takes_every_form_of_a_string_key() {
+    OrderedMap<String, int> m = view_map();
+    String query = string_of("short");
+    Str view = "short";
+    test::equal<int>(m.get_or("short", 7), 5);
+    test::equal<int>(m.get_or(view, 7), 5);
+    test::equal<int>(m.get_or(query, 7), 5);
+    test::equal<int>(m.get_or("shor", 7), 7);
+    query.free();
+    free_string_keys(&m);
     m.free();
 }
 

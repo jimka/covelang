@@ -4,8 +4,8 @@
 
 /**
  * The operator traits (spec 8.8): `Eq` for `==` and `!=`, `Ord` for `<`, `<=`, `>` and `>=`, `Add`, `Sub`, `Mul`
- * and `Div` for `+`, `-`, `*` and `/`, `Float` for `float` and `double`, and `Key` for a lookup's key form. A bound
- * lets a generic body use them on a `T`; an impl lowers a struct's operators to its functions.
+ * and `Div`; `Float` for `float` and `double`, and `Key` for a lookup's key form. A bound lets a generic body use them
+ * on a `T`; an impl lowers a struct's operators to its functions. `compare` orders two values with `Ord`.
  *
  * Example:
  * ```cove
@@ -96,10 +96,10 @@ trait Eq {
  * impl ops::Ord for Key {
  *     int compare(const Self *other) const {
  *         if (self.group != other.group) {
- *             return self.group < other.group ? -1 : 1;
+ *             return ops::compare(self.group, other.group);
  *         }
  *
- *         return (self.id > other.id) - (self.id < other.id);
+ *         return ops::compare(self.id, other.id);
  *     }
  * }
  * ```
@@ -138,6 +138,59 @@ trait Ord {
      * ```
      */
     int compare(const Self *other) const;
+}
+
+/**
+ * How one value orders against another, for any type with `Ord`: a number too, which has no `compare` of its own. An
+ * impl of `Ord` compares its fields with it. A subtraction, `a - b`, overflows for ints far apart; this does not.
+ *
+ * Type parameters:
+ * - `T`: what both values are, inferred from them. Two string literals infer `const char *`, which orders by address:
+ *   write `compare<Str>` for them.
+ *
+ * Parameters:
+ * - `a`: the value to order.
+ * - `b`: the value to order it against.
+ *
+ * Returns:
+ * - `int`: a negative number, 0 or a positive number as `a` orders before, with or after `b`: -1, 0 or 1 for a built-in
+ *   type, and 0 where either is a NaN.
+ *
+ * Cost:
+ * At most two compares for a built-in type, else a call of `T`'s `compare`, whose cost its impl decides. Both values
+ * are passed by value: for a large struct, `a.compare(&b)` copies nothing.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::ops;
+ *
+ * struct Version {
+ *     int major;
+ *     int minor;
+ * }
+ *
+ * impl ops::Ord for Version {
+ *     int compare(const Self *other) const {
+ *         if (self.major != other.major) {
+ *             return ops::compare(self.major, other.major);
+ *         }
+ *
+ *         return ops::compare(self.minor, other.minor);
+ *     }
+ * }
+ *
+ * int main() {
+ *     Version installed = { 1, 9 };
+ *     Version offered = { 1, 10 };
+ *
+ *     assert(offered > installed);
+ *     assert(ops::compare(9, 10) < 0);
+ * }
+ * ```
+ */
+inline int compare<T: Ord>(T a, T b) {
+    return a.compare(&b);
 }
 
 /**
@@ -207,8 +260,8 @@ trait Key<L> {
      * - `int`: a negative number, 0 or a positive number as this key orders before, with or after `form`.
      *
      * Cost:
-     * The impl's function, whose cost the impl decides. An own key has no impl: it calls its `Ord`'s `compare`, or for
-     * a built-in type two copies into temporaries and at most two compares.
+     * The impl's function, whose cost the impl decides. An own key has no impl: it calls `Ord::compare`, or for a
+     * built-in type two copies into temporaries and at most two compares.
      *
      * Example:
      * ```cove

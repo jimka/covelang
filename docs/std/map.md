@@ -150,10 +150,10 @@ turn; the growth step is out of line.
 
 - **String keys**: key by `Str` when the bytes live elsewhere, in the source text or an arena of interned names, copied
   there with `arena.copy_str(s)`, as a compiler's symbol tables do; it costs nothing more than the view. A
-  `Map<String, V>` owns its keys. Look it up by what is in hand: `get`, `get_mut` and `remove` take the key's form,
-  `Str`, which `String`'s impl of `ops::Key` names ([std::ops](ops.md#key)), so `counts.get(word)` with a `Str word`,
-  `counts.get("ada")` and `counts.get(name)` with a `String name` all hash and compare views, as a `Map<Str, V>` lookup
-  does, and make no `String`. A `String` argument becomes its view ([spec 7.7](../spec/7-7-string-literals-as-str.md)),
+  `Map<String, V>` owns its keys. Look it up by what is in hand: `get`, `get_or`, `get_mut` and `remove` take the
+  key's form, `Str`, which `String`'s impl of `ops::Key` names ([std::ops](ops.md#key)), so `counts.get(word)` with a
+  `Str word`, `counts.get("ada")` and `counts.get(name)` with a `String name` all hash and compare views, as a
+  `Map<Str, V>` lookup does, and make no `String`. A `String` argument becomes its view ([spec 7.7](../spec/7-7-string-literals-as-str.md)),
   with no copy of its 32 bytes: on 10,000 identifiers of 3 to 14 bytes, `get(name)` took 6.3 ns and `get(name.as_str())`
   6.3, where a copied `String` took 8.3 before `ops::Key` (`map_test`'s `looks_up_10000_identifiers_by_string`,
   2026-12-24, Ryzen 9 7900). Free its keys through `iter_mut` before `free()`, and on `remove` free the key it returns.
@@ -162,6 +162,9 @@ turn; the growth step is out of line.
     const int *n = counts.get(word);
     ```
 
+- **A value with a fallback**: `counts.get_or(word, 0)` is the count itself, or 0 when `word` is not there, with one
+  lookup. `get` gives an address, so `counts.get(word) ?? 0` is a pointer, not a count. `get_or` copies the value: use
+  `get` for a large `V`, or when "not there" matters.
 - **Untrusted keys**: maps have no seed, so keys chosen to collide make every lookup slow. For keys from untrusted
   input, use a key type whose `Hash` calls `hash::siphash13` with a secret key, as [std::hash](hash.md) shows.
 - Pointers from `get`, `get_mut`, `insert` and a walk, and a walk itself, are valid until an insert that allocates,
@@ -178,7 +181,8 @@ turn; the growth step is out of line.
   rebuild drops it, at the same size when the entries fit. The map never shrinks until `free()`.
 - A map has one owner: copying the struct copies the block pointer, so only one copy may change or free it. The
   allocator must outlive the map. Entries of any alignment work: the block is aligned for `Entry<K, V>`.
-- `len()`, `capacity()`, `get` and `iter` may be called on a `const` map, and give read-only values and entries.
+- `len()`, `capacity()`, `get`, `get_or` and `iter` may be called on a `const` map; `get` and `iter` give read-only
+  values and entries.
   `get_mut` and `iter_mut` give writable ones on a map that is not `const`
   ([the rules](README.md#rules-for-every-module)).
 - `std::map` has no `import c` line; its group imports `emmintrin.h` on x86-64 and `arm_neon.h` on AArch64. A program

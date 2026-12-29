@@ -72,7 +72,7 @@ struct Person {
 
 impl ops::Ord for Person {
     inline int compare(const Self *other) const {
-        return (self.age > other.age) - (self.age < other.age);
+        return ops::compare(self.age, other.age);
     }
 }
 
@@ -129,7 +129,7 @@ impl ops::Ord for Person {
  * - `int`: negative, 0 or positive as `a` is younger than, as old as or older than `b`.
  */
 static int by_age(const Person *a, const Person *b) {
-    return (a->age > b->age) - (a->age < b->age);
+    return ops::compare(a.age, b.age);
 }
 
 /**
@@ -143,7 +143,7 @@ static int by_age(const Person *a, const Person *b) {
  * - `int`: negative, 0 or positive as the person is younger than, as old as or older than `*age`.
  */
 static int age_is(const Person *p, const int *age) {
-    return (p->age > *age) - (p->age < *age);
+    return ops::compare(p.age, *age);
 }
 
 people[:].sort();    // people is a List<Person>; by name
@@ -175,7 +175,7 @@ compiler inlines where it sees its body.
   Sort `Str` views (`p.to_str()`) to order C strings by their bytes; `String`s sort with `sort::sort<String>`.
 - A comparator is negative, 0 or positive as its first argument orders before, with or after its second, as `qsort`'s
   and `ops::Ord`'s `compare` are; `sort_with` reads only whether it is negative, `search_with` also whether it is 0.
-  Write `(a > b) - (a < b)`, not `a - b`, which overflows for ints far apart.
+  Write [`ops::compare(a, b)`](ops.md#compare), not `a - b`, which overflows for ints far apart.
 - Each function passed as a comparator gets its own copy of `sort_with` or `search_with` and of the steps they call,
   so the comparator is a direct call however many a module passes for one type; a variable passed there calls the
   shared copy, with the same result, each comparison through the pointer. The C compiler inlines the comparator where

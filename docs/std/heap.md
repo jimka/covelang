@@ -33,7 +33,7 @@ struct Reached {
 impl ops::Ord for Reached {
     /** Orders the towns by when they were reached: sooner first. */
     int compare(const Reached *other) const {
-        return (self.minutes > other.minutes) - (self.minutes < other.minutes);
+        return ops::compare(self.minutes, other.minutes);
     }
 }
 
@@ -114,6 +114,7 @@ same comparator. Here jobs come out by the hour they are due:
 import std::io;
 import std::error;
 import std::heap;
+import std::ops;
 
 /** A job and the hour it is due. */
 struct Job {
@@ -132,7 +133,7 @@ struct Job {
  * - `int`: negative, 0 or positive as `a` is due before, with or after `b`.
  */
 static int by_due(const Job *a, const Job *b) {
-    return (a.due > b.due) - (a.due < b.due);
+    return ops::compare(a.due, b.due);
 }
 
 int main() {

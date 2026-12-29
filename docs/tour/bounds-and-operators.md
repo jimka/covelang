@@ -34,13 +34,15 @@ struct Point {
 impl ops::Ord for Point {
     int compare(const Self *other) const {
         if (self.x != other.x) {
-            return self.x < other.x ? -1 : 1;
+            return ops::compare(self.x, other.x);
         }
 
-        return self.y < other.y ? -1 : self.y > other.y ? 1 : 0;
+        return ops::compare(self.y, other.y);
     }
 }
 ```
+
+`ops::compare(a, b)` orders two values of any type with `Ord`, here two `int`s.
 
 ```cove
 geo::Point m = box::max<geo::Point>(p, q);    // compare(&a, &b) < 0 in the copy
