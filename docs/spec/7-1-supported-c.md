@@ -17,6 +17,7 @@ A `.cove` file holds the C this section lists, beside Cove's additions, and each
 **Declarations:**
 
 - `typedef`, `extern`, `static`, `thread_local`, `constexpr` objects (2.2, 7.4), `inline` (7.5), `auto` without a type (C23's inference; a file-scope variable that its module's header declares spells its type, 7.4), `const`, `volatile`, `restrict` and `atomic`;
+- in the initializer of a `constexpr` object, no address: a pointer in it can only be null (C23 6.7.2). So a string, which is an array and is held by its address in a `const char *`, a `Str` or a slice, is an error there, as is the address of an object or a function: `constexpr Str NAME = "a.txt";` gives `a 'constexpr' object cannot hold the address of a string, object or function (C23 6.7.2); write 'static const' in place of 'constexpr'`. A `constexpr char NAME[] = "a.txt";` holds the characters themselves and is allowed;
 - `alignas` of a type or a constant on an object or a member;
 - `static_assert` with or without a message;
 - declarators of pointers, arrays and functions, nested ones included, as in `int (*f)(int)`, and abstract ones in type names;
