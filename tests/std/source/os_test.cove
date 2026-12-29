@@ -20,8 +20,9 @@ import std::libc::io as cio;    // snprintf; `as`, since std::io binds `io`
 import std::posix::unistd;
 import std::posix::stat;
 import std::posix::fcntl;
-import std::posix::spawn;    // posix_spawn, to tell whether it reports a failed exec
-import std::posix::wait;     // waitpid and the W* macros
+import std::posix::spawn;     // posix_spawn, to tell whether it reports a failed exec
+import std::posix::wait;      // waitpid and the W* macros
+import std::posix::signal;    // sigaction and SIGUSR1, for the output a signal interrupts
 import std::test;
 
 /**
@@ -212,6 +213,211 @@ static bool closes_on_exec(int fd) {
 
     os::Redirects from = { .input = fd };
     test::equal<int>(shell("read x; [ \"$x\" = abc ]", &from).code(), 0);
+}
+
+/**
+ * The number of the first free descriptor, which a call that leaks one changes; the test stops if none can be opened.
+ *
+ * Returns:
+ * - `int`: the descriptor's number.
+ */
+static int first_free() {
+    int fd = fcntl::open("/dev/null", O_RDONLY | O_CLOEXEC);
+    test::require(fd >= 0);
+    test::require(unistd::close(fd) == 0);
+
+    return fd;
+}
+
+/** Checks that this process has no child left, running or not yet waited for. */
+static void no_child_is_left() {
+    _, _, bool ended, os::Error e = os::try_wait_any();
+    test::check(!ended && e.is(ECHILD, error::ERRNO));
+}
+
+[[test]] void output_gives_what_a_program_prints_and_how_it_ended() {
+    struct {
+        Str command;     // for sh -c
+        Str expected;    // the text
+        int code;        // the exit code
+        int signal;      // the signal, or 0
+    } cases[] = {
+        { "echo one; echo two", "one\ntwo\n", 0, 0 },
+        { ":", "", 0, 0 },
+        { "echo half; exit 3", "half\n", 3, 0 },
+        { "echo half; kill -KILL $$", "half\n", 137, os::SIGKILL },
+        { "printf 'a\\0b\\0'", "a\0b\0", 0, 0 },
+    };
+    int free_before = first_free();
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        Str args[] = { "sh", "-c", cases[i].command };
+        String text, os::Status status, os::Error e = os::output(args);
+        defer text.free();
+        test::succeeded(e);
+        test::equal_text(text, cases[i].expected);
+        test::equal<int>(status.code(), cases[i].code);
+        test::equal<int>(status.signal(), cases[i].signal);
+        no_child_is_left();
+    }
+
+    test::equal<int>(first_free(), free_before);
+}
+
+[[test]] void output_holds_more_than_a_pipe() {
+    // 200,000 bytes, three times the 64 KiB a pipe holds on Linux: waiting before reading would never end.
+    Str args[] = { "sh", "-c", "i=0; while [ $i -lt 20000 ]; do printf '%09d\\n' $i; i=$((i + 1)); done" };
+    String text, os::Status status, os::Error e = os::output(args);
+    defer text.free();
+    test::succeeded(e);
+    test::check(status.success());
+    test::require(text.len() == 200000);
+
+    for (size_t i = 0; i < 20000; i++) {
+        char line[16];    // room for 9 digits, the newline and a null byte
+        cio::snprintf(line, sizeof(line), "%09zu\n", i);
+        test::require(text.as_str()[i * 10:i * 10 + 10] == string::view(line));
+    }
+}
+
+[[test]] void output_takes_errors_and_input_by_its_redirects() {
+    Str both[] = { "sh", "-c", "echo out; echo err >&2" };
+    os::Redirects errors_too = { .errors = io::Fd::from_raw(1) };    // a shell's 2>&1
+    String text, _, os::Error e = os::output(both, &errors_too);
+    defer text.free();
+    test::succeeded(e);
+    test::equal_text(text, "out\nerr\n");
+
+    String d = test_dir();
+    defer d.free();
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
+    String file = file_under(d, "in", "abc\n", 0644);
+    defer file.free();
+    io::Fd fd, os::Error opened = fs::open(file, io::READ_UPDATE);
+    test::succeeded(opened);
+    defer (void)fd.close();    // a descriptor left open fails no test
+
+    Str cat[] = { "cat" };
+    os::Redirects from = { .input = fd };
+    String copy, _, os::Error cat_e = os::output(cat, &from);
+    defer copy.free();
+    test::succeeded(cat_e);
+    test::equal_text(copy, "abc\n");
+
+    os::Redirects elsewhere = { .output = fd };    // the output cannot go to two places
+    String none, os::Status status, os::Error output_e = os::output(cat, &elsewhere);
+    test::check(output_e.is(EINVAL, error::ERRNO));
+    test::equal<size_t>(none.len(), 0);
+    test::check(status.success());
+    no_child_is_left();
+}
+
+/** Closes a standard descriptor, and returns a copy to put back with `dup2`; the test stops if it cannot. */
+static int put_away(int fd) {
+    int copy = fcntl::fcntl(fd, F_DUPFD_CLOEXEC, 10);
+    test::require(copy >= 10 && unistd::close(fd) == 0);
+
+    return copy;
+}
+
+[[test]] void output_keeps_its_pipe_off_closed_standard_descriptors() {
+    Str args[] = { "sh", "-c", "echo out" };
+    io::printf("this process's own");    // waits in C's buffer, which spawn flushes to descriptor 1
+    int input = put_away(0);
+    int output = put_away(1);
+    String text, _, os::Error e = os::output(args);
+    defer text.free();
+    test::require(unistd::dup2(input, 0) == 0 && unistd::dup2(output, 1) == 1);
+    test::succeeded(e);
+    test::equal_text(text, "out\n");
+
+    // An input that is closed here is a failure, as for spawn, and not the pipe's read end. Under QEMU, whose
+    // posix_spawn reports no failure in the child, it is an exit with 127.
+    os::Redirects closed = { .input = io::Fd::from_raw(0) };
+    (void)put_away(0);
+    String none, os::Status status, os::Error closed_e = os::output(args, &closed);
+    defer none.free();
+    test::require(unistd::dup2(input, 0) == 0);
+    test::check(closed_e.is(EBADF, error::ERRNO) || status.code() == 127);
+    test::equal<size_t>(none.len(), 0);
+}
+
+/** How many signals `count_signal` has taken. */
+static volatile sig_atomic_t signals = 0;
+
+/** The `SIGUSR1` handler of `output_goes_on_after_a_signal`. */
+static void count_signal([[maybe_unused]] int signal_number) {
+    signals = signals + 1;
+}
+
+[[test]] void output_goes_on_after_a_signal() {
+    struct sigaction action = {};    // without SA_RESTART, so a read or wait it interrupts fails with EINTR
+    action.sa_handler = count_signal;
+    test::require(sigaction(SIGUSR1, &action, nullptr) == 0);
+
+    // The child signals this process 200 times, between its writes, while output reads and then waits.
+    Str args[] = { "sh", "-c", "i=0; while [ $i -lt 200 ]; do kill -USR1 $PPID; echo x; i=$((i + 1)); done" };
+    String text, os::Status status, os::Error e = os::output(args);
+    defer text.free();
+    test::succeeded(e);
+    test::check(status.success());
+    test::equal<size_t>(text.len(), 400);
+    test::check(signals > 0);
+}
+
+/** The heap's blocks, but none can grow. */
+static void *allocate_block([[maybe_unused]] void *context, size_t size, size_t align) {
+    void *block, _ = mem::heap.allocate(size, align);
+
+    return block;
+}
+
+/** Fails, as with no memory left. */
+static void *refuse_growth([[maybe_unused]] void *context, [[maybe_unused]] void *p, [[maybe_unused]] size_t old_size,
+                           [[maybe_unused]] size_t new_size, [[maybe_unused]] size_t align) {
+    return nullptr;
+}
+
+/** Gives a block back to the heap. */
+static void free_block([[maybe_unused]] void *context, void *p, size_t size, size_t align) {
+    mem::heap.free(p, size, align);
+}
+
+static const mem::AllocatorFunctions growth_refusing_functions = { allocate_block, refuse_growth, free_block };
+
+[[test]] void output_without_memory_ends_a_program_that_still_writes() {
+    mem::Allocator refusing = { nullptr, &growth_refusing_functions };
+    int free_before = first_free();
+
+    // It would write for ever, and its first write past the closed pipe ends it by SIGPIPE.
+    // Where this process ignores SIGPIPE, its children do too, and the failed write ends the loop.
+    Str args[] = { "sh", "-c", "while echo 0123456789; do :; done" };
+    String text, os::Status status, os::Error e = os::output(args, .alloc = &refusing);
+    test::check(e.is(error::OUT_OF_MEMORY, error::STD));
+    test::equal<size_t>(text.len(), 0);
+    test::check(status.success());
+    no_child_is_left();
+    test::equal<int>(first_free(), free_before);
+
+    _, _, e = os::output(args, .alloc = &mem::failing);    // none for the arguments either
+    test::check(e.is(error::OUT_OF_MEMORY, error::STD));
+    no_child_is_left();
+    test::equal<int>(first_free(), free_before);
+}
+
+[[test]] void output_that_fails_leaves_no_child_and_no_descriptor() {
+    int free_before = first_free();
+
+    String text, os::Status status, os::Error e = os::output((Slice<const Str>){});
+    test::check(e.is(EINVAL, error::ERRNO));
+
+    Str missing[] = { "no-such-program-of-cove" };
+    text, status, e = os::output(missing);
+    test::check(e.is(ENOENT, error::ERRNO));
+    test::equal<size_t>(text.capacity(), (String){}.capacity());    // no block
+    test::check(status.success());
+    no_child_is_left();
+    test::equal<int>(first_free(), free_before);
 }
 
 [[test]] void only_descriptors_0_1_and_2_reach_the_child() {

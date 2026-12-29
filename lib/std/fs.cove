@@ -568,7 +568,7 @@ impl Dir {
 /**
  * Reads the rest of a descriptor's file into a string: it reserves the size `fstat` reports, fills it, then reads up
  * to `PROBE_SIZE` bytes into a stack array to tell whether the file ended. Only when it did not does the string grow,
- * doubling, as for a pipe, whose size `fstat` reports as 0.
+ * doubling, as for a pipe, whose size `fstat` reports as 0. Not `static`, since `os::output` reads its pipe by it.
  *
  * Parameters:
  * - `fd`: the descriptor, borrowed.
@@ -581,7 +581,7 @@ impl Dir {
  * One `fstat`, one exact allocation for a regular file past 22 bytes, and two `read` system calls when the file
  * holds what `fstat` reported; a file that grows costs a `read` per short read and a doubling per full string.
  */
-static Error read_rest(io::Fd fd, String *text) {
+Error _read_rest(io::Fd fd, String *text) {
     struct stat info = {};
 
     if (stat::fstat(fd.raw(), &info) != 0) {
@@ -663,7 +663,7 @@ static Error read_rest(io::Fd fd, String *text) {
         return text, e;
     }
 
-    e = read_rest(fd, &text);
+    e = _read_rest(fd, &text);
     (void)fd.close();    // a descriptor only read from loses nothing at close
 
     if (e.failed()) {
