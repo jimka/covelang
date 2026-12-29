@@ -31,7 +31,7 @@ Impl functions get prototypes in their impl module's header and definitions in i
 - `start_failure` then says why, `cannot write '<path>': <reason>` for an output file, else `posix_spawn`'s reason, an `ENOENT` for a program that exists naming its dynamic loader or interpreter (`MISSING_LOADER`, as `exec_program`'s), which `report_cc_failure`, `run_executable`, the test runner and the watcher append;
 - an `errors` file takes stderr apart from stdout;
 - `run_captured` runs a child with both in temporary files and returns their texts and the wait status (pkg-config), and for a child that could not start, the reason alone in `err`, `start_failure`'s or that it cannot create a temporary file, to which each caller adds its context (`pkg_config` `cannot run '<argv0>'`);
-- `ending_text` names how a child ended, `strsignal`'s text or `exit status N`, which `report_cc_failure` uses for a compile or link, from the wait status `run_parallel` and `link_objects` keep, -1 for one that could not start; a compile that fails and prints nothing gets a note with its C file and its command.
+- `ending_text` names how a child ended, `strsignal`'s text or `exit status N`, which `report_cc_failure` uses for a compile or link, from the wait status `run_parallel` and `link_objects` keep, -1 for one that could not start; `link_objects` takes the linker's stderr through a temporary file, prints it and, for each `undefined reference to` a name of `CcCommand::unlinked`, adds a note at its `import c` line, one per header; `generate_program` fills that map from `Module::c_meanings`, with the C names the program uses whose import has no `link` or `pkg` clause; a compile that fails and prints nothing gets a note with its C file and its command.
 
 ## Compiling incrementally
 
