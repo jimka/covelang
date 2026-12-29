@@ -360,6 +360,35 @@ static bool closes_on_exec(net::Fd fd) {
     test::check(e.is(EPIPE, error::ERRNO) || e.is(ECONNRESET, error::ERRNO));
 }
 
+[[test]] void lines_come_whole_from_a_connection_whose_peer_leaves() {
+    net::TcpListener listener = loopback_listener();
+    defer (void)listener.close();    // a listener only accepted from loses nothing at close
+    net::TcpStream client, net::TcpStream server = connect_to(listener);
+    defer (void)server.close();    // its write reported its own failure
+    test::succeeded(client.write("SET a 1\r\nGE"));
+
+    char buffer[64];
+    io::LineReader lines = io::LineReader::over(server.fd, buffer);
+    Str line, net::Error e = lines.read_line();
+    test::succeeded(e);
+    test::equal_text(line, "SET a 1\r\n");
+    test::succeeded(server.write("ok\n"));    // an answer between two reads
+
+    test::succeeded(client.write("T a\r\nQU"));
+    line, e = lines.read_line();
+    test::succeeded(e);
+    test::equal_text(line, "GET a\r\n");
+
+    test::succeeded(client.shutdown(net::WRITING));    // the peer leaves in the middle of a line
+    line, e = lines.read_line();
+    test::succeeded(e);
+    test::equal_text(line, "QU");
+    line, e = lines.read_line();
+    test::succeeded(e);
+    test::equal<size_t>(line.len, 0);
+    test::succeeded(client.close());
+}
+
 [[test]] void every_socket_is_close_on_exec() {
     net::TcpListener listener = loopback_listener();
     defer (void)listener.close();    // a listener only accepted from loses nothing at close
@@ -804,6 +833,6 @@ static void drain([[maybe_unused]] int signal_number) {
 [[test]] void format_into_a_buffer_one_byte_short_names_the_line() {
     net::Address a = address_of("127.0.0.1:80");
     char text[net::ADDRESS_BUFFER_SIZE - 1];
-    test::expect_abort("net_test.cove:808: the buffer has length 64 and needs at least 65");
+    test::expect_abort("net_test.cove:837: the buffer has length 64 and needs at least 65");
     (void)a.format(text);
 }
