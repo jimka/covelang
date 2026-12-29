@@ -23,6 +23,7 @@ Each table shows how C works with files, processes, sockets, time and threads, b
 | `fread(a, sizeof a[0], n, f) == n` for an array `a` of any type | `io::Error e = f.read_exact(a[:n]);` and `!e.failed()`, with `import std::slice;` for the part | [The standard library](../rationale/the-standard-library.md) |
 | `fread(buf, 1, sizeof buf, f)` | `size_t n, io::Error e = f.read_bytes(buf);` for a `char` array, `f.read_bytes(room_of(buf))` for one of another type, with `import std::string { room_of };` | [The standard library](../rationale/the-standard-library.md) |
 | `fgets(buf, n, f)`, then `strlen(buf)` | `Str line, io::Error e = f.read_line(buf);` for an array, `f.read_line((Slice<char>){ buf, n })` for a pointer; empty at end of file | [The standard library](../rationale/the-standard-library.md) |
+| A loop of `read` or `recv` that looks for the newline in a buffer | `io::LineReader lines = io::LineReader::over(s.fd, buf);`, then `Str line, io::Error e = lines.read_line();` per line; empty at the end | [Files and paths](../rationale/files-and-paths.md) |
 | `setvbuf` and many small `fwrite`s | `io::FileWriter w = io::FileWriter::make(f, buf, sizeof buf);`, or `io::FileWriter::over(f, buf)`, `w.write(s)` per piece, then `w.flush()` once | [The standard library](../rationale/the-standard-library.md) |
 | `ferror(f)`, then `fclose(f)`, to learn whether every write succeeded | `io::Error e = f.close();`, which tests both | [The standard library](../rationale/the-standard-library.md) |
 | `rewind(f)`, which hides a failed write | `io::Error e = f.rewind();`, or `(void)f.rewind();` after only reading, with each read's `Error` tested; `f.clear_error()` where the stream cannot seek, such as a terminal | [The standard library](../rationale/the-standard-library.md) |
@@ -32,6 +33,7 @@ Each table shows how C works with files, processes, sockets, time and threads, b
 | In C | In Cove | Why |
 | --- | --- | --- |
 | `fork`, `execvp` and `waitpid` to run a program | `os::Child c, os::Error e = os::spawn(args);`, then `c.wait()`, with `import std::os;` | [Processes](../rationale/processes.md) |
+| `popen(command, "r")`, a loop that reads to the end, and `pclose` | `String text, os::Status status, os::Error e = os::output(args);`, with no shell between | [Processes](../rationale/processes.md) |
 | `waitpid(-1, &status, 0)` and `WIFEXITED`, `WEXITSTATUS` | `os::Child c, os::Status status, os::Error e = os::wait_any();`, then `status.code()` | [Processes](../rationale/processes.md) |
 | `getenv(name)` and a `NULL` test | `Str value, bool set = os::env(name);` | [Processes](../rationale/processes.md) |
 | A `getopt_long` loop over an option table, reading `optarg` | `Args args = Args::make(argc, argv);` and `while (args.next(&arg))`, testing `arg.text == "-j"` and taking `Str v, bool given = args.value();`, with `import std::cli { Args, Arg };` | [The standard library](../rationale/the-standard-library.md) |
@@ -56,7 +58,7 @@ Each table shows how C works with files, processes, sockets, time and threads, b
 | `clock_gettime(CLOCK_MONOTONIC, &t)` before and after, and a subtraction of the two `timespec`s | `time::Instant start = time::Instant::now();`, then `start.elapsed()`, a `time::Duration` in nanoseconds, with `import std::time;` | [The standard library](../rationale/the-standard-library.md) |
 | `nanosleep` in a loop that sleeps again for the time left after `EINTR` | `time::sleep(250 * time::MILLISECOND)`, with `import std::time;` | [The standard library](../rationale/the-standard-library.md) |
 | `clock_gettime(CLOCK_REALTIME, &t)` | `time::Time::now()`, Unix time in nanoseconds, with `import std::time;` | [The standard library](../rationale/the-standard-library.md) |
-| `gmtime_r` and `strftime`, or `snprintf` for the fraction | `time::DateTime::from(t).format(text)`, RFC 3339 into a `char text[time::BUFFER_SIZE]` | [The standard library](../rationale/the-standard-library.md) |
+| `gmtime_r` and `strftime`, or `snprintf` for the fraction | `Str stamp = time::DateTime::from(t).format(text);`, RFC 3339 into a `char text[time::BUFFER_SIZE]` | [The standard library](../rationale/the-standard-library.md) |
 | `strptime` or `sscanf`, then `timegm` | `time::DateTime::parse(text)`, then `time::Time::from(d)`, each with an `Error` | [The standard library](../rationale/the-standard-library.md) |
 | `pthread_create` or `thrd_create` with a `void *` argument | `thread::Thread t, thread::Error e = thread::spawn(&task);` with `impl thread::Task for Job`, then `t.join()`, with `import std::thread;` | [Threads](../rationale/threads.md) |
 | `atomic_load_explicit(&n, memory_order_acquire)` | `thread::load(&n, thread::ACQUIRE)`, with `import std::thread;` | [Threads](../rationale/threads.md) |

@@ -143,6 +143,47 @@ a failure inside `execve` itself, such as a missing dynamic loader, reads as an 
 still `ENOENT` or `EACCES` when the search finds nothing to run, since the search runs in this process, and
 `find_program` reports the same for a name with a `/`.
 
+## Taking what a program prints
+
+`os::output(args)` runs a program as `os::run` does, and also gives what the program wrote to its standard output, as
+a `String` that the caller frees. A shell's `$(…)` does the same, but drops the last newlines, where `output` keeps
+every byte, null bytes too:
+
+```cove
+// revision.cove
+import std::os;
+import std::io;
+import std::error;
+import std::string { Str, String };
+
+int main() {
+    Str args[] = { "git", "rev-parse", "--short", "HEAD" };
+    String text, os::Status status, os::Error e = os::output(args);
+    defer text.free();
+
+    if (e.failed()) {
+        stderr.printf("Cannot run git: %s\n", error::message(e));
+
+        return 1;
+    }
+
+    if (!status.success()) {
+        return status.code();    // git has said why
+    }
+
+    io::write("Built from ");
+    io::write(text);
+
+    return 0;
+}
+```
+
+The `Error` tells whether the program ran, and the `Status` how it ended: one that fails has a text too. Its input and
+its errors stay this process's, so its messages reach the terminal. A `Redirects` changes the two, and
+`.errors = io::Fd::from_raw(1)` puts the errors into the text. One with an `.output` is `EINVAL`, as the output cannot go
+to two places. `output` reads until every process that holds the pipe has closed it. So it also waits for a program that
+the child left running in the background, unless that one's output goes elsewhere, as in `sh -c 'server >log &'`.
+
 ## Waiting
 
 Four calls wait for children. The ones with `try_` return at once, with `false` when none has ended yet:
