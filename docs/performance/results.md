@@ -22,6 +22,9 @@
   ratio. The ratios of the three passes lay within 10% of each other in 783 of 868 cases. The other 85 are in the
   `Map` gets and put, the `OrderedMap` works on 1M keys, `deque push_back`, `Heap hold 1000 pairs` and `SegmentedList
   push 1M 32-byte`.
+- The rows of the unchecked methods, `BitSet insert_unchecked`, `BitSet contains_unchecked` and `deque reads
+  at_unchecked`, come from another run of three passes, on 2026-12-30, treated the same way. The checked rows, timed
+  again beside them, read as in the table.
 - The `spawn and join` rows come from a later run of their own, on 2026-12-23, with the same machine and tools, and
   the `Mutex` rows from another, on 2026-12-23, with the futex mutex of `plans/implemented/thread-futex.md`.
 - The `DateTime::format` and `DateTime::parse` rows come from a later run of their own, on 2026-12-23, with the same
@@ -56,9 +59,15 @@ default
 | BitSet insert 1M random | std::bitset (C++) | 567734.00 ±0.9% | 581067.34 ±1.0% | 584413.00 ±1.3% | 492027.19 ±0.4% | – | 0.867 | 0.863 | 0.856 | – |
 | BitSet insert 1M random | bit-set (Rust) | 572569.72 ±0.5% | 579588.81 ±1.4% | 577692.75 ±0.7% | 514123.34 ±0.5% | 518561.12 ±1.0% | 0.898 | 0.895 | 0.907 | 0.904 |
 | BitSet insert 1M random | DynamicBitSet (Zig) | 568469.34 ±0.9% | 579802.41 ±1.2% | 589055.31 ±2.4% | 535149.50 ±0.5% | – | 0.941 | 0.941 | 0.955 | – |
+| BitSet insert_unchecked 1M random | std::bitset (C++) | 491742.53 ±0.5% | 493825.72 ±1.4% | 487633.56 ±0.4% | 504801.00 ±1.5% | – | 1.03 | 1.02 | 1.03 | – |
+| BitSet insert_unchecked 1M random | bit-set (Rust) | 492150.66 ±1.7% | 493048.34 ±1.3% | 487743.50 ±0.3% | 522696.34 ±0.6% | 524879.09 ±1.1% | 1.06 | 1.07 | 1.06 | 1.07 |
+| BitSet insert_unchecked 1M random | DynamicBitSet (Zig) | 495748.41 ±1.2% | 489938.09 ±1.0% | 489083.22 ±0.3% | 558394.16 ±1.4% | – | 1.13 | 1.12 | 1.12 | – |
 | BitSet contains 1M random | std::bitset (C++) | 408893.03 ±0.5% | 423020.91 ±1.1% | 393000.94 ±0.4% | 341428.06 ±0.8% | – | 0.835 | 0.812 | 0.841 | – |
 | BitSet contains 1M random | bit-set (Rust) | 407597.88 ±1.3% | 423282.16 ±1.2% | 395277.59 ±2.1% | 513136.84 ±1.0% | 513350.12 ±0.6% | 1.26 | 1.22 | 1.25 | 1.26 |
 | BitSet contains 1M random | DynamicBitSet (Zig) | 428356.56 ±2.0% | 425907.50 ±2.1% | 410595.88 ±1.0% | 357965.53 ±2.0% | – | 0.836 | 0.805 | 0.843 | – |
+| BitSet contains_unchecked 1M random | std::bitset (C++) | 349052.62 ±2.2% | 343549.28 ±0.3% | 345846.69 ±1.6% | 347177.69 ±3.3% | – | 0.995 | 1 | 0.997 | – |
+| BitSet contains_unchecked 1M random | bit-set (Rust) | 346344.75 ±1.9% | 344273.22 ±0.8% | 354747.78 ±0.4% | 519485.56 ±0.9% | 521920.22 ±1.4% | 1.5 | 1.51 | 1.51 | 1.51 |
+| BitSet contains_unchecked 1M random | DynamicBitSet (Zig) | 357231.69 ±1.8% | 346101.75 ±1.9% | 347124.47 ±1.4% | 356949.62 ±0.6% | – | 0.999 | 1 | 0.998 | – |
 | BitSet union 1M bits | std::bitset (C++) | 1948.62 ±0.8% | 1965.28 ±1.3% | 1973.41 ±0.9% | 2408.65 ±1.3% | – | 1.24 | 1.23 | 1.24 | – |
 | BitSet union 1M bits | bit-set (Rust) | 1945.61 ±0.7% | 1983.53 ±1.6% | 1904.96 ±1.6% | 6231.49 ±2.1% | 9292.80 ±0.2% | 3.2 | 3.23 | 3.21 | 4.77 |
 | BitSet union 1M bits | DynamicBitSet (Zig) | 1945.45 ±0.9% | 1977.25 ±0.6% | 1954.09 ±0.4% | 3403.36 ±0.9% | – | 1.75 | 1.75 | 1.75 | – |
@@ -105,6 +114,10 @@ default
 | deque reads in 100000 ints | std::deque (C++) | 0.50 ±1.0% | 0.52 ±1.8% | 0.50 ±1.5% | 0.81 ±0.7% | – | 1.63 | 1.61 | 1.65 | – |
 | deque reads in 100000 ints | VecDeque (Rust) | 0.51 ±1.8% | 0.50 ±1.7% | 0.50 ±1.3% | 0.62 ±1.0% | 0.63 ±0.5% | 1.22 | 1.21 | 1.22 | 1.26 |
 | deque reads in 100000 ints | Deque (Zig) | 0.50 ±1.0% | 0.51 ±1.0% | 0.50 ±1.4% | 0.45 ±1.3% | – | 0.914 | 0.946 | 0.924 | – |
+| deque reads at_unchecked in 100000 ints | ring buffer (C) | 0.43 ±2.0% | 0.44 ±0.6% | 0.43 ±1.8% | 0.43 ±1.1% | – | 0.997 | 0.996 | 0.993 | – |
+| deque reads at_unchecked in 100000 ints | std::deque (C++) | 0.43 ±1.4% | 0.43 ±0.9% | 0.43 ±2.3% | 0.84 ±1.9% | – | 1.93 | 1.94 | 1.92 | – |
+| deque reads at_unchecked in 100000 ints | VecDeque (Rust) | 0.44 ±0.9% | 0.44 ±1.6% | 0.43 ±2.2% | 0.62 ±1.9% | 0.63 ±1.2% | 1.41 | 1.41 | 1.43 | 1.48 |
+| deque reads at_unchecked in 100000 ints | Deque (Zig) | 0.43 ±1.2% | 0.44 ±2.1% | 0.44 ±1.5% | 0.48 ±0.9% | – | 1.11 | 1.09 | 1.09 | – |
 | format_int | snprintf %lld (C) | 4.88 ±2.2% | 4.88 ±2.3% | 5.04 ±3.1% | 26.10 ±1.0% | – | 5.35 | 5.54 | 5.35 | – |
 | format_int | to_chars (C++) | 4.88 ±2.9% | 4.94 ±5.6% | 5.01 ±4.3% | 6.27 ±0.7% | – | 1.29 | 1.29 | 1.28 | – |
 | format_int | itoa (Rust) | 4.92 ±4.5% | 4.88 ±2.8% | 5.02 ±2.6% | 4.73 ±1.8% | 4.68 ±3.6% | 0.963 | 0.961 | 0.95 | 0.96 |
@@ -570,9 +583,15 @@ x86-64-v3
 | BitSet insert 1M random | std::bitset (C++) | 488974.94 ±1.3% | 479018.50 ±0.4% | 502965.91 ±2.9% | 500695.03 ±0.8% | – | 1.02 | 1.02 | 1.02 | – |
 | BitSet insert 1M random | bit-set (Rust) | 501701.31 ±1.4% | 497984.41 ±0.6% | 500356.47 ±0.5% | 527480.06 ±1.5% | 522089.38 ±0.5% | 1.05 | 1.06 | 1.06 | 1.05 |
 | BitSet insert 1M random | DynamicBitSet (Zig) | 494987.97 ±0.7% | 499833.94 ±1.9% | 493021.03 ±0.5% | 529534.06 ±0.6% | – | 1.07 | 1.06 | 1.06 | – |
+| BitSet insert_unchecked 1M random | std::bitset (C++) | 508356.34 ±0.4% | 504905.19 ±0.8% | 506462.62 ±1.6% | 507512.34 ±1.5% | – | 0.998 | 0.995 | 1 | – |
+| BitSet insert_unchecked 1M random | bit-set (Rust) | 510040.72 ±1.3% | 504693.91 ±0.3% | 505340.72 ±1.3% | 524230.53 ±1.5% | 524600.59 ±1.5% | 1.03 | 1.03 | 1.03 | 1.03 |
+| BitSet insert_unchecked 1M random | DynamicBitSet (Zig) | 507513.41 ±0.8% | 505798.94 ±1.2% | 503883.72 ±0.6% | 527256.78 ±0.6% | – | 1.04 | 1.05 | 1.05 | – |
 | BitSet contains 1M random | std::bitset (C++) | 413031.12 ±1.5% | 424837.09 ±1.1% | 436117.28 ±2.2% | 383238.66 ±1.1% | – | 0.928 | 0.863 | 0.865 | – |
 | BitSet contains 1M random | bit-set (Rust) | 408365.41 ±0.5% | 415189.00 ±0.3% | 427768.44 ±1.3% | 489989.03 ±0.3% | 499220.84 ±1.4% | 1.2 | 1.16 | 1.16 | 1.16 |
 | BitSet contains 1M random | DynamicBitSet (Zig) | 416051.44 ±1.2% | 423405.44 ±1.7% | 420136.72 ±0.3% | 357965.81 ±1.3% | – | 0.86 | 0.831 | 0.836 | – |
+| BitSet contains_unchecked 1M random | std::bitset (C++) | 378655.72 ±0.5% | 385180.06 ±1.2% | 353129.62 ±2.9% | 372288.31 ±0.6% | – | 0.983 | 0.994 | 1.06 | – |
+| BitSet contains_unchecked 1M random | bit-set (Rust) | 376887.19 ±0.4% | 380671.97 ±0.3% | 352778.41 ±0.3% | 496611.09 ±0.6% | 491913.25 ±0.6% | 1.32 | 1.3 | 1.4 | 1.32 |
+| BitSet contains_unchecked 1M random | DynamicBitSet (Zig) | 376981.31 ±0.5% | 383376.03 ±1.9% | 352221.62 ±0.6% | 355728.62 ±1.0% | – | 0.944 | 0.937 | 1.01 | – |
 | BitSet union 1M bits | std::bitset (C++) | 1614.62 ±1.8% | 1569.61 ±0.2% | 1597.57 ±0.3% | 1624.15 ±1.9% | – | 1.01 | 0.995 | 0.995 | – |
 | BitSet union 1M bits | bit-set (Rust) | 1614.85 ±2.1% | 1622.49 ±1.3% | 1594.11 ±1.3% | 6337.51 ±1.5% | 12534.72 ±2.3% | 3.92 | 3.94 | 3.91 | 7.87 |
 | BitSet union 1M bits | DynamicBitSet (Zig) | 1601.15 ±0.3% | 1588.91 ±0.8% | 1595.58 ±0.2% | 3533.96 ±1.6% | – | 2.21 | 2.21 | 2.2 | – |
@@ -619,6 +638,10 @@ x86-64-v3
 | deque reads in 100000 ints | std::deque (C++) | 0.50 ±1.3% | 0.50 ±2.3% | 0.51 ±1.6% | 0.76 ±1.7% | – | 1.54 | 1.52 | 1.53 | – |
 | deque reads in 100000 ints | VecDeque (Rust) | 0.49 ±2.0% | 0.50 ±1.2% | 0.50 ±1.8% | 0.60 ±1.5% | 0.63 ±0.4% | 1.23 | 1.22 | 1.22 | 1.26 |
 | deque reads in 100000 ints | Deque (Zig) | 0.48 ±0.6% | 0.50 ±1.4% | 0.51 ±0.3% | 0.47 ±0.9% | – | 0.964 | 1.01 | 0.955 | – |
+| deque reads at_unchecked in 100000 ints | ring buffer (C) | 0.41 ±1.3% | 0.42 ±1.6% | 0.38 ±0.5% | 0.41 ±1.4% | – | 1.01 | 0.999 | 0.993 | – |
+| deque reads at_unchecked in 100000 ints | std::deque (C++) | 0.41 ±1.4% | 0.41 ±1.0% | 0.38 ±1.2% | 0.77 ±0.8% | – | 1.87 | 1.89 | 2.04 | – |
+| deque reads at_unchecked in 100000 ints | VecDeque (Rust) | 0.41 ±1.2% | 0.41 ±1.1% | 0.38 ±1.7% | 0.61 ±0.5% | 0.64 ±0.6% | 1.49 | 1.5 | 1.62 | 1.54 |
+| deque reads at_unchecked in 100000 ints | Deque (Zig) | 0.41 ±1.4% | 0.42 ±2.5% | 0.38 ±1.7% | 0.51 ±0.6% | – | 1.24 | 1.17 | 1.27 | – |
 | format_int | snprintf %lld (C) | 4.92 ±1.9% | 4.94 ±3.5% | 5.09 ±4.9% | 27.03 ±2.2% | – | 5.49 | 5.47 | 5.46 | – |
 | format_int | to_chars (C++) | 4.93 ±1.5% | 4.97 ±2.8% | 5.06 ±1.7% | 6.25 ±2.2% | – | 1.27 | 1.31 | 1.25 | – |
 | format_int | itoa (Rust) | 4.91 ±1.6% | 4.93 ±1.0% | 5.02 ±1.7% | 4.77 ±2.9% | 4.96 ±2.2% | 0.973 | 0.975 | 0.962 | 0.989 |

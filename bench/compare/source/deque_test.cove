@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::deque against a C ring buffer, C++'s std::deque, Rust's VecDeque and Zig's Deque: a queue at steady size,
-// 100,000 pushes at each end and random reads (docs/performance.md).
+// 100,000 pushes at each end and random reads, checked and unchecked (docs/performance.md).
 import harness;
 import foreign;
 import c "c_ring.h";
@@ -178,6 +178,26 @@ static void std_reads(Inputs *in, size_t n) {
     d.free();
 }
 
+/** std_reads with at_unchecked. */
+static void std_reads_unchecked(Inputs *in, size_t n) {
+    Deque<int> d = {};
+
+    for (size_t k = 0; k < in.deque_len / 2; k++) {
+        if (d.push_back((int)k).failed() || d.push_front(-(int)k).failed()) {
+            return;
+        }
+    }
+
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        sum += (uint32_t)*d.at_unchecked(in.indexes[i & (in.index_count - 1)]);
+    }
+
+    in.result = sum;
+    d.free();
+}
+
 /** std_reads with the C ring. */
 static void c_ring_reads_loop(Inputs *in, size_t n) {
     CRing r = {};
@@ -232,6 +252,8 @@ static void compare(const char *label, Loop std_loop, Loop c_loop, Loop cxx_loop
     harness::inputs.deque_len = harness::DEQUE_COUNT;
     compare("deque reads in 100000 ints", std_reads, c_ring_reads_loop, cxx_deque_reads, rust_deque_reads,
             zig_deque_reads);
+    compare("deque reads at_unchecked in 100000 ints", std_reads_unchecked, c_ring_reads_loop, cxx_deque_reads,
+            rust_deque_reads, zig_deque_reads);
 }
 
 /** One work of deques_alike: its name, its deque_len, its n, and each side's loop, std's first. */
@@ -257,6 +279,8 @@ struct Work {
             zig_deque_push_front } },
         { "reads", harness::DEQUE_COUNT, 9999,
           { std_reads, c_ring_reads_loop, cxx_deque_reads, rust_deque_reads, zig_deque_reads } },
+        { "reads at_unchecked", harness::DEQUE_COUNT, 9999,
+          { std_reads_unchecked, c_ring_reads_loop, cxx_deque_reads, rust_deque_reads, zig_deque_reads } },
     };
 
     for (size_t w = 0; w < sizeof(works) / sizeof(works[0]); w++) {

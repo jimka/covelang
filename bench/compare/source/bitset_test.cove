@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::bitset against C++'s std::bitset, Rust's bit-set and Zig's DynamicBitSet on 1,048,576 bits: random inserts and
-// tests, a union, a count and walks of a sparse and a dense set (docs/performance.md).
+// tests, checked and unchecked, a union, a count and walks of a sparse and a dense set (docs/performance.md).
 import harness;
 import foreign;
 import std::bitset { BitSet };
@@ -61,6 +61,23 @@ static void std_insert(Inputs *in, size_t n) {
     in.result = std_target.count();
 }
 
+/** std_insert with insert_unchecked. */
+static void std_insert_unchecked(Inputs *in, size_t n) {
+    if (!std_sets(in)) {
+        return;
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(&std_target);
+
+        for (size_t k = 0; k < in.bit_count; k++) {
+            std_target.insert_unchecked(in.bit_indices[k]);
+        }
+    }
+
+    in.result = std_target.count();
+}
+
 /** n times, a test of every one of in.bit_indices in std_a; the answer is the last pass's hits. */
 static void std_contains(Inputs *in, size_t n) {
     if (!std_sets(in)) {
@@ -75,6 +92,26 @@ static void std_contains(Inputs *in, size_t n) {
 
         for (size_t k = 0; k < in.bit_count; k++) {
             hits += std_a.contains(in.bit_indices[k]);
+        }
+    }
+
+    in.result = hits;
+}
+
+/** std_contains with contains_unchecked. */
+static void std_contains_unchecked(Inputs *in, size_t n) {
+    if (!std_sets(in)) {
+        return;
+    }
+
+    uint64_t hits = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(&std_a);
+        hits = 0;
+
+        for (size_t k = 0; k < in.bit_count; k++) {
+            hits += std_a.contains_unchecked(in.bit_indices[k]);
         }
     }
 
@@ -147,7 +184,11 @@ static void compare(const char *label, Loop std_loop, Loop cxx_loop, Loop rust_l
 [[bench]] void bit_sets_1m() {
     harness::prepare();
     compare("BitSet insert 1M random", std_insert, cxx_bits_insert, rust_bits_insert, zig_bits_insert);
+    compare("BitSet insert_unchecked 1M random", std_insert_unchecked, cxx_bits_insert, rust_bits_insert,
+            zig_bits_insert);
     compare("BitSet contains 1M random", std_contains, cxx_bits_contains, rust_bits_contains, zig_bits_contains);
+    compare("BitSet contains_unchecked 1M random", std_contains_unchecked, cxx_bits_contains, rust_bits_contains,
+            zig_bits_contains);
     compare("BitSet union 1M bits", std_union, cxx_bits_union, rust_bits_union, zig_bits_union);
     compare("BitSet count 1M bits", std_count, cxx_bits_count, rust_bits_count, zig_bits_count);
     compare("BitSet walk 1% of 1M", std_walk_sparse, cxx_bits_walk_sparse, rust_bits_walk_sparse,
@@ -168,7 +209,10 @@ struct Work {
     // same set after any number of passes, so the counts agree.
     Work works[] = {
         { "insert", { std_insert, cxx_bits_insert, rust_bits_insert, zig_bits_insert } },
+        { "insert_unchecked", { std_insert_unchecked, cxx_bits_insert, rust_bits_insert, zig_bits_insert } },
         { "contains", { std_contains, cxx_bits_contains, rust_bits_contains, zig_bits_contains } },
+        { "contains_unchecked",
+          { std_contains_unchecked, cxx_bits_contains, rust_bits_contains, zig_bits_contains } },
         { "union", { std_union, cxx_bits_union, rust_bits_union, zig_bits_union } },
         { "count", { std_count, cxx_bits_count, rust_bits_count, zig_bits_count } },
         { "walk sparse", { std_walk_sparse, cxx_bits_walk_sparse, rust_bits_walk_sparse, zig_bits_walk_sparse } },

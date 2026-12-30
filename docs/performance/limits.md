@@ -14,6 +14,8 @@
 - std checks the index in every build, which a C ring buffer and `std::bitset`'s `operator[]` do not. So in the `std`
   column at default flags `Deque`'s random reads are at `Ratio` 0.862 against the ring buffer, and `BitSet`'s insert and
   test at 0.867 and 0.835 against `std::bitset`. With `x86-64-v3` they are at 0.831, 1.02 and 0.928.
+  Without the check they are level or ahead: `at_unchecked` is at 0.997 and 1.01 in the two flag sets,
+  `insert_unchecked` at 1.03 and 0.998, and `contains_unchecked` at 0.995 and 0.983.
 - `List`'s `extend` by 8 ints ran at `Ratio` 0.915 to 1.11 against Rust's `Vec`. std's loop took 945 to 988 ns in three
   of the eight builds and 1,052 to 1,082 in the other five, and `Vec`'s 965 to 1,099. In the release profile it was
   ahead at default flags (1.06) and level with `x86-64-v3` (1.01). It was behind at `-O3` with `x86-64-v3` (0.934) and
