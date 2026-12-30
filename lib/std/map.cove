@@ -430,9 +430,10 @@ impl _Table {
      *
      * Cost:
      * O(m) in the new block's slots m, never fewer than the old block's: `Allocator::allocate`, a `memset` of one byte
-     * per new slot, a load and a `match_full` of each group of the old control bytes, and per entry a call of `K`'s
-     * `hash::Hash::hash`, a `free_slot` probe, a store of the tag and a `memcpy` of the slot; then what `free` costs.
-     * The allocator and `K`'s impl decide the cost of their calls.
+     * per new slot, a load and a test of one byte per new group, a load and a `match_full` of each group of the old
+     * control bytes, and per entry a call of `K`'s `hash::Hash::hash`, a load and a test of one byte per group probed,
+     * two one-byte stores and a `memcpy` of the slot; then what `free` costs. The allocator and `K`'s impl decide the
+     * cost of their calls.
      */
     [[gnu::noinline]] Error rehash<K: hash::Hash>(size_t n, size_t size, size_t align) {
         // The smallest power of two with room for n is below 16n/7 + 16, so this bound keeps cap * (size + 1) below
@@ -456,13 +457,32 @@ impl _Table {
         _Table t = { block, (uint8_t *)block + cap * size, self.len, cap, Self::max_len(cap) - self.len, self.alloc };
         memset(t.ctrl, group::EMPTY, cap);
 
+        // While the new table fills, a group's last control byte counts the group's slots in use, up from EMPTY. The
+        // next free slot is then found by reading that byte, where free_slot's load of the whole group would wait for
+        // the tag just stored in it. The group's last entry puts its tag, which is below EMPTY, over the count.
+        size_t mask = cap - group::WIDTH;    // the first slots of groups, as in free_slot
+
         for (size_t base = 0; base < self.cap; base += group::WIDTH) {
             for (uint64_t full = group::match_full(group::load(self.ctrl + base)); full != 0; full &= full - 1) {
                 size_t i = base + group::lowest(full);
                 uint64_t hash = ((const K *)(const void *)(self.slots + i * size)).hash(0);
-                size_t j = t.free_slot(hash);
+                size_t to = hash & mask;
+
+                for (size_t step = group::WIDTH; t.ctrl[to + group::WIDTH - 1] < group::EMPTY; step += group::WIDTH) {
+                    to = (to + step) & mask;
+                }
+
+                uint8_t *count = &t.ctrl[to + group::WIDTH - 1];
+                size_t j = to + (size_t)(*count - group::EMPTY);
+                (*count)++;
                 t.ctrl[j] = (uint8_t)(hash >> TAG_SHIFT);
                 memcpy(t.slots + j * size, self.slots + i * size, size);
+            }
+        }
+
+        for (size_t i = group::WIDTH - 1; i < cap; i += group::WIDTH) {
+            if (t.ctrl[i] >= group::EMPTY) {
+                t.ctrl[i] = group::EMPTY;
             }
         }
 
