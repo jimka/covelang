@@ -39,6 +39,7 @@ These changes are on `main` and in no release yet. This website describes `main`
 ### New in the documentation
 
 - [The Book of Cove](book.md) teaches Cove from the beginning, without assuming C.
+- [Example programs](examples.md) shows six small, complete tools that combine modules of the standard library.
 
 ### Changes that break code
 

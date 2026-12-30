@@ -39,6 +39,7 @@ optimized and prints how long its loop takes per iteration ([std::bench](../std/
 
 - [From C to Cove](../from-c.md): adopting Cove in a C project, calling C and being called from it, and tables of C patterns with their Cove form.
 - [The design rationale](../rationale.md): why each feature is shaped as it is, with the C it lowers to and what it costs.
+- [Example programs](../examples.md): small, complete tools that combine modules of `std`.
 - [The specification](../spec.md): the rules, exactly.
 - [The standard library](../std/README.md): `std::libc`, `std::math`, `std::io`, `std::cli`, `std::string`, `std::text`, `std::error`, `std::mem`, `std::slice`, `std::list`, `std::pool`, `std::heap`, `std::deque`, `std::hash`, `std::sort`, `std::map`, `std::set`, `std::ordered`, `std::bitset`, `std::fmt` and `std::test`.
 - [Building programs](../build.md): projects, `cove.project`, packages and the commands.
