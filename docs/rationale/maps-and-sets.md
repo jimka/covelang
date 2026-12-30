@@ -52,6 +52,8 @@ On identifier keys, std is behind `BTreeMap` beyond the spreads in this pair, wh
 
 A map that grows while it fills spends much of its time moving entries to a larger table. During such a move, each new group's last control byte counts the group's slots in use, so the next free slot is found by reading one byte. A load of the whole group would wait for the byte stored in it just before. The count took 16 to 21% off the time to put 10,000 new `uint64_t` keys, and 36 to 39% off that of 1,000 (2026-12-29, Ryzen 9 7900, clang 20.1.2, default flags). `reserve(n)` before a known number of puts avoids the moves altogether.
 
+An insert finds the key's place and the first free slot in one probe, so a new key is not probed for twice. `put` works on the table itself, not through `insert`, and stores the value once. With `[[inline]]` at the call, the C compiler can then keep the results in registers ([the guide](../std/map.md) says when to write it).
+
 An ordered map's lookup reads a few nodes, each scanned to the first key not less. An insert or remove moves the later slots of one node, and of a few more when a node splits or merges.
 
 **Not chosen.**
