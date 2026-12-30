@@ -1,0 +1,54 @@
+// A method that may write to `self` is an error on a bit-field or a vector's lane, whose copy would lose what
+// it writes (spec 3.4).
+
+trait Step {
+    void step();
+}
+
+impl Step for int {
+    void step() {
+        *self += 1;
+    }
+}
+
+impl int {
+    int next() {
+        return *self + 1;
+    }
+}
+
+impl float<2> {
+    void flip() {
+        *self = -*self;
+    }
+
+    float sum() const {
+        return self.x + self.y;
+    }
+}
+
+struct Packed {
+    int a : 5;
+    int whole;
+}
+
+int main() {
+    Packed p = { 1, 2 };
+    const Packed c = { 1, 2 };
+    p.a.step();
+    (p.a).step();
+    c.a.step();
+    p.whole.step();
+
+    int<4> v = { 1, 2, 3, 4 };
+    float<4> w = { 1, 2, 3, 4 };
+    int *whole = &p.whole;
+    v.x.step();
+    v[1].step();
+    w.xy.flip();
+    whole[0].step();
+    p.whole = (int)w.xy.sum();
+    v.x += 1;
+
+    return p.a.next();
+}

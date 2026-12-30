@@ -42,15 +42,13 @@ constexpr std::string_view MUT_SUFFIX = "_mut";
 } // namespace
 
 /**
- * C's lvalue rules for the expression kinds the AST has; a non-lvalue receiver is copied (spec 3.4 step 6). A vector's
- * lane has no address, as clang has it, and a swizzle of several lanes is a new vector, so both are copied (7.11). A C
- * variable is an lvalue, and a macro or a macro call is one when C takes the address of its expansion, as libclang
- * answers (CName::addressable, Expr::addressable).
+ * True for an lvalue that has an address, for the expression kinds the AST has; any other receiver is copied (spec 3.4
+ * step 6). A bit-field has none (C23 6.5.4.2), nor a vector's lane, as clang has it, and a swizzle of several lanes is
+ * a new vector (7.11). A C variable is one, and a macro or a macro call is one when C takes the address of its
+ * expansion, as libclang answers (CName::addressable, Expr::addressable).
  */
 bool is_lvalue(const Expr *expr) {
-    const Expr *lane = strip_parens(expr);
-
-    if (lane->swizzle || (lane->kind == ExprKind::Index && lane->lhs->sem->kind == SemKind::Vector)) {
+    if (is_lane(strip_parens(expr)) || is_bit_field(expr)) {
         return false;
     }
 
@@ -114,6 +112,11 @@ ReceiverKind receiver_kind(const Expr *member) {
  */
 uint8_t receiver_quals(const Expr *member) {
     return receiver_kind(member) == ReceiverKind::Temporary ? 0 : member_object(member)->quals;
+}
+
+/** What `receiver` is when C can write to it but not take its address, so that `self` gets a copy; else null. */
+const char *copied_object(const Expr *receiver) {
+    return is_bit_field(receiver) ? "a bit-field" : is_lane(strip_parens(receiver)) ? "a vector's lane" : nullptr;
 }
 
 } // namespace
@@ -401,10 +404,11 @@ void Checker::check_trait_function(const ImplInfo &impl, const Decl &declared, c
  * @param impl - the impl defining `method`; null for a bound.
  * @param trait - the trait declaring `method`; null for an inherent impl's.
  * @param loc - where the error is reported: the method's name, or the first argument of `Tr::m(p)`.
+ * @param copied - what the receiver is when its copy would lose what the method writes (copied_object); else null.
  */
 void Checker::check_const_receiver(uint8_t quals, const Decl &method, const ImplInfo *impl, const Symbol *trait,
-                                   const Loc &loc) {
-    if ((quals & QUAL_CONST) == 0 || method.const_self) {
+                                   const Loc &loc, const char *copied) {
+    if (((quals & QUAL_CONST) == 0 && copied == nullptr) || method.const_self) {
         return;
     }
 
@@ -425,7 +429,10 @@ void Checker::check_const_receiver(uint8_t quals, const Decl &method, const Impl
                            ? "; if it does not modify 'self', declare it with 'const' after its parameter list"
                            : "";
 
-    error(loc, "method '" + name + "' is not const, so it cannot be called on a const receiver" + hint + " (spec 3.1)");
+    error(loc, "method '" + name + "' is not const, so it cannot be called on " +
+                   (copied != nullptr ? copied + std::string(", which has no address: 'self' would point to a copy")
+                                      : "a const receiver") +
+                   hint + (copied != nullptr ? " (spec 3.4)" : " (spec 3.1)"));
 }
 
 /**
@@ -542,7 +549,7 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, con
     note_impl_call(member->access->member, &function);
     call->receiver = receiver_kind(member);
     check_const_receiver(receiver_quals(member), *function.decl, function.impl, function.impl->trait,
-                         member->access->member.loc);
+                         member->access->member.loc, copied_object(member->lhs));
 
     return type->kind == SemKind::Function ? type->base : _types.unknown();
 }
@@ -687,7 +694,7 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     }
 
     note_self_pointers(call, *found.declared, found.bound_type, trait);
-    check_const_receiver(receiver_quals(member), *found.declared, nullptr, &trait, loc);
+    check_const_receiver(receiver_quals(member), *found.declared, nullptr, &trait, loc, copied_object(member->lhs));
     check_call_arguments(call, member->sem, 1, found.declared);
 
     return function_result(member->sem);
@@ -1065,10 +1072,7 @@ const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &en
  */
 const SemType *Checker::record_operator(Expr *expr, const OperatorTrait &entry, const Symbol &trait,
                                         const SemType *type, const Symbol *function) {
-    // A number may also be a bit-field or a vector's lane, which have no address (reject_unaddressable).
-    auto addressable = [](const Expr *e) {
-        return is_lvalue(e) && (e->sem->quals & ~QUAL_CONST) == 0 && !is_bit_field(e) && !is_lane(strip_parens(e));
-    };
+    auto addressable = [](const Expr *e) { return is_lvalue(e) && (e->sem->quals & ~QUAL_CONST) == 0; };
     std::string method(entry.method);
     expr->called.edit().callee = {.kind = function != nullptr ? Callee::Kind::Method : Callee::Kind::Bound,
                                   .sym = function != nullptr ? function : &trait,

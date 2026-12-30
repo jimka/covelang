@@ -962,7 +962,7 @@ private:
     void check_trait_conformance(const ImplInfo &impl);
     void check_trait_function(const ImplInfo &impl, const Decl &declared, const Decl &defined);
     void check_const_receiver(uint8_t quals, const Decl &method, const ImplInfo *impl, const Symbol *trait,
-                              const Loc &loc);
+                              const Loc &loc, const char *copied = nullptr);
     const SemType *member_call_type(Expr *call, Expr *member);
     const SemType *method_call_type(Expr *call, const Symbol &function, const SemType *owner);
     const SemType *generic_call_type(Expr *call, NamePath &written, const Loc &loc, const Symbol &function,
