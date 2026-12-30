@@ -311,7 +311,7 @@ defer left.free();    // the caller's again
 assert(found && online.len() == 0);
 ```
 
-[lib/std/set.cove:275](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L275)
+[lib/std/set.cove:274](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L274)
 
 ### <a id="Set.reserve"></a>`Set::reserve`
 
@@ -354,7 +354,7 @@ assert(multiples.contains(300) && !multiples.contains(301));
 assert(multiples.capacity() == room);    // 500 keys, and no rebuild
 ```
 
-[lib/std/set.cove:340](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L340)
+[lib/std/set.cove:339](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L339)
 
 ### <a id="Set.iter"></a>`Set::iter`
 
@@ -396,7 +396,7 @@ for (const int *card = walk.next(); card != nullptr; card = walk.next()) {
 assert(shared == 1);
 ```
 
-[lib/std/set.cove:377](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L377)
+[lib/std/set.cove:376](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L376)
 
 ### <a id="Set.iter_mut"></a>`Set::iter_mut`
 
@@ -437,7 +437,7 @@ for (String *t = walk.next(); t != nullptr; t = walk.next()) {
 assert(freed == 1);
 ```
 
-[lib/std/set.cove:413](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L413)
+[lib/std/set.cove:412](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L412)
 
 ### <a id="Set.clear"></a>`Set::clear`
 
@@ -468,7 +468,7 @@ assert(!letters.contains('a') && letters.len() == 0);
 assert(letters.capacity() == room);    // kept for the next word
 ```
 
-[lib/std/set.cove:440](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L440)
+[lib/std/set.cove:439](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L439)
 
 ### <a id="Set.free"></a>`Set::free`
 
@@ -501,4 +501,4 @@ assert(!blocked.contains(13));
 blocked.free();
 ```
 
-[lib/std/set.cove:469](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L469)
+[lib/std/set.cove:468](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L468)

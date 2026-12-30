@@ -235,8 +235,7 @@ impl<K: hash::Hash + ops::Eq + ops::Key<L>, L: hash::Hash + ops::Eq> Set<K> {
      * ```
      */
     inline (bool, Error) insert(K key) {
-        [[inline]] size_t i, bool found, Error e = self._table.insert<K, L>(&key, sizeof(K), alignof(K));
-        (void)i;    // named because the parser rejects _ first after [[inline]]
+        [[inline]] _, bool found, Error e = self._table.insert<K, L>(&key, sizeof(K), alignof(K));
 
         return found, e;
     }
