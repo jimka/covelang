@@ -1154,6 +1154,35 @@ impl String {
     }
 
     /**
+     * The bytes in use as a writable `Slice`, without the terminator: for changing them in place.
+     *
+     * Returns:
+     * - `Slice<char>`: the bytes in use; valid as `data()` is.
+     *
+     * Cost:
+     * As much as `data()` and `len()`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::slice { Slice };
+     * import std::string { String };
+     *
+     * String date, string::Error e = String::from("2026/12/30");
+     * defer date.free();
+     * assert(!e.failed());
+     *
+     * Slice<char> bytes = date.as_slice_mut();
+     * bytes[4] = '-';    // checked, as every index of a slice is
+     * bytes[7] = '-';
+     * assert(date == "2026-12-30");
+     * ```
+     */
+    inline Slice<char> as_slice_mut() {
+        return (Slice<char>){ self.data_mut(), self.len() };
+    }
+
+    /**
      * Makes room for a number of bytes plus the terminator, allocating exactly that when it must grow.
      *
      * Parameters:
