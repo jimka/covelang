@@ -27,11 +27,14 @@
  */
 
 import std::libc::stddef { size_t };
+import std::error { Error };
+import std::list { List };
 import std::string { Str };
 import std::slice { Slice };
 
-// Importers get Str, the text of each argument, Slice, what rest returns, and size_t, an argument's index.
-export { Str, Slice, size_t };
+// Importers get Str, the text of each argument, Slice, what rest returns, Error, what extend_args returns, and size_t,
+// an argument's index.
+export { Str, Slice, Error, size_t };
 
 /**
  * One argument, as `Args`'s `next()` gives it. Its text points into `argv`, so it lives as long as `argv` does: the
@@ -272,5 +275,49 @@ impl Args {
         self._next = self._count;
 
         return rest;
+    }
+}
+
+impl List<Str> {
+    /**
+     * Appends arguments as `Str`s, such as those that `Args::rest()` or `std::cli::parser`'s `Item::rest` gives, for
+     * `os::run`, whose arguments are `Str`s. Each `Str` is a view of its argument, so it lives as long as `argv` does.
+     *
+     * Parameters:
+     * - `args`: the arguments to append; may be empty. None may be null.
+     *
+     * Returns:
+     * - `Error`: the failure to grow, with the list unchanged.
+     *
+     * Cost:
+     * O(n) in the bytes of `args`: a `strlen` and a `push` of each argument, after one `reserve` for all of them.
+     *
+     * Example:
+     * ```cove
+     * import std::cli { Arg, Args };
+     * import std::libc::assert;
+     * import std::list { List };
+     * import std::string { Str };
+     *
+     * // `run tool -v`: the command to run is `tool -v`.
+     * char *argv[] = { (char[]){ "run" }, (char[]){ "tool" }, (char[]){ "-v" } };
+     * Args args = Args::make(3, argv);
+     * List<Str> command = {};
+     * defer command.free();
+     *
+     * list::Error e = command.extend_args(args.rest());
+     * assert(!e.failed());
+     * assert(command.len() == 2);
+     * assert(command[0] == "tool" && command[1] == "-v");    // os::run(command[:]) would run it
+     * ```
+     */
+    Error extend_args(Slice<char *const> args) {
+        Error e = self.reserve(self.len() + args.len);
+
+        for (size_t i = 0; i < args.len && !e.failed(); i++) {
+            e = self.push(args[i].to_str());
+        }
+
+        return e;
     }
 }
