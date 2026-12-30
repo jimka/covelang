@@ -212,3 +212,9 @@ The first two rows are the bugs. Rows marked "page" are tested by the pages' `co
 
 [^survey]: About 100 whole-file programs in the documents print and return without testing standard output.
     Most teach one feature, and the test would distract from it. The larger programs of the book, such as the small grep, are lessons too, for readers who are new to programming in Cove.
+
+---
+
+## Implementation Notes
+
+- **The record in `.agents/ssot/docs-writing.md`.** Step 6 gave a sentence that marked the test of `stdout.flush()` and the kept `Error` of `mandelbrot` as the user's decision. Architecture Decisions calls both plan choices. So only the change of the examples instead of `std` is recorded as the user's, and the other two are in the paragraph of plan choices.
