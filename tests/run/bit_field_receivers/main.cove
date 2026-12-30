@@ -1,0 +1,57 @@
+import c "flags.h";
+import std::io;
+
+// A const method called on a bit-field, which has no address, receives a copy (spec 3.4 step 6).
+
+trait Twice {
+    int twice() const;
+}
+
+impl Twice for int {
+    int twice() const {
+        return *self * 2;
+    }
+}
+
+impl Twice for unsigned {
+    int twice() const {
+        return (int)*self * 2;
+    }
+}
+
+impl bool {
+    const char *word() const {
+        return *self ? "yes" : "no";
+    }
+}
+
+struct Packed {
+    int a : 5;
+    bool on : 1;
+    int whole;
+}
+
+struct Holder<T> {
+    T item;
+    int count : 6;
+}
+
+impl<T: Twice> Holder<T> {
+    int sum() const {
+        return self.item.twice() + self.count.twice();
+    }
+}
+
+int main() {
+    Packed p = { -3, true, 7 };
+    const Packed c = { 4, false, 8 };
+    Packed *at = &p;
+    struct flags f = { .mode = 5, .level = 9 };
+    Holder<int> h = { 10, 20 };
+
+    io::printf("%d %d %d %d\n", p.a.twice(), (p.a).twice(), at.a.twice(), p.whole.twice());
+    io::printf("%d %s %s\n", c.a.twice(), p.on.word(), c.on.word());
+    io::printf("%d %d %d\n", f.mode.twice(), f.level.twice(), h.sum());
+
+    return 0;
+}

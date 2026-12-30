@@ -10,6 +10,8 @@ Const receiver hint (user decision "Fix now", 2026-12-09): the hint after a call
 
 ## Plan choices
 
+A method on a bit-field (2026-12-30; the fix was asked for by the user, its form is not the user's and open to change): a const method gets a copy, since a bit-field has no address (`is_lvalue`), and one that is not const is an error, since the copy would lose what it writes. A vector's lane also gets a copy, but takes any method (spec 7.11), so `v.x.bump()` changes nothing without a word.
+
 Plan choices of `plans/implemented/mut-twin-const-hint.md`, not the user's and open to change: the method's trait decides its constness, else its inherent impl; the hint names that trait's or impl's const method whose name is the method's without `_mut` (`call 'at', a const method of the same impl`), else, when the trait or impl is in the source root, says to declare the method const, else is left out.
 
 An object declared `constexpr` or `const auto` is a const receiver (choice of `plans/implemented/code-rewrites.md`, kept by user decision, 2026-12-25); its type is `const`, as in C.

@@ -1,0 +1,4 @@
+main.cove:27:9: error: method 'step' is not const, so it cannot be called on a bit-field, which has no address: 'self' would point to a copy; if it does not modify 'self', declare it with 'const' after its parameter list (spec 3.4)
+main.cove:28:11: error: method 'step' is not const, so it cannot be called on a bit-field, which has no address: 'self' would point to a copy; if it does not modify 'self', declare it with 'const' after its parameter list (spec 3.4)
+main.cove:29:9: error: method 'step' is not const, so it cannot be called on a bit-field, which has no address: 'self' would point to a copy; if it does not modify 'self', declare it with 'const' after its parameter list (spec 3.4)
+main.cove:32:16: error: method 'next' is not const, so it cannot be called on a bit-field, which has no address: 'self' would point to a copy; if it does not modify 'self', declare it with 'const' after its parameter list (spec 3.4)
