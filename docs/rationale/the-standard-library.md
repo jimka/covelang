@@ -63,5 +63,5 @@ int main(void) {
 **Not chosen.**
 
 - A runtime with buffering, locking or allocated error objects of its own: it would make every program pay for what some need. `FileWriter`'s buffer is the caller's, used only by a program that asks for it.
-- An option table with callbacks for `std::cli`, as `getopt_long`'s or a declarative parser's: Cove has no closures, and a program's own `if` chain already says which options take a value, so a table would say it twice.
+- An option table with callbacks for `std::cli`: Cove has no closures, so each option would need a function of its own and a pointer to the program's state. `std::cli::parser`'s table holds typed pointers instead. `Item::option("-n", &times)` names the variable, whose type says how the text is read, and the compiler checks that it can be. `Args` stays beside it, for a program that needs no table: its `if` chain already says which options take a value.
 - A profile key for turning run-time SIMD selection off: std's target files already choose by `#if` on the compiler's macros. A build's `cflags` reach both the C compiler and the `#if` lines, so `-DCOVE_STD_NO_RUNTIME_SIMD` needs no compiler change. A key would add driver code only to pass the same `-D` on.

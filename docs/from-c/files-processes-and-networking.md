@@ -37,7 +37,7 @@ Each table shows how C works with files, processes, sockets, time and threads, b
 | `popen(command, "r")`, a loop that reads to the end, and `pclose` | `String text, os::Status status, os::Error e = os::output(args);`, with no shell between | [Processes](../rationale/processes.md) |
 | `waitpid(-1, &status, 0)` and `WIFEXITED`, `WEXITSTATUS` | `os::Child c, os::Status status, os::Error e = os::wait_any();`, then `status.code()` | [Processes](../rationale/processes.md) |
 | `getenv(name)` and a `NULL` test | `Str value, bool set = os::env(name);` | [Processes](../rationale/processes.md) |
-| A `getopt_long` loop over an option table, reading `optarg` | `Args args = Args::make(argc, argv);` and `while (args.next(&arg))`, testing `arg.text == "-j"` and taking `Str v, bool given = args.value();`, with `import std::cli { Args, Arg };` | [The standard library](../rationale/the-standard-library.md) |
+| A `getopt_long` loop over an option table, reading `optarg` | `Args args = Args::make(argc, argv);` and `while (args.next(&arg))`, testing `arg.text == "-j"` and taking `Str v, bool given = args.value();`, with `import std::cli { Args, Arg };`; or an array of items, such as `Item::option("-j", &jobs)`, that a `Parser` reads, with `import std::cli::parser { Item, Parser };` | [The standard library](../rationale/the-standard-library.md) |
 | A C file run with `tcc -run`, or a shell script that compiles and runs one | `#!/usr/bin/env -S cove run` as its first line, and `chmod +x` | [Scripts](../rationale/scripts.md) |
 
 ## Networking

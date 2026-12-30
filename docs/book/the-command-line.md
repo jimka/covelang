@@ -94,6 +94,8 @@ The terminal keeps the exit status of the last command, and `echo $?` prints it.
 1. Add an option `-u`, which prints the words in capitals. `ascii::to_upper` from `std::text::ascii` works on one `char`, and `%c` in `io::printf` prints one.
 2. Print the usage when there is no word to repeat.
 
+A larger program can declare its options in an array instead, and let `std::cli::parser` read them and print the help.
+
 [std::cli](../std/cli.md) lists what else `Args` can do.
 
 Next: [Writing files](writing-files.md)

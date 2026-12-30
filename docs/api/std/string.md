@@ -65,7 +65,7 @@ Fields:
 - [`const char *data`](#Str.data): may be null when [`len`](#Str.len) is 0, as in a zero-initialized [`Str`](#Str); see the comment on its methods
 - [`size_t len`](#Str.len): the number of bytes at [`data`](#Str.data)
 
-Impls: [`impl Hash for Str`](hash.md#impl-Hash-for-Str), [`impl AsStr for Str`](#impl-AsStr-for-Str), [`impl Str`](#impl-Str), [`impl ops::Ord for Str`](#impl-ops.Ord-for-Str), [`impl ops::Eq for Str`](#impl-ops.Eq-for-Str).
+Impls: [`impl Value for Str`](cli/parser.md#impl-Value-for-Str), [`impl Hash for Str`](hash.md#impl-Hash-for-Str), [`impl AsStr for Str`](#impl-AsStr-for-Str), [`impl Str`](#impl-Str), [`impl ops::Ord for Str`](#impl-ops.Ord-for-Str), [`impl ops::Eq for Str`](#impl-ops.Eq-for-Str).
 
 [lib/std/string.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L65)
 
