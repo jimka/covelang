@@ -114,6 +114,11 @@ uint8_t receiver_quals(const Expr *member) {
     return receiver_kind(member) == ReceiverKind::Temporary ? 0 : member_object(member)->quals;
 }
 
+/** What `receiver` is when C can write to it but not take its address, so that `self` gets a copy; else null. */
+const char *copied_object(const Expr *receiver) {
+    return is_bit_field(receiver) ? "a bit-field" : is_lane(strip_parens(receiver)) ? "a vector's lane" : nullptr;
+}
+
 } // namespace
 
 /** Check every impl block before any function body, so conformance errors come first. */
@@ -399,11 +404,11 @@ void Checker::check_trait_function(const ImplInfo &impl, const Decl &declared, c
  * @param impl - the impl defining `method`; null for a bound.
  * @param trait - the trait declaring `method`; null for an inherent impl's.
  * @param loc - where the error is reported: the method's name, or the first argument of `Tr::m(p)`.
- * @param bit_field - the receiver is a bit-field, whose copy would lose what the method writes.
+ * @param copied - what the receiver is when its copy would lose what the method writes (copied_object); else null.
  */
 void Checker::check_const_receiver(uint8_t quals, const Decl &method, const ImplInfo *impl, const Symbol *trait,
-                                   const Loc &loc, bool bit_field) {
-    if (((quals & QUAL_CONST) == 0 && !bit_field) || method.const_self) {
+                                   const Loc &loc, const char *copied) {
+    if (((quals & QUAL_CONST) == 0 && copied == nullptr) || method.const_self) {
         return;
     }
 
@@ -424,9 +429,10 @@ void Checker::check_const_receiver(uint8_t quals, const Decl &method, const Impl
                            ? "; if it does not modify 'self', declare it with 'const' after its parameter list"
                            : "";
 
-    error(loc, "method '" + name + "' is not const, so it cannot be called on a " +
-                   (bit_field ? "bit-field, which has no address: 'self' would point to a copy" : "const receiver") +
-                   hint + (bit_field ? " (spec 3.4)" : " (spec 3.1)"));
+    error(loc, "method '" + name + "' is not const, so it cannot be called on " +
+                   (copied != nullptr ? copied + std::string(", which has no address: 'self' would point to a copy")
+                                      : "a const receiver") +
+                   hint + (copied != nullptr ? " (spec 3.4)" : " (spec 3.1)"));
 }
 
 /**
@@ -543,7 +549,7 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, con
     note_impl_call(member->access->member, &function);
     call->receiver = receiver_kind(member);
     check_const_receiver(receiver_quals(member), *function.decl, function.impl, function.impl->trait,
-                         member->access->member.loc, is_bit_field(member->lhs));
+                         member->access->member.loc, copied_object(member->lhs));
 
     return type->kind == SemKind::Function ? type->base : _types.unknown();
 }
@@ -688,7 +694,7 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     }
 
     note_self_pointers(call, *found.declared, found.bound_type, trait);
-    check_const_receiver(receiver_quals(member), *found.declared, nullptr, &trait, loc, is_bit_field(member->lhs));
+    check_const_receiver(receiver_quals(member), *found.declared, nullptr, &trait, loc, copied_object(member->lhs));
     check_call_arguments(call, member->sem, 1, found.declared);
 
     return function_result(member->sem);

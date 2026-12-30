@@ -10,7 +10,7 @@ Const receiver hint (user decision "Fix now", 2026-12-09): the hint after a call
 
 ## Plan choices
 
-A method on a bit-field (2026-12-30; the fix was asked for by the user, its form is not the user's and open to change): a const method gets a copy, since a bit-field has no address (`is_lvalue`), and one that is not const is an error, since the copy would lose what it writes. A vector's lane also gets a copy, but takes any method (spec 7.11), so `v.x.bump()` changes nothing without a word.
+Methods on what has no address (2026-12-30): on a bit-field and on a vector's lane, a const method gets a copy (`is_lvalue`), and one that is not const is an error, since the copy would lose what it writes. The user asked for the error on a vector's lane, replacing the copy that any method took. Not the user's and open to change: the same error on a bit-field, and on a swizzle of several lanes, `v.xy.bump()`, and on the lanes of a vector that is itself a value.
 
 Plan choices of `plans/implemented/mut-twin-const-hint.md`, not the user's and open to change: the method's trait decides its constness, else its inherent impl; the hint names that trait's or impl's const method whose name is the method's without `_mut` (`call 'at', a const method of the same impl`), else, when the trait or impl is in the source root, says to declare the method const, else is left out.
 
