@@ -54,7 +54,11 @@ cat: yes
 The costs are a map's ([std::map](map.md) defines a hash, a probe of a group and *usually*), with a slot of
 `sizeof(K)` bytes. The methods are generic, so each module that uses them holds `static` copies (spec 8.5);
 `contains` and `insert` are written `inline`, a hint. `contains` and `remove` force the table's probe inline, and
-`insert` calls the table's `insert`, which forces it in turn.
+`insert` the table's `insert`.
+
+In a hot loop that fills a set, write `[[inline]]` before the statement that calls `insert`, as for
+[a map's](map.md). With room reserved, it took 10% off the time to add 1,000,000 `uint64_t` keys and 8% off that of
+10,000 `Str` keys (2026-12-30, Ryzen 9 7900, clang 20.1.2, default flags).
 
 [The `std::set` reference](../api/std/set.md) gives each name, and each method with what it does and costs.
 
