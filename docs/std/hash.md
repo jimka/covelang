@@ -78,9 +78,10 @@ hash; so are `rapidhash` and a `Str`'s hash, which call an out-of-line function 
   `hash::rapidhash(bytes_of(values), 0)`, with `import std::string { bytes_of };`. The bytes of an array's elements
   follow the target's byte order. A struct's bytes include its padding, whose values C leaves open, so equal structs
   may hash differently: hash a struct field by field ([below](#keys-of-your-own-types)).
-- `crc32::update` chains: `crc32::update(crc32::update(0, a), b)` is the CRC of `a` followed by `b`. The CRC comes
-  first, as in zlib, and the seed or the key last, as in the references. A port from C writes one `Str` for the pointer
-  and the size: `(Str){ p, n }` for a `char` pointer.
+- `crc32::update` chains: `crc32::update(crc32::update(0, a), b)` is the CRC of `a` followed by `b`. Only
+  `crc32::update` can go through data block by block: `rapidhash` and `siphash13` need all the bytes at once. The CRC
+  comes first, as in zlib, and the seed or the key last, as in the references. A port from C writes one `Str` for the
+  pointer and the size: `(Str){ p, n }` for a `char` pointer.
 - `std::hash` has no `import c` line; `std::hash::crc32` imports `immintrin.h` on x86-64 and `arm_acle.h` on AArch64.
   A program that imports either holds `std::string`'s C files and those it imports.
 - `std::hash::crc32::portable` is the braided code on every target, with the same `update`; std's tests compare the
