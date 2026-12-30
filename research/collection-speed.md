@@ -13,7 +13,7 @@ Date: 2026-12-29, with a second measurement on 2026-12-30. Scope: the rows of `m
     | `SegmentedList`: shelf addresses with the start subtracted | 9 to 15% on random `at` | 20% on `push` into memory the list has |
 
 - **The checks are the whole gap on three rows.** With only the checks removed, `BitSet`'s `insert` and `contains` and `Deque`'s reads are level with C and C++ again. No cheaper form of the check was found for `contains` or for `Deque`.
-- **The check does not stop clang from vectorizing a matrix product on `List`.** It adds about 4 ns to each row. That doubles the time at 64 × 64 and adds 14% at 512 × 512. [The rationale](../docs/rationale/arrays-as-slices.md) said otherwise. The branch `feature/slice-check-cost` corrects it.
+- **The check does not stop clang from vectorizing a matrix product on `List`.** It adds about 4 ns to each row. That doubles the time at 64 × 64 and adds 14% at 512 × 512. [The rationale](../docs/rationale/arrays-as-slices.md) said otherwise. It was corrected on 2026-12-30.
 - **The other rows below 1 are not worth a change now.** Most are within 9% of the counterpart, or depend on the flags or the compiler. The sparse `BitSet` walk is up to 13% behind, and no change to it held in both flag sets.
 
 `BitSet` gets unchecked methods too, as the lists and `Deque` have (user decision, 2026-12-29; [BitSet](#bitset)).
@@ -218,11 +218,11 @@ A test of the length before the loops does not help (33 µs for the product, as 
 
 State on 2026-12-30:
 
-1. `Map`'s count while rebuilding: done on the branch `feature/map-rebuild-count`.
-2. `BitSet`'s unchecked methods: done on the branch `feature/bitset-unchecked`.
-3. The sentence on vectorization in `docs/rationale/arrays-as-slices.md`: corrected on the branch `feature/slice-check-cost`.
+1. `Map`'s count while rebuilding: done, merged on 2026-12-30.
+2. `BitSet`'s unchecked methods: done, merged on 2026-12-30.
+3. The sentence on vectorization in `docs/rationale/arrays-as-slices.md`: corrected, merged on 2026-12-30.
 4. `BitSet`'s word type and `SegmentedList`'s addresses: measured again, not recommended.
-5. Open: a new run of the collection rows for `docs/performance/results.md`, which still shows the figures from before the checks.
+5. A new run of the collection rows for `docs/performance/results.md`: done on 2026-12-30, at commit d527b7296. `limits.md` and `llvm-20-against-llvm-22.md` beside it still discuss the earlier runs.
 
 ## Appendix: the Map change
 
