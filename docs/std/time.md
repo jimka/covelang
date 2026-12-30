@@ -40,10 +40,11 @@ A `Duration` is an integer, so a plain number beside one counts nanoseconds: `d 
 
 `Instant::now()` reads the monotonic clock, `CLOCK_MONOTONIC`. The clock never steps back, and on Linux it does not
 count time suspended. Its start is unspecified, the boot on Linux, so a reading means nothing in another process or
-after a reboot. `b.since(a)` is the time from `a` to `b`, negative when `a` is the later one, and `a.elapsed()` is
-`Instant::now().since(a)`. The zero `Instant`, `{}`, is the clock's start, before every reading.
+after a reboot. `b - a` is the time from `a` to `b`, negative when `a` is the later one, and `a.elapsed()` is
+`Instant::now() - a`. The zero `Instant`, `{}`, is the clock's start, before every reading.
 
-An `Instant` has no addition or comparison. Write a deadline as an elapsed time instead:
+An `Instant` has no comparison, and no addition: a `Duration` is a plain integer, so `start + 250` would mean 250 ns
+without saying so. Write a deadline as an elapsed time instead:
 
 ```cove
 if (stopped.elapsed() >= STOP_GRACE) {
@@ -69,7 +70,7 @@ A `Time` is a reading of the wall clock, `CLOCK_REALTIME`: Unix time in nanoseco
 to 2262-04-11T23:47:16.854775807Z. The zero `Time`, `{}`, is 1970-01-01T00:00:00Z.
 
 `Time::now()` reads the clock. `Time::from_unix(d)` is the `Time` a `Duration` after 1970, and `t.unix()` gives that
-`Duration` back, so `b.unix() - a.unix()` is the time from `a` to `b`. The wall clock steps when the system's time is
+`Duration` back. `b - a` is the time from `a` to `b`, as with an `Instant`. The wall clock steps when the system's time is
 set, so measure a duration with an `Instant`.
 
 ## Dates and times
@@ -152,7 +153,7 @@ int main() {
     char text[time::BUFFER_SIZE];
     io::write("now ");
     io::write_line(time::DateTime::from(now, now.local_offset()).format(text));
-    io::printf("the meeting in %lld minutes\n", (long long)((start.unix() - now.unix()) / (60 * time::SECOND)));
+    io::printf("the meeting in %lld minutes\n", (long long)((start - now) / (60 * time::SECOND)));
 
     return 0;
 }

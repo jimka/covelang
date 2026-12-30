@@ -23,7 +23,7 @@ main.cove:60:10: error: '+=' does not convert the 'long' to the lane type of 'in
 main.cove:61:11: error: '&' does not convert the 'unsigned int' to the lane type of 'int<4>' by itself, as its value may change; a cast converts it, as in '(int)(…)' (spec 7.11)
 main.cove:62:11: error: '+' does not convert the 'double' to the lane type of 'int<4>' by itself, as its value may change; a cast converts it, as in '(int)share' (spec 7.11)
 main.cove:63:11: error: '%' does not convert the 'enum Side' to the lane type of 'int<4>' by itself, as its value may change; a cast converts it, as in '(int)side' (spec 7.11)
-main.cove:64:11: error: '|' does not convert the 'enum Side' to the lane type of 'unsigned int<4>' by itself, as its value may change; a cast converts it, as in '(unsigned int)side' (spec 7.11)
+main.cove:64:11: error: '|' does not convert the 'enum Side' to the lane type of 'unsigned int<4>' by itself; a cast converts it, as in '(unsigned int)side' (spec 7.11)
 main.cove:65:17: error: '+' does not convert the 'long long' to the lane type of 'long<2>' by itself; a cast converts it, as in '(long)(…)' (spec 7.11)
 main.cove:66:21: error: '==' does not convert the 'double' to the lane type of 'float<3>' by itself, as its value may change; a cast converts it, as in '(float)share' (spec 7.11)
 main.cove:67:23: error: '<' does not convert the 'double' to the lane type of 'float<3>' by itself, as its value may change; a cast converts it, as in '(float)share' (spec 7.11)

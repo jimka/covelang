@@ -1,0 +1,27 @@
+// The impls stand with the type Rate, one of the two of each (spec 3.5): main imports this module for the type.
+import std::ops;
+import std::types;
+import money { Money };
+
+struct Rate {
+    double factor;
+}
+
+impl ops::Mul<Rate> for Money {
+    [[commutative]] inline Money mul(const Rate *rate) const {
+        return (Money){ (int64_t)((double)self.cents * rate.factor) };
+    }
+}
+
+// The narrower type is exact, so it wins over the one that holds every value too.
+impl ops::Add<int> for Rate {
+    Self add([[maybe_unused]] const int *n) const {
+        return (Self){ 1 };
+    }
+}
+
+impl ops::Add<double> for Rate {
+    Self add([[maybe_unused]] const double *n) const {
+        return (Self){ 2 };
+    }
+}

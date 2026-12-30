@@ -17,13 +17,13 @@ namespace cove {
 namespace {
 
 /** The operator traits' operators (spec 8.8); each trait's first row gives its operator in messages. */
-constexpr std::array OPERATORS{
-    OperatorTrait{"==", "Eq", "equals", "", "", true},      OperatorTrait{"!=", "Eq", "equals", "!", "", true},
-    OperatorTrait{"<", "Ord", "compare", "(", " < 0)", true}, OperatorTrait{"<=", "Ord", "compare", "(", " <= 0)", true},
-    OperatorTrait{">", "Ord", "compare", "(", " > 0)", true}, OperatorTrait{">=", "Ord", "compare", "(", " >= 0)", true},
-    OperatorTrait{"+", "Add", "add", "", "", false},         OperatorTrait{"-", "Sub", "sub", "", "", false},
-    OperatorTrait{"*", "Mul", "mul", "", "", false},         OperatorTrait{"/", "Div", "div", "", "", false},
-};
+constexpr std::array<OperatorTrait, 10> OPERATORS{{
+    {"==", "==", "Eq", "equals", "", "", true},       {"!=", "!=", "Eq", "equals", "!", "", true},
+    {"<", ">", "Ord", "compare", "(", " < 0)", true}, {"<=", ">=", "Ord", "compare", "(", " <= 0)", true},
+    {">", "<", "Ord", "compare", "(", " > 0)", true}, {">=", "<=", "Ord", "compare", "(", " >= 0)", true},
+    {"+", "+", "Add", "add", "", "", false},          {"-", "", "Sub", "sub", "", "", false},
+    {"*", "*", "Mul", "mul", "", "", false},          {"/", "", "Div", "div", "", "", false},
+}};
 
 /** The symbol of `type`'s own impls: a struct's tag symbol, else its entry in type_symbols; null if none. */
 const Symbol *own_symbol(const ImplTable &table, const SemType *type) {
@@ -119,6 +119,8 @@ Symbol *named(const std::unordered_map<std::string, Symbol *> &functions, const 
 void add_unhidden(TypeFunctions &own, const TypeFunctions &shared) {
     own.methods.insert(shared.methods.begin(), shared.methods.end());  // insert keeps a name `own` has
     own.statics.insert(shared.statics.begin(), shared.statics.end());
+    std::ranges::copy(shared.operators, std::back_inserter(own.operators));
+    std::ranges::copy(shared.operators_from_right, std::back_inserter(own.operators_from_right));
 
     for (const TraitFunctions &trait : shared.traits) {
         auto mine = std::ranges::find(own.traits, trait.impl->trait,
@@ -326,7 +328,10 @@ const Symbol *hidden_function(const ImplTable &table, const Symbol &function) {
 const TraitFunctions *replaced_trait(const ImplTable &table, const ImplInfo &impl) {
     const TypeFunctions *shared = shared_of(table, impl);
 
-    return shared != nullptr && impl.trait != nullptr ? shared->implemented(*impl.trait) : nullptr;
+    // An operator between two types stands beside the shared impls of its trait (spec 8.8).
+    bool replaces = shared != nullptr && impl.trait != nullptr && impl.other == nullptr;
+
+    return replaces ? shared->implemented(*impl.trait) : nullptr;
 }
 
 std::vector<const SemType *> owner_arguments(const ImplInfo &impl, const SemType *type) {
@@ -450,13 +455,23 @@ const OperatorTrait *find_operator_trait(const Symbol &trait) {
     return in_std_ops(trait) && row != OPERATORS.end() ? &*row : nullptr;
 }
 
-std::string why_lacking(const SemType *type, const Symbol *trait) {
+std::string operator_only(const TypeFunctions &functions, const Symbol *trait, const std::string &function) {
+    auto found = std::ranges::find_if(functions.operators, [&](const ImplInfo *impl) {
+        return impl->trait == trait || impl->defined.contains(function);
+    });
+
+    return found == functions.operators.end() ? "" : ": its impl of '" + (*found)->trait->name + "' for two types " +
+                                                     "serves the operator only, no bound and no call by name";
+}
+
+std::string why_lacking(const ImplTable &table, const SemType *type, const Symbol *trait) {
     if (is_std(trait, "std::hash", "Hash") && is_arithmetic(type) && !is_integer(type) && !is_complex(type)) {
         return ": a floating-point type has no hash, as 0.0 equals -0.0, whose bits differ, and a NaN does not equal "
                "itself; use an integer, such as a price in cents, or, without NaN keys, a map or set of 'std::ordered'";
     }
 
-    return trait != nullptr && is_float_trait(*trait) ? ": only 'float' and 'double', unqualified, satisfy it" : "";
+    return trait != nullptr && is_float_trait(*trait) ? ": only 'float' and 'double', unqualified, satisfy it"
+                                                      : operator_only(functions_of(table, type), trait);
 }
 
 bool is_float_trait(const Symbol &trait) {

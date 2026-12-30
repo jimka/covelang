@@ -390,6 +390,7 @@ bool is_arithmetic(const SemType *type);  // is_integer, plus the real and compl
 bool is_complex(const SemType *type);     // `float _Complex`, `double _Complex`, `long double _Complex`
 bool is_bit_int(const SemType *type);     // `_BitInt(N)` and `unsigned _BitInt(N)`
 bool is_record(const SemType *type);      // struct or union
+bool is_struct(const SemType *type);      // a struct, an instance of a generic one included; false for null
 bool is_callable(const SemType *type);    // a function or a pointer to one
 
 /** A C struct or union with no definition: one a C file only declares, or one nothing declares (spec 2.4). */

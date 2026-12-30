@@ -139,3 +139,91 @@ int main() {
 $ cove check main.cove
 main.cove:5:25: error: argument 1 of 'compare' passes a text in quotes, but 'T' is 'char *', which 'Ord' compares by address; to compare texts, write 'ops::compare<Str>("b", "a")' (spec 8.3)
 [1]
+
+== compound-assignment-between-two-types
+-- main.cove
+import std::ops;
+
+struct Money {
+    long cents;
+}
+
+impl ops::Mul<long> for Money {
+    Self mul(const long *count) const {
+        return (Self){ self.cents * *count };
+    }
+}
+
+int main() {
+    Money price = { 250 };
+    price *= 3;
+    return 0;
+}
+$ cove check main.cove
+main.cove:15:11: error: '*=' takes two numbers, not 'struct Money' and 'int' (C23 6.5.17.3)
+[1]
+
+== generic-impl-for-two-types
+-- main.cove
+import std::ops;
+
+struct Pair<T> {
+    T a;
+    T b;
+}
+
+impl<T: ops::Add> ops::Add<T> for Pair<T> {
+    Self add(const T *more) const {
+        return (Self){ self.a + *more, self.b + *more };
+    }
+}
+
+int main() {
+    return 0;
+}
+$ cove check main.cove
+main.cove:8:1: error: an impl of 'Add' for two types cannot be generic yet: write one for each instance, such as 'Pair<int>' (spec 8.8)
+[1]
+
+== operator-bound-with-arguments
+-- main.cove
+import std::ops;
+
+T thrice<T: ops::Mul<long>>(T value) {
+    return value * 3;
+}
+
+int main() {
+    return 0;
+}
+$ cove check main.cove
+main.cove:3:13: error: a bound on 'Mul' from std::ops takes no type arguments yet: its operator takes two values of one type (spec 8.7)
+main.cove:4:18: error: both operands of '*' must have type 'T' (spec 8.8)
+[1]
+
+== number-of-a-packed-struct
+-- main.cove
+import std::ops;
+
+struct Money {
+    long cents;
+}
+
+struct [[gnu::packed]] Line {
+    char kind;
+    long count;
+}
+
+impl ops::Mul<long> for Money {
+    Self mul(const long *count) const {
+        return (Self){ self.cents * *count };
+    }
+}
+
+int main() {
+    Money price = { 250 };
+    Line line = { 'a', 3 };
+    return (price * line.count).cents == 750 ? 0 : 1;
+}
+$ cove build main.cove
+main.cove:21:...: warning: taking address of packed member 'count' of class or structure 'main__Line' may result in an unaligned pointer value [-Waddress-of-packed-member]

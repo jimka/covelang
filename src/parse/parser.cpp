@@ -244,7 +244,8 @@ bool parse_module_expressions(Module &module, const TypeOracle &oracle) {
 Parser::Parser(Module &module, const TypeOracle &oracle)
     : _ast(module.ast), _tokens(module.tokens), _skipped(module.skipped_tokens), _oracle(oracle),
       _marks(module.token_marks), _type_words(module.type_words),
-      _attribute_arguments(module.attribute_arguments), _in_test_file(module.is_test_file) {
+      _attribute_arguments(module.attribute_arguments), _in_test_file(module.is_test_file),
+      _is_std_ops(module.name == "std::ops") {
     _marks.resize(_tokens.size());  // a module's later parsers keep its marks
 }
 
@@ -1184,6 +1185,11 @@ Attribute Parser::parse_attribute(AttributePlace place) {
                         "to give each function it receives a copy of the generic (spec 8.1)");
     }
 
+    if (attr.spelling == "commutative" &&
+        (place != AttributePlace::Declaration || _impl == nullptr || !_impl->is_trait_impl())) {
+        error(attr.loc, COMMUTATIVE_PLACE_ERROR);
+    }
+
     if (attr.spelling == "cpu" && place != AttributePlace::Declaration) {
         error(attr.loc, CPU_PLACE_ERROR);
     }
@@ -1214,9 +1220,9 @@ Attribute Parser::parse_attribute(AttributePlace place) {
     // A C compiler ignores an unknown attribute with a warning, so a misspelled [[tset]] would be silent.
     if (attr.prefix.empty() && !is_cove_attribute(attr) && find_word(WordKind::Attribute, attr.name) == nullptr) {
         error(attr.loc, "unknown attribute '" + attr.spelling + "': Cove's are export, discardable, inline, test, "
-                        "bench, exact and cpu, C23's deprecated, fallthrough, maybe_unused, nodiscard, noreturn, "
-                        "unsequenced and reproducible; a compiler's own takes its prefix, as gnu::cold does "
-                        "(spec 7.1)");
+                        "bench, exact, cpu and commutative, C23's deprecated, fallthrough, maybe_unused, "
+                        "nodiscard, noreturn, unsequenced and reproducible; a compiler's own takes its prefix, as "
+                        "gnu::cold does (spec 7.1)");
     }
 
     if (accept("(")) {

@@ -1628,7 +1628,9 @@ const SemType *Checker::binary_type(Expr *expr) {
     const SemType *self = entry != nullptr ? operator_struct(left, right) : nullptr;
 
     if (self != nullptr) {
-        return struct_operator_type(expr, *entry, self);
+        const SemType *type = two_type_operator(expr, *entry, self);
+
+        return type != nullptr ? type : struct_operator_type(expr, *entry, self);
     }
 
     if (reject_type_parameter(lhs, rhs, expr->loc, "'" + op + "'")) {
@@ -1652,6 +1654,16 @@ const SemType *Checker::binary_type(Expr *expr) {
     }
 
     return lanes ? vector_operator_type(expr, left, right) : type;
+}
+
+/** The end of an error about the number `value`, which an operator does not convert to `to`: why, and the cast. */
+std::string Checker::needs_cast(const Expr *value, const SemType *to) {
+    const SemType *type = integer_type_of(_types.without_quals(value->sem));
+    std::string why = holds_param(type) ? ", as a type parameter converts only to and from itself"
+                                        : ", as its value may change";
+
+    return " by itself" + (holds_every_value(to, type) ? "" : why) + "; a cast converts it" +
+           cast_example(value, source_type(_program, *_at.module, to));
 }
 
 /**
@@ -1690,11 +1702,7 @@ const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, co
         if (!shifts && is_arithmetic(type) && !holds_param(vector) && !fits_lanes(scalar, vector->base) &&
             as_c_reads(nullptr, "a scalar") == nullptr) {
             error(expr->loc, "'" + op + "' does not convert the '" + describe_type(type) + "' to the lane type of '" +
-                                 describe_type(vector) + "' by itself" +
-                                 (holds_every_value(vector->base, type) ? "" : ", as its value may change") +
-                                 "; a cast converts it" +
-                                 cast_example(scalar, source_type(_program, *_at.module, vector->base)) +
-                                 " (spec 7.11)");
+                                 describe_type(vector) + "'" + needs_cast(scalar, vector->base) + " (spec 7.11)");
 
             return _types.unknown();
         }
@@ -2879,7 +2887,8 @@ MemberLookup Checker::find_member(Expr *member, bool called, bool expands) {
             // The trait that gives an `int` a method of the name may tell why this type has none.
             const Symbol *of_int = lookup_impl_member(_types.builtin(BuiltinKind::Int), name).function;
             error(loc, "'" + describe_type(object) + "' has no method named '" + name + "'" +
-                           why_lacking(target, of_int != nullptr ? of_int->impl->trait : nullptr) + " (spec 3.8)");
+                           why_lacking(_impls, target, of_int != nullptr ? of_int->impl->trait : nullptr) +
+                           " (spec 3.8)");
             suggest_member(member->access->member, target, use);
         } else if (member->op == "." && target->kind == SemKind::Vector) {
             error(loc, "'." + name + "' is neither a swizzle, written with 'x', 'y', 'z' and 'w', nor a "
@@ -3217,7 +3226,9 @@ void Checker::report_member_lookup(const Ident &member, const SemType *target, c
 
     if (found.outcome == MemberLookup::Outcome::NotFound) {
         std::vector<std::string> modules = method_modules(member, target, access, use);
-        error_out_of_scope(*_at.module, member.loc, "'" + record + "' has no member named '" + member.name + "'",
+        error_out_of_scope(*_at.module, member.loc,
+                           "'" + record + "' has no member named '" + member.name + "'" +
+                               operator_only(functions_of(_impls, target), nullptr, member.name),
                            member.name, modules);
 
         if (access != nullptr) {

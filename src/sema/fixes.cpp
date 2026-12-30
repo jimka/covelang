@@ -197,7 +197,7 @@ struct DeclarationWriter {
 
         for (size_t i = 0; i < params.size(); i++) {
             if (&params[i] == path.to.type_param()) {
-                return trait_args[i];
+                return i < trait_args.size() ? trait_args[i] : "Self";  // left out, its default (spec 8.2)
             }
         }
 

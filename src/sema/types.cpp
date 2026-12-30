@@ -1206,6 +1206,10 @@ bool is_record(const SemType *type) {
     return type->kind == SemKind::Tag && type->tag->kind != TagKind::Enum;
 }
 
+bool is_struct(const SemType *type) {
+    return type != nullptr && type->kind == SemKind::Tag && type->tag->kind == TagKind::Struct;
+}
+
 bool is_callable(const SemType *type) {
     const SemType *called = type != nullptr && type->kind == SemKind::Pointer ? type->base : type;
 
@@ -1729,6 +1733,11 @@ Substitution bind_type_params(const std::vector<TypeParam> &params, const std::v
 Substitution bind_trait_params(const TraitDecl &trait, const SemType *self, const std::vector<const SemType *> &args) {
     Substitution substitution = bind_type_params(trait.type_params, args);
     substitution[&trait.self_param] = self;
+
+    // A parameter left out has its default, which is `Self` (spec 8.2).
+    for (size_t i = args.size(); i < trait.type_params.size(); i++) {
+        substitution[&trait.type_params[i]] = self;
+    }
 
     return substitution;
 }

@@ -5899,7 +5899,7 @@ Fields:
 
 - [`T<4> v`](#Quat.v): (x, y, z, w); public, so a quaternion uploads or swizzles as its vector
 
-Impls: [`impl<T: ops::Float> Quat<T>`](#impl-T-ops.Float-Quat-T), [`impl Quatf`](#impl-Quatf), [`impl Quatd`](#impl-Quatd), [`impl<T: ops::Float> ops::Mul for Quat<T>`](#impl-T-ops.Float-ops.Mul-for-Quat-T), [`impl ops::Mul for Quatf`](#impl-ops.Mul-for-Quatf), [`impl ops::Mul for Quatd`](#impl-ops.Mul-for-Quatd).
+Impls: [`impl<T: ops::Float> Quat<T>`](#impl-T-ops.Float-Quat-T), [`impl Quatf`](#impl-Quatf), [`impl Quatd`](#impl-Quatd), [`impl<T: ops::Float> ops::Mul for Quat<T>`](#impl-T-ops.Float-ops.Mul-for-Quat-T), [`impl ops::Mul for Quatf`](#impl-ops.Mul-for-Quatf), [`impl ops::Mul for Quatd`](#impl-ops.Mul-for-Quatd), [`impl ops::Mul<Vec3f, Vec3f> for Quatf`](#impl-ops.Mul-Vec3f-Vec3f-for-Quatf), [`impl ops::Mul<Vec3d, Vec3d> for Quatd`](#impl-ops.Mul-Vec3d-Vec3d-for-Quatd).
 
 [lib/std/math.cove:3479](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3479)
 
@@ -5921,7 +5921,7 @@ typedef Quat<float> Quatf
 
 the quaternion of floats, in one Vec4f
 
-Impls: [`impl<T: ops::Float> Quat<T>`](#impl-T-ops.Float-Quat-T), [`impl Quatf`](#impl-Quatf), [`impl ops::Mul for Quatf`](#impl-ops.Mul-for-Quatf).
+Impls: [`impl<T: ops::Float> Quat<T>`](#impl-T-ops.Float-Quat-T), [`impl Quatf`](#impl-Quatf), [`impl ops::Mul for Quatf`](#impl-ops.Mul-for-Quatf), [`impl ops::Mul<Vec3f, Vec3f> for Quatf`](#impl-ops.Mul-Vec3f-Vec3f-for-Quatf).
 
 [lib/std/math.cove:3483](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3483)
 
@@ -5933,7 +5933,7 @@ typedef Quat<double> Quatd
 
 the quaternion of doubles, in one Vec4d
 
-Impls: [`impl<T: ops::Float> Quat<T>`](#impl-T-ops.Float-Quat-T), [`impl Quatd`](#impl-Quatd), [`impl ops::Mul for Quatd`](#impl-ops.Mul-for-Quatd).
+Impls: [`impl<T: ops::Float> Quat<T>`](#impl-T-ops.Float-Quat-T), [`impl Quatd`](#impl-Quatd), [`impl ops::Mul for Quatd`](#impl-ops.Mul-for-Quatd), [`impl ops::Mul<Vec3d, Vec3d> for Quatd`](#impl-ops.Mul-Vec3d-Vec3d-for-Quatd).
 
 [lib/std/math.cove:3484](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3484)
 
@@ -6604,7 +6604,7 @@ Parameters:
 
 Returns:
 
-- `Self`: the product.
+- `Result`: the product.
 
 Cost:  
 The impl's function, whose cost the impl decides. `*` calls it directly, and the C compiler can inline it. Each
@@ -6674,7 +6674,7 @@ Parameters:
 
 Returns:
 
-- `Self`: the product.
+- `Result`: the product.
 
 Cost:  
 The impl's function, whose cost the impl decides. `*` calls it directly, and the C compiler can inline it. Each
@@ -6744,7 +6744,7 @@ Parameters:
 
 Returns:
 
-- `Self`: the product.
+- `Result`: the product.
 
 Cost:  
 The impl's function, whose cost the impl decides. `*` calls it directly, and the C compiler can inline it. Each
@@ -6788,3 +6788,143 @@ int main() {
 ```
 
 [lib/std/math.cove:4205](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4205)
+
+## <a id="impl-ops.Mul-Vec3f-Vec3f-for-Quatf"></a>`impl ops::Mul<Vec3f, Vec3f> for Quatf`
+
+[lib/std/math.cove:4219](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4219)
+
+### <a id="Quatf.Mul.mul-2"></a>`Quatf::Mul::mul`
+
+```cove
+inline Vec3f mul(const Vec3f *point) const
+```
+
+`point` rotated by `self`: `q * point` is `q.rotate(point)`, so `q * r * point` applies `r` first.
+
+Cost:  
+What [`rotate`](#Quat.rotate) costs.
+
+From `Mul::mul`:
+
+This value times another; `*` calls it.
+
+Parameters:
+
+- `other`: the value to multiply by.
+
+Returns:
+
+- `Result`: the product.
+
+Cost:  
+The impl's function, whose cost the impl decides. `*` calls it directly, and the C compiler can inline it. Each
+operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
+`const`. A built-in type has no impl: its `*` is C's operator.
+
+Example:
+
+```cove
+import std::libc::assert;
+import std::ops;
+
+struct Ratio {
+    long top;
+    long bottom;
+}
+
+impl ops::Mul for Ratio {
+    Self mul(const Self *other) const {
+        return (Self){ self.top * other.top, self.bottom * other.bottom };
+    }
+}
+
+// `base` to the power of `n`, which is 1 or more, for any type with a `*`.
+T power<T: ops::Mul>(T base, int n) {
+    T result = base;
+
+    for (int i = 1; i < n; i++) {
+        result = result * base;    // calls mul for a Ratio, and is C's `*` for an int
+    }
+
+    return result;
+}
+
+int main() {
+    Ratio odds = power((Ratio){ 2, 3 }, 3);
+
+    assert(odds.top == 8 && odds.bottom == 27);
+    assert(power(2, 10) == 1024);
+}
+```
+
+[lib/std/math.cove:4226](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4226)
+
+## <a id="impl-ops.Mul-Vec3d-Vec3d-for-Quatd"></a>`impl ops::Mul<Vec3d, Vec3d> for Quatd`
+
+[lib/std/math.cove:4231](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4231)
+
+### <a id="Quatd.Mul.mul-2"></a>`Quatd::Mul::mul`
+
+```cove
+inline Vec3d mul(const Vec3d *point) const
+```
+
+`point` rotated by `self`: `q * point` is `q.rotate(point)`, so `q * r * point` applies `r` first.
+
+Cost:  
+What [`rotate`](#Quat.rotate) costs.
+
+From `Mul::mul`:
+
+This value times another; `*` calls it.
+
+Parameters:
+
+- `other`: the value to multiply by.
+
+Returns:
+
+- `Result`: the product.
+
+Cost:  
+The impl's function, whose cost the impl decides. `*` calls it directly, and the C compiler can inline it. Each
+operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
+`const`. A built-in type has no impl: its `*` is C's operator.
+
+Example:
+
+```cove
+import std::libc::assert;
+import std::ops;
+
+struct Ratio {
+    long top;
+    long bottom;
+}
+
+impl ops::Mul for Ratio {
+    Self mul(const Self *other) const {
+        return (Self){ self.top * other.top, self.bottom * other.bottom };
+    }
+}
+
+// `base` to the power of `n`, which is 1 or more, for any type with a `*`.
+T power<T: ops::Mul>(T base, int n) {
+    T result = base;
+
+    for (int i = 1; i < n; i++) {
+        result = result * base;    // calls mul for a Ratio, and is C's `*` for an int
+    }
+
+    return result;
+}
+
+int main() {
+    Ratio odds = power((Ratio){ 2, 3 }, 3);
+
+    assert(odds.top == 8 && odds.bottom == 27);
+    assert(power(2, 10) == 1024);
+}
+```
+
+[lib/std/math.cove:4238](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4238)

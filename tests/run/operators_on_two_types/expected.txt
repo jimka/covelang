@@ -1,0 +1,23 @@
+number: 750 750 1000 500
+number first: 750 750 28
+comparisons: 101010
+number first: 100101
+variable first: 01
+enum: 7500
+Str: 1110
+struct: 50 50 200
+double: 250 50
+beside its own: 400
+instance: 1500 1500
+vector: 1250
+matrix: 1250 2500 10
+pointer: 1500
+own type: 243 -243
+with one type's: 264
+through a pointer: 750 750
+on an instance: 6 7
+on a C struct: 12 12
+exact: 1 2
+copied: 18 20 30 30
+generic: 500 500
+inlined: 50

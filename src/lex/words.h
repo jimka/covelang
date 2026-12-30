@@ -1443,6 +1443,30 @@ int main() {
     assert(place == 2);
 }
 )cove"},
+    {WordKind::CoveAttribute, "commutative",
+     "`[[commutative]]` on the `add` or `mul` of an operator between two types makes it serve both orders: `3 * price` "
+     "calls the function of `price * 3`. Without it, the other order is an error.\n"
+     "See: [spec 8.8](https://covelang.org/spec/8-generics/#88-operator-traits).",
+     R"cove(
+import std::libc::assert;
+import std::ops;
+
+struct Money {
+    long cents;
+}
+
+impl ops::Mul<long> for Money {
+    [[commutative]] Self mul(const long *count) const {
+        return (Self){ self.cents * *count };
+    }
+}
+
+int main() {
+    Money price = { 250 };
+
+    assert((3 * price).cents == 750);    // calls the `mul` of `price * 3`
+}
+)cove"},
     {WordKind::CoveAttribute, "inline",
      "`[[inline]]` before a statement inlines every call of a Cove function in it, nested calls included, where "
      "`inline` on a function is only a hint. The callee need not be `inline`, and may be generic.\n"

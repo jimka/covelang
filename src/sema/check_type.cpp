@@ -230,6 +230,12 @@ void Checker::lower_trait_arguments() {
         module->ast.each_type_param_list([&](std::span<TypeParam> params) {
             for (TypeParam &param : params) {
                 for (NamePath &bound : param.bounds) {
+                    if (!bound.type_args.empty() && bound.to.sym() != nullptr &&
+                        find_operator_trait(*bound.to.sym()) != nullptr) {
+                        error(bound.loc(), "a bound on '" + bound.to.sym()->name + "' from std::ops takes no type " +
+                                               "arguments yet: its operator takes two values of one type (spec 8.7)");
+                    }
+
                     lower_trait_list(bound, _types.type_param(param));
                     mark_key_form(bound, params);
                 }
@@ -320,7 +326,7 @@ void Checker::check_bounds(std::span<const TypeParam> params, const std::vector<
             about.insert(about.end(), required.begin(), required.end());
             error(loc, "'" + describe_type(args[i]) + "' does not satisfy the bound '" + trait->name +
                            spelled_args(required) + "' of type parameter '" + params[i].name.name + "' of '" +
-                           generic + "'" + why_lacking(args[i], trait) +
+                           generic + "'" + why_lacking(_impls, args[i], trait) +
                            (other ? ": it implements '" + trait->name + spelled_args(*implemented) + "'" : "") +
                            (_impls.cut_off.empty() ? "" : ": " + _impls.cut_off) + " (spec 8.7)", about);
 

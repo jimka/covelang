@@ -27,12 +27,17 @@ The public declarations of [lib/std/ops.cove](https://github.com/jimka/covelang/
 ## <a id="Eq"></a>`Eq`
 
 ```cove
-trait Eq
+trait Eq<Other = Self>
 ```
 
 A type whose values compare for equality: `==` calls [`equals`](#Eq.equals), and `!=` negates it, with an operand of the type, the
 other converted to it, and a generic body bounded by `Eq` may use both on a `T`. Arithmetic types, enums and pointers
 satisfy it, with no impl.
+
+Type parameters:
+
+- `Other`: the type of the other operand. `Self`, this type, when an impl leaves it out; another type, as in
+`impl ops::Eq<int> for Money`, gives the comparisons between the two, in both orders.
 
 Example:
 
@@ -53,12 +58,12 @@ impl ops::Eq for Key {
 
 Impls: [`impl ops::Eq for BitSet`](bitset.md#impl-ops.Eq-for-BitSet), [`impl<T, I: Index> ops::Eq for Ref<T, I>`](mem/arena.md#impl-T-I-Index-ops.Eq-for-Ref-T-I), [`impl<T, I: Index> ops::Eq for Handle<T, I>`](pool.md#impl-T-I-Index-ops.Eq-for-Handle-T-I), [`impl ops::Eq for Str`](string.md#impl-ops.Eq-for-Str), [`impl ops::Eq for String`](string.md#impl-ops.Eq-for-String).
 
-[lib/std/ops.cove:49](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L49)
+[lib/std/ops.cove:53](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L53)
 
 ### <a id="Eq.equals"></a>`Eq::equals`
 
 ```cove
-bool equals(const Self *other) const
+bool equals(const Other *other) const
 ```
 
 Whether this value equals another; `==` calls it and `!=` negates it.
@@ -92,17 +97,22 @@ assert(typed.equals(&stored));    // the bytes are compared, not the addresses
 assert(typed == stored);          // calls equals
 ```
 
-[lib/std/ops.cove:79](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L79)
+[lib/std/ops.cove:83](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L83)
 
 ## <a id="Ord"></a>`Ord`
 
 ```cove
-trait Ord
+trait Ord<Other = Self>
 ```
 
 A type whose values are ordered: `<`, `<=`, `>` and `>=` compare the result of [`compare`](#Ord.compare) with 0, with an operand of
 the type, the other converted to it, and a generic body bounded by `Ord` may use them on a `T`. Arithmetic types,
 enums and object pointers satisfy it, with no impl.
+
+Type parameters:
+
+- `Other`: the type of the other operand. `Self`, this type, when an impl leaves it out; another type, as in
+`impl ops::Ord<int> for Money`, gives the comparisons between the two, in both orders.
 
 Example:
 
@@ -127,12 +137,12 @@ impl ops::Ord for Key {
 
 Impls: [`impl<T: ops::Ord> ops::Ord for Reverse<T>`](heap.md#impl-T-ops.Ord-ops.Ord-for-Reverse-T), [`impl ops::Ord for Str`](string.md#impl-ops.Ord-for-Str), [`impl ops::Ord for String`](string.md#impl-ops.Ord-for-String).
 
-[lib/std/ops.cove:107](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L107)
+[lib/std/ops.cove:115](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L115)
 
 ### <a id="Ord.compare"></a>`Ord::compare`
 
 ```cove
-int compare(const Self *other) const
+int compare(const Other *other) const
 ```
 
 How this value orders against another; `<`, `<=`, `>` and `>=` compare its result with 0.
@@ -169,7 +179,7 @@ assert(offered > installed);
 assert(installed.compare(&installed) == 0);
 ```
 
-[lib/std/ops.cove:140](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L140)
+[lib/std/ops.cove:148](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L148)
 
 ## <a id="compare"></a>`compare`
 
@@ -229,7 +239,7 @@ int main() {
 }
 ```
 
-[lib/std/ops.cove:192](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L192)
+[lib/std/ops.cove:200](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L200)
 
 ## <a id="Key"></a>`Key`
 
@@ -270,7 +280,7 @@ impl ops::Key<Str> for Name {
 
 Impls: [`impl ops::Key<Str> for String`](string.md#impl-ops.Key-Str-for-String), [`impl ops::Key<Str> for Utf8`](text/utf8.md#impl-ops.Key-Str-for-Utf8).
 
-[lib/std/ops.cove:226](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L226)
+[lib/std/ops.cove:234](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L234)
 
 ### <a id="Key.key"></a>`Key::key`
 
@@ -303,7 +313,7 @@ assert(form == "ada");
 assert(form.data == owner.data());    // no bytes are copied
 ```
 
-[lib/std/ops.cove:251](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L251)
+[lib/std/ops.cove:259](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L259)
 
 ### <a id="Key.compare_key"></a>`Key::compare_key`
 
@@ -339,16 +349,22 @@ Str wanted = "mango";
 assert(middle.compare_key(&wanted) < 0);    // the search goes on after "kiwi", and no String is made of `wanted`
 ```
 
-[lib/std/ops.cove:279](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L279)
+[lib/std/ops.cove:287](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L287)
 
 ## <a id="Add"></a>`Add`
 
 ```cove
-trait Add
+trait Add<Other = Self, Result = Self>
 ```
 
 A type whose values combine with `+`, which calls [`add`](#Add.add); a generic body bounded by `Add` may use `+` on a `T`.
 Arithmetic types satisfy it, with no impl.
+
+Type parameters:
+
+- `Other`: the type of the right operand. `Self`, this type, when an impl leaves it out; another type, as in
+`impl ops::Add<int> for Money`, gives the operator between the two.
+- `Result`: the type of the sum. `Self` when an impl leaves it out.
 
 Example:
 
@@ -366,12 +382,12 @@ impl ops::Add for Fixed {
 }
 ```
 
-[lib/std/ops.cove:301](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L301)
+[lib/std/ops.cove:314](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L314)
 
 ### <a id="Add.add"></a>`Add::add`
 
 ```cove
-Self add(const Self *other) const
+Result add(const Other *other) const
 ```
 
 This value plus another; `+` calls it.
@@ -382,7 +398,7 @@ Parameters:
 
 Returns:
 
-- `Self`: the sum.
+- `Result`: the sum.
 
 Cost:  
 The impl's function, whose cost the impl decides. `+` calls it directly, and the C compiler can inline it. Each
@@ -427,16 +443,22 @@ int main() {
 }
 ```
 
-[lib/std/ops.cove:353](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L353)
+[lib/std/ops.cove:366](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L366)
 
 ## <a id="Sub"></a>`Sub`
 
 ```cove
-trait Sub
+trait Sub<Other = Self, Result = Self>
 ```
 
 A type whose values combine with `-`, which calls [`sub`](#Sub.sub); a generic body bounded by `Sub` may use `-` on a `T`.
 Arithmetic types satisfy it, with no impl.
+
+Type parameters:
+
+- `Other`: the type of the right operand. `Self`, this type, when an impl leaves it out; another type, as in
+`impl ops::Sub<int> for Money`, gives the operator between the two.
+- `Result`: the type of the difference. `Self` when an impl leaves it out.
 
 Example:
 
@@ -454,12 +476,14 @@ impl ops::Sub for Fixed {
 }
 ```
 
-[lib/std/ops.cove:375](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L375)
+Impls: [`impl ops::Sub<Instant, Duration> for Instant`](time.md#impl-ops.Sub-Instant-Duration-for-Instant), [`impl ops::Sub<Time, Duration> for Time`](time.md#impl-ops.Sub-Time-Duration-for-Time).
+
+[lib/std/ops.cove:393](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L393)
 
 ### <a id="Sub.sub"></a>`Sub::sub`
 
 ```cove
-Self sub(const Self *other) const
+Result sub(const Other *other) const
 ```
 
 This value minus another; `-` calls it.
@@ -470,7 +494,7 @@ Parameters:
 
 Returns:
 
-- `Self`: the difference.
+- `Result`: the difference.
 
 Cost:  
 The impl's function, whose cost the impl decides. `-` calls it directly, and the C compiler can inline it. Each
@@ -503,16 +527,22 @@ int main() {
 }
 ```
 
-[lib/std/ops.cove:415](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L415)
+[lib/std/ops.cove:433](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L433)
 
 ## <a id="Mul"></a>`Mul`
 
 ```cove
-trait Mul
+trait Mul<Other = Self, Result = Self>
 ```
 
 A type whose values combine with `*`, which calls [`mul`](#Mul.mul); a generic body bounded by `Mul` may use `*` on a `T`.
 Arithmetic types satisfy it, with no impl.
+
+Type parameters:
+
+- `Other`: the type of the right operand. `Self`, this type, when an impl leaves it out; another type, as in
+`impl ops::Mul<int> for Money`, gives the operator between the two.
+- `Result`: the type of the product. `Self` when an impl leaves it out.
 
 Example:
 
@@ -530,14 +560,14 @@ impl ops::Mul for Fixed {
 }
 ```
 
-Impls: [`impl<T: ops::Float> ops::Mul for Quat<T>`](math.md#impl-T-ops.Float-ops.Mul-for-Quat-T), [`impl ops::Mul for Quatf`](math.md#impl-ops.Mul-for-Quatf), [`impl ops::Mul for Quatd`](math.md#impl-ops.Mul-for-Quatd).
+Impls: [`impl<T: ops::Float> ops::Mul for Quat<T>`](math.md#impl-T-ops.Float-ops.Mul-for-Quat-T), [`impl ops::Mul for Quatf`](math.md#impl-ops.Mul-for-Quatf), [`impl ops::Mul for Quatd`](math.md#impl-ops.Mul-for-Quatd), [`impl ops::Mul<Vec3f, Vec3f> for Quatf`](math.md#impl-ops.Mul-Vec3f-Vec3f-for-Quatf), [`impl ops::Mul<Vec3d, Vec3d> for Quatd`](math.md#impl-ops.Mul-Vec3d-Vec3d-for-Quatd).
 
-[lib/std/ops.cove:437](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L437)
+[lib/std/ops.cove:460](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L460)
 
 ### <a id="Mul.mul"></a>`Mul::mul`
 
 ```cove
-Self mul(const Self *other) const
+Result mul(const Other *other) const
 ```
 
 This value times another; `*` calls it.
@@ -548,7 +578,7 @@ Parameters:
 
 Returns:
 
-- `Self`: the product.
+- `Result`: the product.
 
 Cost:  
 The impl's function, whose cost the impl decides. `*` calls it directly, and the C compiler can inline it. Each
@@ -591,16 +621,22 @@ int main() {
 }
 ```
 
-[lib/std/ops.cove:487](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L487)
+[lib/std/ops.cove:510](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L510)
 
 ## <a id="Div"></a>`Div`
 
 ```cove
-trait Div
+trait Div<Other = Self, Result = Self>
 ```
 
 A type whose values combine with `/`, which calls [`div`](#Div.div); a generic body bounded by `Div` may use `/` on a `T`.
 Arithmetic types satisfy it, with no impl.
+
+Type parameters:
+
+- `Other`: the type of the right operand. `Self`, this type, when an impl leaves it out; another type, as in
+`impl ops::Div<int> for Money`, gives the operator between the two.
+- `Result`: the type of the quotient. `Self` when an impl leaves it out.
 
 Example:
 
@@ -618,12 +654,12 @@ impl ops::Div for Fixed {
 }
 ```
 
-[lib/std/ops.cove:509](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L509)
+[lib/std/ops.cove:537](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L537)
 
 ### <a id="Div.div"></a>`Div::div`
 
 ```cove
-Self div(const Self *other) const
+Result div(const Other *other) const
 ```
 
 This value divided by another; `/` calls it.
@@ -634,7 +670,7 @@ Parameters:
 
 Returns:
 
-- `Self`: the quotient.
+- `Result`: the quotient.
 
 Cost:  
 The impl's function, whose cost the impl decides. `/` calls it directly, and the C compiler can inline it. Each
@@ -667,7 +703,7 @@ int main() {
 }
 ```
 
-[lib/std/ops.cove:549](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L549)
+[lib/std/ops.cove:577](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L577)
 
 ## <a id="Float"></a>`Float`
 
@@ -692,4 +728,4 @@ T lerp<T: ops::Float>(T a, T b, T t) {
 }
 ```
 
-[lib/std/ops.cove:569](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L569)
+[lib/std/ops.cove:597](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L597)

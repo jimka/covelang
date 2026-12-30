@@ -1,0 +1,135 @@
+// The errors of an operator with an impl for two types (spec 8.8): each says what the operands lack.
+import std::ops;
+import std::string { Str, String };
+import std::types;
+
+enum Color { RED = 2, GREEN }
+
+struct Rate {
+    double factor;
+}
+
+struct Weight {
+    int grams;
+}
+
+struct Money {
+    int64_t cents;
+}
+
+struct Wrap {
+    compose Money money;
+}
+
+struct Tag {
+    String name;
+}
+
+impl ops::Add for Money {
+    Self add(const Self *other) const {
+        return (Self){ self.cents + other.cents };
+    }
+}
+
+impl ops::Add<Weight> for Money {
+    Self add(const Weight *weight) const {
+        return (Self){ self.cents + weight.grams };
+    }
+}
+
+impl ops::Sub<int> for Money {
+    Self sub(const int *cents) const {
+        return (Self){ self.cents - *cents };
+    }
+}
+
+impl ops::Mul<int64_t> for Money {
+    [[commutative]] Self mul(const int64_t *count) const {
+        return (Self){ self.cents * *count };
+    }
+}
+
+impl ops::Mul<Rate> for Money {
+    /** The amount at a rate. */
+    inline Self mul(const Rate *rate) const {
+        return (Self){ (int64_t)((double)self.cents * rate.factor) };
+    }
+}
+
+impl ops::Eq for Money {
+    bool equals(const Self *other) const {
+        return self.cents == other.cents;
+    }
+}
+
+impl ops::Eq<int64_t> for Money {
+    bool equals(const int64_t *cents) const {
+        return self.cents == *cents;
+    }
+}
+
+impl ops::Add<int> for Rate {
+    Self add(const int *more) const {
+        return (Self){ self.factor + *more };
+    }
+}
+
+impl ops::Add<float> for Rate {
+    Self add(const float *more) const {
+        return (Self){ self.factor + *more };
+    }
+}
+
+impl ops::Eq<Str> for Tag {
+    bool equals(const Str *name) const {
+        return self.name == *name;
+    }
+}
+
+T twice<T: ops::Mul>(T value) {
+    return value * value;
+}
+
+long scaled<T: ops::Float>(Money price, T factor) {
+    return (price * factor).cents;
+}
+
+int main() {
+    Money price = { 250 };
+    Rate rate = { 0.5 };
+    Weight weight = { 3 };
+    Wrap wrap = { { 5 } };
+    Tag tag = {};
+    String name = {};
+    uint64_t big = 3;
+    Color color = GREEN;
+    bool once = true;
+
+    (void)(price * weight);
+    (void)(price / 2);
+    (void)(price * 2.5);
+    (void)(price * big);
+    (void)(price * color);
+    (void)(price * once);
+    (void)(2.5 * price);
+    (void)(rate * price);
+    (void)(5 - price);
+    (void)(5.5 - price);
+    (void)(rate + (short)2);
+    (void)(2 + rate);
+    (void)((short)2 + rate);
+    (void)(price * missing);
+    (void)(price + 2);
+    (void)(price == 2.5);
+    (void)(price == rate);
+    (void)(tag == name);
+    (void)(wrap * 3);
+    (void)price.mul(3);
+    (void)ops::Mul::mul(&price, 3);
+    (void)twice(price);
+    (void)rate.mul(3);
+    (void)twice(rate);
+    price *= 3;
+
+    return 0;
+}

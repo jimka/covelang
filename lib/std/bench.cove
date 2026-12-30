@@ -315,7 +315,7 @@ impl Bench {
         int v = self._variant;
 
         if (v >= 0) {
-            time::Duration elapsed = end.since(self._start);
+            time::Duration elapsed = end - self._start;
 
             if (self._calibrated == self._variants) {
                 self._times[v][self._taken / self._variants] = (double)elapsed / (double)self._n[v];

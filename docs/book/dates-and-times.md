@@ -33,7 +33,7 @@ int main() {
         return 1;
     }
 
-    time::Duration flight = landing.unix() - start.unix();
+    time::Duration flight = landing - start;
     int64_t minutes = flight / (60 * time::SECOND);
     io::printf("%lld h %lld min in the air\n", (long long)(minutes / 60),
                (long long)(minutes % 60));
@@ -74,7 +74,7 @@ Calculate with `Time`, and show people a `DateTime`.
 
 ## How long between them
 
-`landing.unix()` is the number inside the moment, in nanoseconds. You met those in [Tests and benchmarks](tests-and-benchmarks.md). The difference of two such numbers is a `time::Duration`, a whole number as well.
+`landing - start` is the time from the first moment to the second. It is a `time::Duration`, a whole number of nanoseconds. You met those in [Tests and benchmarks](tests-and-benchmarks.md).
 
 `time::SECOND` is one second, so `60 * time::SECOND` is a minute. `flight` divided by that is whole minutes.
 

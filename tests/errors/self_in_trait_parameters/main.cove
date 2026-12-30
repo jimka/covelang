@@ -1,0 +1,12 @@
+// Only std::ops' operator traits name Self before the trait's body, in their defaults (spec 8.2).
+trait Convert<T> {
+    T convert() const;
+}
+
+trait Sum<T: Convert<Self>> {
+    T sum() const;
+}
+
+int main() {
+    return 0;
+}

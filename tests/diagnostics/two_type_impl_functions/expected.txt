@@ -1,0 +1,4 @@
+main.cove:10:15: error: 'void' cannot be a type argument: it is void (spec 8.3)
+main.cove:12:12: error: a bound on 'Mul' from std::ops takes no type arguments yet: its operator takes two values of one type (spec 8.7)
+main.cove:8:33: error: 'add' does not match trait 'Add': the trait declares 'struct A (const struct A *, const int *)', this impl defines 'struct A (const struct A *, int)' (spec 3.3)
+main.cove:9:38: error: 'sub' does not match trait 'Sub': the trait declares 'int (const struct A *, const int *)', this impl defines 'struct A (const struct A *, const int *)' (spec 3.3)

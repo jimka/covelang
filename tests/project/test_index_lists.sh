@@ -162,8 +162,10 @@ told(BODY % TRIPLE)
 os.remove("added.cove")
 told(BODY % "(void)quadruple(1);")
 
-# The functions of a module's impls, by the type each impl is on, but for the `_` ones; the module changed since.
+# The functions of a module's impls, by the type each impl is on, but for the `_` ones and those of an operator between
+# two types, which no call names (spec 8.8); the module changed since.
 IMPLS = """import held { P };
+import std::ops;
 
 impl P {
     int m() const {
@@ -176,6 +178,16 @@ impl P {
 
     int _g() const {
         return 1;
+    }
+}
+
+struct Q {
+    int x;
+}
+
+impl ops::Mul<int> for Q {
+    Self mul(const int *n) const {
+        return (Self){ self.x * *n };
     }
 }
 """

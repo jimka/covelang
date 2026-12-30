@@ -1354,7 +1354,7 @@ private:
         if (scope == nullptr || !impl_in_scope(_module, *scope->module)) {
             error_out_of_scope(_module, path.loc(),
                                "'" + written_type(path, rest.size()) + "' does not implement trait '" + trait->name +
-                                   "'", name,
+                                   "'" + operator_only(functions, trait), name,
                                scope != nullptr ? std::vector{scope->module->name} : std::vector<std::string>{});
 
             return;

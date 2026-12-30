@@ -77,6 +77,16 @@ Operator traits (spec 8.8):
 - the `OperatorTrait` table in `src/sema/impls.cpp` (`find_operator`, `find_operator_trait` recognises `std::ops`'s traits by module and name, `find_operator_functions` a type's entry of one, `find_as_str_functions` its entry of std::string's `AsStr`);
 - `binary_type` sends an operator on a `T` to `bounded_operator_type` (O1, O2) and one with a struct operand, which `operator_struct` picks for it, to `struct_operator_type` (O3), which first asks `compared_struct` whether a comparison of string types compares `Str`s, making each other string operand its view by `view_as_str`, which makes the call `x.as_str()` (`made_expr`) with its `Callee` set to the `AsStr` impl's function, which `member_call_type` then calls without looking up the name, reporting at the value, naming the impl's module, an impl `impl_in_scope` does not find in scope, then converts the other operand to the struct by `convert_value`, and `record_operator` sets a `Method` `Callee` for a struct or a `Bound` one for a `T`, and how each operand is passed (`Expr::receiver`, `Expr::rhs_receiver`): by address when it is an lvalue qualified at most `const`, else copied.
 
+## Operators between two types
+
+Operators between two types (spec 8.8), in `src/sema/check_impl.cpp`:
+
+- `binary_type` first asks `two_type_operator`, which reads `TypeFunctions::operators` and `operators_from_right` of an operand's struct and returns null, for `struct_operator_type` to go on, where no impl for two types decides;
+- `impls_taking` gives the impls that take the operands at the narrowest `Fit` that has one: `Exact`, the types as they are, then `Lossless`, a number that `fits_lanes` or a literal that becomes a `Str`; a third, `AnyNumber`, is only asked to choose the error; a `TurnedImpl` says that an impl takes them in the other order, which `both_orders` allows;
+- `two_type_operator` adds to the `Callee` that `record_operator` makes `other_type`, the type a number converts to, and `turned`, for which the backend's `binary_text` passes the right operand as the receiver and prints the turned comparison (`OperatorTrait::turned`);
+- `report_no_impl` writes the errors, the note at each impl and the fix that adds `[[commutative]]`, and shares `needs_cast` with a vector's operators;
+- `operator_only`, which reads only the type's own impls, `operators`, ends the errors of a bound, a member and a call by name that only such an impl could have answered (`why_lacking`).
+
 ## Vector types
 
 Vector types (spec 7.11):

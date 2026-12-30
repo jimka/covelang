@@ -691,7 +691,7 @@ void Parser::reject_outer_param_names(const Decl &decl, const std::vector<TypePa
  * Parse `<A, B: Tr<int> = int>` after a generic function's, struct's or trait's name, or after `impl` (spec 3.3, 8.1,
  * 8.2, 8.6, 8.7); a default's or a bound's `>>` closes the list too.
  */
-std::vector<TypeParam> Parser::parse_type_params() {
+std::vector<TypeParam> Parser::parse_type_params(bool of_operators) {
     std::vector<TypeParam> params;
     mark(_pos, TokenRole::Angle);
     advance();
@@ -716,7 +716,7 @@ std::vector<TypeParam> Parser::parse_type_params() {
         }
 
         // A default, `I = uint32_t`, on a trailing parameter but the first (spec 8.2).
-        if (at("=") && params.size() == 1) {
+        if (at("=") && params.size() == 1 && !of_operators) {
             fatal(peek().loc, "the first type parameter takes no default: a generic is always named with at least one "
                               "type argument (spec 8.2)");
         } else if (accept("=")) {
@@ -915,17 +915,20 @@ DeclGroup *Parser::parse_trait() {
     trait->name = expect_declared_name("a trait name");
     trait->self_param.name = Ident{"Self", trait->name.loc};
 
-    if (at("<")) {
-        trait->type_params = parse_type_params();
-        reject_type_defaults(trait->type_params);
+    // std::ops' operator traits alone have defaults, `Self` each (spec 8.2, 8.8).
+    _self_scope = _is_std_ops ? SelfScope::Signature : SelfScope::None;
+    _trait = trait;
+
+    if (bool operators = _is_std_ops; at("<")) {
+        trait->type_params = parse_type_params(operators);
+        reject_type_defaults(operators ? std::vector<TypeParam>{} : trait->type_params);
     }
 
+    _self_scope = SelfScope::Signature;
     push_type_params(trait->type_params);
     trait->signature_end = previous_end_loc();
     mark(_pos, TokenRole::Block);
     expect("{", "to open the trait");
-    _self_scope = SelfScope::Signature;
-    _trait = trait;
 
     parse_items_until_brace(loc, "trait", trait->items,
                             [this] { return parse_impl_or_trait_function(DeclContext::Trait); });

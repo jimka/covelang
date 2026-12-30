@@ -969,7 +969,7 @@ impl Condition {
      * ```
      */
     bool wait_for(Mutex *mutex, time::Duration timeout) {
-        int64_t now = time::Instant::now().since((time::Instant){});
+        int64_t now = time::Instant::now() - (time::Instant){};
         int64_t deadline = timeout <= 0 ? now : timeout > INT64_MAX - now ? INT64_MAX : now + timeout;
         struct timespec at = { deadline / time::SECOND, deadline % time::SECOND };
 

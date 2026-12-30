@@ -1,0 +1,17 @@
+import std::ops;
+
+struct Money {
+    long cents;
+}
+
+// Reported here alone, whichever way the operator meets the impl.
+impl ops::Mul<int> for Money {
+}
+
+int main() {
+    Money price = { 250 };
+    Money twice = price * 2;
+    Money same = 2 * price;
+
+    return twice.cents == same.cents ? 0 : 1;
+}

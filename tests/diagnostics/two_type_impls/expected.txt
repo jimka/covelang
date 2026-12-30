@@ -1,0 +1,24 @@
+main.cove:44:3: error: '[[commutative]]' goes before 'add' or 'mul' in an impl of 'Add' or 'Mul' from std::ops for two types, as in 'impl ops::Mul<int> for Money' (spec 8.8)
+main.cove:47:10: error: '[[commutative]]' goes before 'add' or 'mul' in an impl of 'Add' or 'Mul' from std::ops for two types, as in 'impl ops::Mul<int> for Money' (spec 8.8)
+main.cove:51:12: error: '[[commutative]]' goes before 'add' or 'mul' in an impl of 'Add' or 'Mul' from std::ops for two types, as in 'impl ops::Mul<int> for Money' (spec 8.8)
+main.cove:23:1: error: 'Mul<struct B>' for 'struct A' and 'Mul<struct A>' for 'struct B' serve the same operands: a '[[commutative]]' one serves both orders (spec 8.8)
+main.cove:22:1: note: previous impl is here
+main.cove:25:1: error: 'Eq<struct B>' for 'struct A' and 'Eq<struct A>' for 'struct B' serve the same operands: a comparison serves both orders (spec 8.8)
+main.cove:24:1: note: previous impl is here
+main.cove:30:1: error: 'A' already implements trait 'Sub<struct B>' (spec 3.3)
+main.cove:29:1: note: previous impl is here
+main.cove:33:1: error: 'Add<struct A>' for 'struct A' and 'Add' for 'struct A' serve the same operands (spec 8.8)
+main.cove:32:1: note: previous impl is here
+main.cove:35:1: error: 'A' already implements trait 'Add<int>' (spec 3.3)
+main.cove:34:1: note: previous impl is here
+main.cove:36:1: error: 'Div<struct A>' for 'struct A' is written 'Div', without type arguments (spec 8.8)
+main.cove:37:1: error: 'Div<struct A>' for 'struct A' is written 'Div', without type arguments (spec 8.8)
+main.cove:39:1: error: 'Mul<int>' for 'double' needs a struct among its two types: C defines the operators of the others (spec 8.8)
+main.cove:40:1: error: an impl of 'Add' for two types cannot be generic yet: write one for each instance, such as 'Pair<int>' (spec 8.8)
+main.cove:41:15: error: this impl's head names 'Missing', which is not a declared type (spec 8.6)
+main.cove:42:15: error: this impl's head names a type that neither a default nor an impl on one instance takes: only built-in types other than bit-precise ones, structs, unions and enums, instances, pointers to these, Cove typedefs of them and C typedefs (spec 8.6)
+main.cove:52:22: error: '[[commutative]]' goes before 'add' or 'mul' in an impl of 'Add' or 'Mul' from std::ops for two types, as in 'impl ops::Mul<int> for Money' (spec 8.8)
+main.cove:53:25: error: '[[commutative]]' goes before 'add' or 'mul' in an impl of 'Add' or 'Mul' from std::ops for two types, as in 'impl ops::Mul<int> for Money' (spec 8.8)
+main.cove:54:33: error: '[[commutative]]' goes before 'add' or 'mul' in an impl of 'Add' or 'Mul' from std::ops for two types, as in 'impl ops::Mul<int> for Money' (spec 8.8)
+main.cove:55:33: error: '[[commutative]]' goes before 'add' or 'mul' in an impl of 'Add' or 'Mul' from std::ops for two types, as in 'impl ops::Mul<int> for Money' (spec 8.8)
+other.cove:4:1: error: impl of trait 'Mul<int>' for 'struct Own' must be in the module that declares one of the two types (spec 3.5)
