@@ -246,7 +246,7 @@ for (size_t i = 0; i < 4; i++) {
 assert(warm.len() == 2 && warm[1] == 25);
 ```
 
-Impls: [`impl<T> List<T>`](#impl-T-List-T).
+Impls: [`impl List<Str>`](cli.md#impl-List-Str), [`impl<T> List<T>`](#impl-T-List-T).
 
 [lib/std/list.cove:208](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L208)
 

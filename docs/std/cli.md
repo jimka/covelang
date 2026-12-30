@@ -128,6 +128,11 @@ the walk, so `next()` then returns false. With nothing left, it returns an empty
 a program passes everything after a file name on to another program, as `cove run FILE args` does: with
 `run tool.cove -v -- x`, after `next()` gives `tool.cove`, `rest()` holds `-v`, `--` and `x`.
 
+To run what `rest()` gives with [`os::run`](os.md), append it to a `List<Str>`:
+`Error e = command.extend_args(args.rest());`. The `Str`s still point into `argv`. `extend_args` is a method that
+`std::cli` adds to `List<Str>`. It also takes the slice that `Item::rest` sets, as `repeat.cove`
+[below](#stdcliparser) shows.
+
 ## What the program keeps
 
 `Args` holds no list of options and writes no text, unlike [`Parser`](#stdcliparser). With `Args`, these stay the
@@ -153,8 +158,11 @@ an exit status and whether to go on.
 
 ```cove
 // repeat.cove
+import std::cli;
+import std::cli::parser { Error, Item, Parser, Slice, Str };
 import std::io;
-import std::cli::parser { Item, Parser, Slice };
+import std::list { List };
+import std::os;
 import std::types { int64_t };
 
 int main(int argc, char **argv) {
@@ -163,7 +171,7 @@ int main(int argc, char **argv) {
     Slice<char *> program = {};
     Item items[] = {
         Item::option("-n --times", &times, .value = "N", .help = "how many times to run it"),
-        Item::flag("-q --quiet", &quiet, .help = "print nothing"),
+        Item::flag("-q --quiet", &quiet, .help = "print only the program's output"),
         Item::rest("program", &program, .help = "the program and its arguments", .required = true),
     };
     Parser repeat = { .name = "repeat", .about = "Runs a program several times.", .items = items };
@@ -173,15 +181,30 @@ int main(int argc, char **argv) {
         return status;
     }
 
-    if (!quiet) {
-        io::printf("%s with %zu arguments, %lld times\n", program[0], program.len - 1, (long long)times);
+    List<Str> command = {};
+    defer command.free();
+    Error e = command.extend_args(program);
+
+    for (int64_t i = 1; i <= times && !e.failed(); i++) {
+        if (!quiet) {
+            io::printf("run %lld\n", (long long)i);
+        }
+
+        _, e = os::run(command[:]);    // how the program ended does not matter here
+    }
+
+    if (e.failed()) {
+        stderr.printf("repeat: %s: %s\n", program[0], e.message());
+
+        return 1;
     }
 
     return 0;
 }
 ```
 
-`repeat -n 3 make -j 4 all` prints `make with 3 arguments, 3 times`. `repeat --help` prints this:
+`repeat -n 3 make -j 4 all` runs `make -j 4 all` three times, and prints `run 1`, `run 2` and `run 3` before the runs.
+`repeat --help` prints this:
 
 ```text
 usage: repeat [options] <program>...
@@ -193,7 +216,7 @@ arguments:
 
 options:
   -n, --times N     how many times to run it
-  -q, --quiet       print nothing
+  -q, --quiet       print only the program's output
   -h, --help        print this help
 ```
 

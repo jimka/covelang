@@ -30,10 +30,10 @@ The public declarations of [lib/std/cli.cove](https://github.com/jimka/covelang/
 It passes on:
 
 ```cove
-export { Str, Slice, size_t };
+export { Str, Slice, Error, size_t };
 ```
 
-The names it passes on from other modules: [`Slice`](slice.md#Slice), [`Str`](string.md#Str).
+The names it passes on from other modules: [`Error`](error.md#Error), [`Slice`](slice.md#Slice), [`Str`](string.md#Str).
 
 ## <a id="Arg"></a>`Arg`
 
@@ -68,7 +68,7 @@ Fields:
 - [`bool is_option`](#Arg.is_option): starts with `-`, is longer than that, and no `--` came before it
 - [`size_t index`](#Arg.index): its index in `argv`: 1 for the first argument after the program's name
 
-[lib/std/cli.cove:57](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L57)
+[lib/std/cli.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L60)
 
 ### <a id="Arg.text"></a>`Arg.text`
 
@@ -78,7 +78,7 @@ Str text
 
 the argument as given, dashes included; it points into `argv`
 
-[lib/std/cli.cove:58](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L58)
+[lib/std/cli.cove:61](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L61)
 
 ### <a id="Arg.is_option"></a>`Arg.is_option`
 
@@ -88,7 +88,7 @@ bool is_option
 
 starts with `-`, is longer than that, and no `--` came before it
 
-[lib/std/cli.cove:59](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L59)
+[lib/std/cli.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L62)
 
 ### <a id="Arg.index"></a>`Arg.index`
 
@@ -98,7 +98,7 @@ size_t index
 
 its index in `argv`: 1 for the first argument after the program's name
 
-[lib/std/cli.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L60)
+[lib/std/cli.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L63)
 
 ## <a id="Args"></a>`Args`
 
@@ -139,11 +139,11 @@ assert(file == "-draft.txt");    // no option, as it comes after `--`
 
 Impls: [`impl Args`](#impl-Args).
 
-[lib/std/cli.cove:94](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L94)
+[lib/std/cli.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L97)
 
 ## <a id="impl-Args"></a>`impl Args`
 
-[lib/std/cli.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L101)
+[lib/std/cli.cove:104](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L104)
 
 ### <a id="Args.make"></a>`Args::make`
 
@@ -190,7 +190,7 @@ int main() {
 }
 ```
 
-[lib/std/cli.cove:139](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L139)
+[lib/std/cli.cove:142](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L142)
 
 ### <a id="Args.next"></a>`Args::next`
 
@@ -234,7 +234,7 @@ while (args.next(&arg)) {
 assert(level == 9 && from_input);
 ```
 
-[lib/std/cli.cove:177](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L177)
+[lib/std/cli.cove:180](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L180)
 
 ### <a id="Args.value"></a>`Args::value`
 
@@ -278,7 +278,7 @@ assert(output == "app");
 assert(missing == 1);
 ```
 
-[lib/std/cli.cove:227](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L227)
+[lib/std/cli.cove:230](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L230)
 
 ### <a id="Args.rest"></a>`Args::rest`
 
@@ -315,4 +315,50 @@ bool more = args.next(&tool);
 assert(!more);    // the walk is over
 ```
 
-[lib/std/cli.cove:266](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L266)
+[lib/std/cli.cove:269](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L269)
+
+## <a id="impl-List-Str"></a>`impl List<Str>`
+
+[lib/std/cli.cove:281](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L281)
+
+### <a id="List.extend_args"></a>`List::extend_args`
+
+```cove
+Error extend_args(Slice<char *const> args)
+```
+
+Appends arguments as [`Str`](string.md#Str)s, such as those that [`Args::rest()`](#Args.rest) or [`std::cli::parser`](cli/parser.md)'s `Item::rest` gives, for
+`os::run`, whose arguments are [`Str`](string.md#Str)s. Each [`Str`](string.md#Str) is a view of its argument, so it lives as long as `argv` does.
+
+Parameters:
+
+- `args`: the arguments to append; may be empty. None may be null.
+
+Returns:
+
+- [`Error`](error.md#Error): the failure to grow, with the list unchanged.
+
+Cost:  
+O(n) in the bytes of `args`: a `strlen` and a [`push`](list.md#List.push) of each argument, after one [`reserve`](list.md#List.reserve) for all of them.
+
+Example:
+
+```cove
+import std::cli { Arg, Args };
+import std::libc::assert;
+import std::list { List };
+import std::string { Str };
+
+// `run tool -v`: the command to run is `tool -v`.
+char *argv[] = { (char[]){ "run" }, (char[]){ "tool" }, (char[]){ "-v" } };
+Args args = Args::make(3, argv);
+List<Str> command = {};
+defer command.free();
+
+list::Error e = command.extend_args(args.rest());
+assert(!e.failed());
+assert(command.len() == 2);
+assert(command[0] == "tool" && command[1] == "-v");    // os::run(command[:]) would run it
+```
+
+[lib/std/cli.cove:314](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L314)

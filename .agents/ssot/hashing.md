@@ -12,6 +12,8 @@ CRC-32 (user decisions, 2026-12-05, on `plans/implemented/std-crc32-speed.md`'s 
 
 A key hashes as its form (`ops::Key`, user decision, 2026-12-23, variant C2): an insert hashes by the key's own `hash::Hash`, and a debug build's insert into a `Map` or `Set` asserts that the key's form hashes the same; nothing checks that equality or order agree.
 
+`rapidhash` and `siphash13` have no form that takes the data block by block, and the guide says so (user decision, 2026-12-30).
+
 ## Plan choices
 
 Plan choices, not the user's and open to change: a floating-point type has no `Hash` impl (plan `std-hash`, Non-Goals), as `-0.0 == 0.0` with other bits and `NaN != NaN` make a hash that agrees with `==` a design question of its own. The error says so and names an integer instead, or `std::ordered` if no key is a NaN, which has no place in an order (plan `beginner-error-notes-2`, 2026-12-29; the user asked for the reason, the wording is the plan's). The reason stands in the compiler (`why_lacking`), beside `ops::Float`'s, not in `lib/`, as an attribute on a trait would need syntax of its own for one sentence. A complex type gets no reason, since `std::ordered` does not take it either.

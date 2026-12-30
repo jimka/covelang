@@ -147,8 +147,7 @@ static Error print_top(String *text, size_t most) {
     defer counts.free();
     Heap<Word> top = {};
     defer top.free();
-    Slice<char> bytes = { text.data_mut(), text.len() };
-    Error e = count_words(bytes, &counts);
+    Error e = count_words(text.as_slice_mut(), &counts);
 
     if (!e.failed()) {
         e = choose(&counts, most, &top);

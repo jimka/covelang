@@ -1292,6 +1292,25 @@ static void fill_and_empty(Counter *counter, String *s, Str text, size_t capacit
     s.free();
 }
 
+[[test]] void as_slice_mut_is_the_bytes_in_use() {
+    String s = {};
+    defer s.free();
+    test::equal<size_t>(s.as_slice_mut().len, 0);
+
+    // Inline first, then in a block, with room to spare in both.
+    for (size_t capacity = 0; capacity <= 40; capacity += 40) {
+        s.clear();
+        test::succeeded(s.reserve(capacity));
+        test::succeeded(s.append("a/b/c"));
+        Slice<char> bytes = s.as_slice_mut();
+        test::check(bytes.data == s.data());
+        test::require(bytes.len == 5);
+        bytes[1] = '-';
+        bytes[3] = '-';
+        test::equal_c_text(s.data(), "a-b-c");
+    }
+}
+
 // The read-only methods are const (spec 3.1), so they work on a const Str and a const String.
 [[test]] void const_views_and_strings() {
     const Str v = "key=value";

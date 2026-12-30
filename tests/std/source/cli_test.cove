@@ -4,9 +4,11 @@
 
 // std::cli's API (docs/std/cli.md): Args walks main's arguments, telling options from other arguments; value() takes
 // the next argument verbatim and rest() the arguments left.
-import std::types { size_t };
+import std::types { size_t, SIZE_MAX };
 import std::test;
 import std::cli { Args, Arg, Str, Slice };
+import std::error { Error, OUT_OF_MEMORY, STD };
+import std::list { List };
 
 enum : size_t {
     MAX_ARGS = 8,    // more than any test's command line
@@ -177,6 +179,40 @@ static int split(char *words, size_t size, char **argv) {
     Slice<char *> after = args.rest();
     test::equal<size_t>(after.len, 0);
     test::check(after.data == nullptr);
+}
+
+[[test]] void extend_args_appends_each_argument_as_a_view() {
+    char words[] = "p\0-v\0\0--\0x y";
+    char *argv[MAX_ARGS + 1];
+    Args args = Args::make(split(words, sizeof(words), argv), argv);
+    List<Str> command = {};
+    defer command.free();
+
+    test::succeeded(command.push("tool"));
+    test::succeeded(command.extend_args(args.rest()));
+    test::require(command.len() == 5);
+    test::equal_text(command[0], "tool");
+    test::equal_text(command[1], "-v");
+    test::check(command[1].data == argv[1]);
+    test::equal_text(command[2], "");
+    test::equal_text(command[3], "--");
+    test::equal_text(command[4], "x y");
+
+    test::succeeded(command.extend_args(args.rest()));    // nothing is left: the empty slice, whose data is null
+    test::equal<size_t>(command.len(), 5);
+}
+
+[[test]] void extend_args_that_cannot_grow_leaves_the_list_unchanged() {
+    char *argv[] = { nullptr };
+    List<Str> command = {};
+    defer command.free();
+    test::succeeded(command.push("tool"));
+
+    // Too many to make room for, so that no argument is read.
+    Error e = command.extend_args((Slice<char *const>){ argv, SIZE_MAX / 2 });
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(command.len(), 1);
+    test::equal_text(command[0], "tool");
 }
 
 /**
