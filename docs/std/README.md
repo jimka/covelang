@@ -23,7 +23,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
 - [`std::net`](net.md), TCP and UDP sockets over `io::Fd`, non-blocking or blocking, IPv4 and IPv6 addresses held by
   value, and host names resolved into an array of the caller's.
 - [`std::cli`](cli.md), command-line arguments: `Args`, a walk over `main`'s `argv` that tells options from other
-  arguments and takes their values.
+  arguments and takes their values; and `std::cli::parser`'s `Parser`, which reads the options, arguments and
+  subcommands that the program declares, and writes the messages and the help.
 - [`std::time`](time.md), clocks and calendar time: `Instant`, `Duration` in nanoseconds and `sleep`; the wall clock's
   `Time`, `DateTime` fields and RFC 3339 text.
 - [`std::random`](random.md), random numbers: `Rng`, a seedable xoshiro256++ generator with unbiased bounded

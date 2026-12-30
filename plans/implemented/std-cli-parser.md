@@ -490,3 +490,14 @@ What the table does not cover, and how the program handles it:
 
 [^lists]: An `impl<T: Value> Value for List<T>` was considered, which would make any option with a list target repeatable.
     A positional would then also have to know that its target takes many, and generic code cannot call a bound's static function to ask (spec 8.7).
+
+---
+
+## Implementation Notes
+
+- **`Parser` is written with field names** in the doc comments, the guide and the project script: `{ .name = "launch", .about = "…", .items = items }`. The plan's positional form compiles, but leaves `command` out, and clang's `-Wextra` warns about a missing initializer. The examples of `lib/` and the documents are built with `-Wextra -Werror`.
+- **A misplaced option names the commands of every item of its name.** The plan's `find_option` returns one item, so with `-o` declared for `build` and for `emit`, the message would have named only one of them. `misplaced` lists both: `'-o' belongs to: build emit`.
+- **The message is written only when there is one.** The prototype wrote the program's name into the `Builder` before it read the arguments, which allocates on a good command line too, against `parse`'s `Cost:`.
+- **`--` is a fact of the whole walk** (audit, round 1). The plan's walk passed `ended` only to the step that read the `--`, so `a b -- make -j` for `<files>... [command]...` gave the files everything, `-- a b c` for `<kind> [file] [args]...` filled `file`, and `-- run` took the command as the rest. The rule that now holds at every step: after `--`, if the command has a rest, a positional takes an argument only while it is required and has none. `next_positional` alone answers it, and `--` itself only sets `ended`. Without a rest, `--` only ends the options. `has_commands` became `has_kind`, which also finds the rest.
+- **`docs/releases.md`** got a line, which a rule added to `main` after the plan asks for.
+- **Size:** 465 code lines, within the budget of 470, and 1,457 lines in all, 7 above the 1,450, for the doc comments of the fix above.
