@@ -41,6 +41,9 @@ int main() {
     [[inline]] int q, int r = calc::divide(7, 2);            // a destructuring declaration
     [[inline]] int s = square(3);                            // a static function of this module
     io::printf("%d %d %d\n", q, r, s);
+    [[inline]] _, int left = calc::divide(9, 4);             // one that starts with a discard
+    [[inline]] _, left = calc::divide(left + 10, 4);         // and a destructuring assignment
+    io::printf("%d\n", left);
 
     calc::Counter c = calc::Counter::make();
     [[inline]] c.bump(2);                                    // a method

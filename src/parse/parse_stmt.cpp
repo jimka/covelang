@@ -8,6 +8,25 @@
 
 namespace cove {
 
+/** The one message for an element that is more than a type and a name, or a discard with attributes (spec 6.3). */
+static constexpr const char *ELEMENT_EXTRAS =
+    "an element of a destructuring declaration is a type and a name only, without storage class, attributes or "
+    "alignment (spec 6.3)";
+
+/** Take `[[inline]]` out of `attrs`, a declaration's, since there it marks the statement (spec 7.5). */
+static Attributes take_inline(RareAttributes &attrs) {
+    const Attribute *found = find_attribute(attrs, "inline");
+
+    if (found == nullptr) {
+        return {};
+    }
+
+    Attributes taken{*found};
+    std::erase_if(attrs.edit(), [](const Attribute &attr) { return attr.spelling == "inline"; });
+
+    return taken;
+}
+
 /** Parse a declaration, preprocessor line or statement inside a block. */
 Stmt *Parser::parse_block_item() {
     Loc loc = peek().loc;
@@ -21,7 +40,18 @@ Stmt *Parser::parse_block_item() {
     }
 
     if (at_discard_before_declaration()) {
-        return parse_destructuring_declaration(loc, nullptr);
+        RareAttributes attrs;
+        attrs = parse_attributes();
+        Attributes inline_attrs = take_inline(attrs);
+
+        if (!attrs.empty()) {
+            fatal(loc, ELEMENT_EXTRAS);
+        }
+
+        Stmt *stmt = parse_destructuring_declaration(loc, nullptr);
+        stmt->attrs = std::move(inline_attrs);
+
+        return stmt;
     }
 
     bool force_type_name = false;
@@ -29,13 +59,7 @@ Stmt *Parser::parse_block_item() {
     if (at_declaration_start(force_type_name)) {
         DeclGroup *group = parse_declaration(DeclContext::Block, force_type_name);
 
-        // An `[[inline]]` before a declaration marks the statement, and a destructuring element has no attributes.
-        const Attribute *inline_attr = find_attribute(group->attrs, "inline");
-        Attributes inline_attrs = inline_attr != nullptr ? Attributes{*inline_attr} : Attributes{};
-
-        if (inline_attr != nullptr) {
-            std::erase_if(group->attrs.edit(), [](const Attribute &attr) { return attr.spelling == "inline"; });
-        }
+        Attributes inline_attrs = take_inline(group->attrs);
 
         // parse_one_declarator leaves a `,` only before another destructuring element (spec 6.3).
         Stmt *stmt = nullptr;
@@ -69,11 +93,12 @@ bool Parser::at_destructuring_element(size_t ahead) const {
 }
 
 /**
- * True for `_, _, … T name`: discards followed by a declaration start a destructuring declaration (spec 6.3), while
- * `_, b = f();` stays an expression statement, the destructuring assignment.
+ * True for `_, _, … T name`, after any attributes: discards followed by a declaration start a destructuring declaration
+ * (spec 6.3), while `_, b = f();` stays an expression statement, the destructuring assignment.
  */
 bool Parser::at_discard_before_declaration() const {
-    size_t ahead = 0;
+    size_t first = skip_attribute_tokens(0);
+    size_t ahead = first;
 
     while (at_discard(ahead) && at(",", ahead + 1)) {
         ahead += 2;
@@ -81,7 +106,7 @@ bool Parser::at_discard_before_declaration() const {
 
     bool force_type_name = false;
 
-    return ahead > 0 && at_declaration_start(force_type_name, ahead);
+    return ahead > first && at_declaration_start(force_type_name, ahead);
 }
 
 /**
@@ -178,8 +203,7 @@ void Parser::check_destructuring_element(const DeclGroup &element) const {
                       !decl.attrs.empty();
 
     if (has_extras) {
-        fatal(element.loc, "an element of a destructuring declaration is a type and a name only, without storage "
-                          "class, attributes or alignment (spec 6.3)");
+        fatal(element.loc, ELEMENT_EXTRAS);
     }
 }
 
@@ -269,7 +293,7 @@ Stmt *Parser::parse_defer() {
     Stmt *stmt = _ast.make<Stmt>(StmtKind::Defer, advance().loc);
     bool force_type_name = false;
 
-    if (at_declaration_start(force_type_name)) {
+    if (at_discard_before_declaration() || at_declaration_start(force_type_name)) {
         fatal(peek().loc, "'defer' takes a statement, not a declaration (spec 7.12)");
     }
 
