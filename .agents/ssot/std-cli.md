@@ -8,6 +8,8 @@ Tier 2 before the port (user decision, 2026-12-15): the tier 2 modules the compi
 
 `std::cli::parser` (user decisions, 2026-12-30): built before tier 3, after Python's `argparse`. `--name=value` is accepted. Clustered short flags (`-xvf`) wait. Subcommands are in the first version. The declarations are an array of `Item`s that the program owns. `Value.read` returns std's `Error`, and `parse` returns an exit status and whether to go on. There is no built-in `--version`.
 
+`std::cli` has one function that appends the arguments `rest()` gives to a `List<Str>`, for `os::run`; `rest()` stays a view of `argv`, and `ToStr` stays deferred (user decision, 2026-12-30).
+
 ## Plan choices
 
 From plan std-cli, not the user's and open to change. "No option table" and "no `--name=value`" describe `Args`, not `std::cli::parser`:
@@ -34,6 +36,8 @@ From plan std-cli-parser, not the user's and open to change:
 - `read_arguments` writes the whole output into a `Builder`, and only `parse` picks the stream, so tests compare whole texts.
 - Documents and examples write `Parser` with field names, `{ .name = …, .about = …, .items = items }`: without them, clang's `-Wextra` warns that `command` has no initializer.
 - Left out: subcommands below subcommands, shortened long options, exclusive groups, defaults in the help and wrapped help lines.
+
+From plan std-argument-lists-and-text-slices, not the user's and open to change: the function is the method `extend_args` in an `impl List<Str>` of `std::cli`, by the rule for methods in [Code conventions](code-conventions.md), and not a free function; it takes a `Slice<char *const>`, reserves once and leaves the list unchanged on failure; `std::cli` passes on `Error`; the guide's `repeat` runs its command.
 
 ## Known gaps
 
