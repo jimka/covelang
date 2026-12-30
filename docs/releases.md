@@ -4,7 +4,13 @@ Cove is developed at [github.com/jimka/covelang](https://github.com/jimka/covela
 
 ## Unreleased
 
-These changes are on `main` and in no release yet. This website describes `main`. [All commits since 0.2.0](https://github.com/jimka/covelang/compare/v0.2.0...main)
+Changes on `main` that are in no release yet. This website describes `main`. [All commits since 0.3.0](https://github.com/jimka/covelang/compare/v0.3.0...main)
+
+Nothing yet.
+
+## 0.3.0
+
+Released on 2026-12-30. [Source](https://github.com/jimka/covelang/tree/v0.3.0) · [All commits since 0.2.0](https://github.com/jimka/covelang/compare/v0.2.0...v0.3.0)
 
 ### New in the language
 
@@ -18,7 +24,7 @@ These changes are on `main` and in no release yet. This website describes `main`
     - One body can serve `float` and `double`.
 - [`[[cpu("avx2")]]`](rationale/copies-per-instruction-set.md) compiles a function for more instruction sets and picks a copy when the program runs.
 - `s[i]` and `s[a:b]` also work on a `Str` and on std's lists and deques, [checked in every build](rationale/arrays-as-slices.md).
-- A `String` passes to a `Str` parameter [as its view](rationale/string-literals-as-str.md).
+- A `String` passes to a `Str` parameter [as its view](rationale/string-literals-as-str.md), and `==`, `<` and the other comparisons work between a `Str`, a `String` and a literal.
 - [`[[doc(name)]]`](rationale/documenting-c-names.md) gives a C name Cove's own documentation.
 
 ### New in the standard library
@@ -27,15 +33,18 @@ These changes are on `main` and in no release yet. This website describes `main`
 - [`std::cli::parser`](std/cli.md#stdcliparser) reads a command line that the program declares in an array: options, arguments and subcommands. It writes the messages and the help.
 - `command.extend_args(args.rest())` appends a program's arguments to a `List<Str>`, ready for [`os::run`](std/os.md), and `text.as_slice_mut()` gives a `String`'s bytes as a `Slice<char>`, to change them in place.
 - [`std::fs`](std/fs.md) grows from removing and renaming to directories, metadata and whole files.
-- A map or set with `String` keys is looked up by a `Str` or a literal ([`std::map`](std/map.md)).
+- [`std::io`](std/io.md) gains `Fd` for descriptors, `LineReader` to read lines from one, and `poll` to wait for several.
+- A map or set with `String` keys is looked up by a `Str` or a literal, and `counts.get_or(word, 0)` gives a value or a fallback ([`std::map`](std/map.md)).
+- The allocator may be left out: `List<int>::make()` uses the heap.
 - Release builds now also check list indexes, bit-set integers and buffer lengths. A wrong one ends the program and names the line of the call.
 
 ### New in the tools
 
 - [`cove fmt`](build/commands.md#formatting) formats Cove code, and VS Code's Format Document runs it.
-- VS Code offers [quick fixes](editors/checking-and-navigation.md#quick-fixes), completion of [names that are not imported](editors/imports-and-completion.md#names-that-are-not-imported), [parameter hints](editors/imports-and-completion.md#parameter-hints) and [inlining a variable](editors/refactoring.md#inlining-a-variable).
+- VS Code offers [quick fixes](editors/checking-and-navigation.md#quick-fixes), completion of [names that are not imported](editors/imports-and-completion.md#names-that-are-not-imported), [parameter hints](editors/imports-and-completion.md#parameter-hints), [inlining a variable](editors/refactoring.md#inlining-a-variable) and [adding missing cases](editors/refactoring.md#adding-missing-cases).
 - Hover explains keywords, attributes, clang's builtins and the C library, with examples.
 - Every `cove` process shares one [C header cache](build/compiling.md#the-c-header-cache).
+- In a project, `--cflag` now also reaches the link, so `cove run --cflag -fsanitize=address` works.
 
 ### New in the documentation
 
@@ -44,11 +53,13 @@ These changes are on `main` and in no release yet. This website describes `main`
 
 ### Changes that break code
 
-- C's `_Atomic`, `_Complex` and `_BitInt(N)` are now written `atomic`, `complex` and `bitint(N)`.
+- C's `_Atomic`, `_Complex` and `_BitInt(N)` are now written `atomic`, `complex` and `bitint(N)`. The new words are keywords, so nothing else can have those names.
 - These conversions are now errors without a cast: between a number and a pointer, to an incompatible pointer type, and one that drops a `const`.
 - A trailing comma in a call's arguments is an error.
 - `std::sort`'s functions take a slice instead of a pointer and a length: `sort::sort(values)`. Their method forms on `Slice` are gone.
 - Functions that read into a buffer or format into one take a slice. Functions that write or hash bytes take a `Str`. With a pointer `p` and a length `n`, write `(Slice<char>){ p, n }` or `(Str){ p, n }`.
+- The versions whose names end in `_slice`, such as `File::read_line_slice` and `Builder::over_slice`, are gone. The names without `_slice` take the slice.
+- The `write` function of a `string::Writer` you make takes a `Str` instead of a pointer and a length.
 - `File::write_bytes` is gone, since `File::write` takes the same bytes.
 - `error::message(e)` is now `e.message()`.
 - `fmt::append_int(&s, 7)` is now `s.append_int(7)`, and so are its siblings for other number types.

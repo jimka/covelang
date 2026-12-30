@@ -126,7 +126,7 @@ The source is on GitHub, at [github.com/jimka/covelang](https://github.com/jimka
 
 ## Status
 
-Early: the latest release is 0.2.0, and the language is still changing ([Release notes](docs/releases.md)). Developed on Linux; elsewhere, set `COVE_HOME` ([docs/build.md](docs/build.md)).
+Early: the latest release is 0.3.0, and the language is still changing ([Release notes](docs/releases.md)). Developed on Linux; elsewhere, set `COVE_HOME` ([docs/build.md](docs/build.md)).
 
 ## Install
 
