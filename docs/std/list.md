@@ -96,6 +96,18 @@ The methods of `List<T>` and `SmallList<T, C>` are generic, so each module that 
 `[[inline]] list::Error e = v.push(x);` forces that one `push` and leaves its `reserve` a hint; see
 [Inlining where it pays](../from-c/inlining-where-it-pays.md). The costs are the work of each method's body.
 
+Whether that pays depends on the element's size. In loops of 100,000 pushes to a list with room reserved, each element
+built in the loop, `[[inline]]` changed the time by (2026-12-30, Ryzen 9 7900, clang 20.1.2, default flags):
+
+| Element | Without | With `[[inline]]` | Change |
+| --- | --- | --- | --- |
+| `uint64_t`, 8 bytes | 48.4 µs | 50.8 µs | +5% |
+| `Str`, 16 bytes | 60.8 µs | 66.6 µs | +10% |
+| a struct of 24 bytes | 80.8 µs | 75.4 µs | −7% |
+| a struct of 32 bytes | 101 µs | 74.6 µs | −26% |
+| a struct of 48 bytes | 143 µs | 85.2 µs | −40% |
+| a struct of 64 bytes | 179 µs | 95.5 µs | −47% |
+
 [The `std::list` reference](../api/std/list.md) gives each name, and each method with what it does and costs.
 
 `reserve(n)` allocates exactly `n`; `push`, `insert`, `extend` and `resize` grow through `grow_for`:

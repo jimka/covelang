@@ -776,6 +776,9 @@ impl<T> List<T> {
     /**
      * Appends an element, growing as `grow_for` does when full.
      *
+     * In a hot loop that pushes elements of 32 bytes or more, write `[[inline]]` before the statement that calls it:
+     * `[[inline]] list::Error e = v.push(x);`.
+     *
      * Parameters:
      * - `x`: the element to append.
      *
