@@ -155,7 +155,11 @@ nav:
   - Example programs:
       - examples.md
       - examples/dups.md
+      - examples/mandelbrot.md
+      - examples/primes.md
+      - examples/route.md
       - examples/timeit.md
+      - examples/topwords.md
   - From C to Cove:
       - from-c.md
       - from-c/adopting-cove.md
