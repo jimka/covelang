@@ -234,6 +234,9 @@ inline (bool, Error) insert(K key)
 Adds a key when it is not there. The key is stored as passed, a copy of its bytes: a key that owns memory is then
 the set's.
 
+In a hot loop, write `[[inline]]` before the statement that calls it:
+`[[inline]] bool found, set::Error e = seen.insert(key);`.
+
 Parameters:
 
 - `key`: the key to add.
@@ -244,7 +247,7 @@ Returns:
 - [`Error`](error.md#Error): the failure, with the set unchanged.
 
 Cost:  
-As much as [`map::Map::insert`](map.md#Map.insert), without the value.
+As much as [`map::Map::insert`](map.md#Map.insert), without the value, `[[inline]]` at the call included.
 
 Example:
 
@@ -267,7 +270,7 @@ for (size_t i = 0; i < 5 && first_repeat == 0; i++) {
 assert(first_repeat == 8);
 ```
 
-[lib/std/set.cove:234](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L234)
+[lib/std/set.cove:237](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L237)
 
 ### <a id="Set.remove"></a>`Set::remove`
 
@@ -308,7 +311,7 @@ defer left.free();    // the caller's again
 assert(found && online.len() == 0);
 ```
 
-[lib/std/set.cove:271](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L271)
+[lib/std/set.cove:275](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L275)
 
 ### <a id="Set.reserve"></a>`Set::reserve`
 
@@ -351,7 +354,7 @@ assert(multiples.contains(300) && !multiples.contains(301));
 assert(multiples.capacity() == room);    // 500 keys, and no rebuild
 ```
 
-[lib/std/set.cove:336](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L336)
+[lib/std/set.cove:340](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L340)
 
 ### <a id="Set.iter"></a>`Set::iter`
 
@@ -393,7 +396,7 @@ for (const int *card = walk.next(); card != nullptr; card = walk.next()) {
 assert(shared == 1);
 ```
 
-[lib/std/set.cove:373](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L373)
+[lib/std/set.cove:377](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L377)
 
 ### <a id="Set.iter_mut"></a>`Set::iter_mut`
 
@@ -434,7 +437,7 @@ for (String *t = walk.next(); t != nullptr; t = walk.next()) {
 assert(freed == 1);
 ```
 
-[lib/std/set.cove:409](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L409)
+[lib/std/set.cove:413](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L413)
 
 ### <a id="Set.clear"></a>`Set::clear`
 
@@ -465,7 +468,7 @@ assert(!letters.contains('a') && letters.len() == 0);
 assert(letters.capacity() == room);    // kept for the next word
 ```
 
-[lib/std/set.cove:436](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L436)
+[lib/std/set.cove:440](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L440)
 
 ### <a id="Set.free"></a>`Set::free`
 
@@ -498,4 +501,4 @@ assert(!blocked.contains(13));
 blocked.free();
 ```
 
-[lib/std/set.cove:465](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L465)
+[lib/std/set.cove:469](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L469)

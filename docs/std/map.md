@@ -121,8 +121,22 @@ A *hash* is one call of `K`'s `Hash` impl, inlined when the impl is `inline`, as
 of a group* is one load of 8 or 16 control bytes and a few vector or integer operations ([How it works](#how-it-works)).
 *Usually* means at the loads the table allows, where most probes end in the key's first group. The methods are generic,
 so each module that uses them holds `static` copies (spec 8.5); `get`, `insert` and `put` are written `inline`, a hint.
-`get` and `remove` force the table's probe inline, and `insert` and `put` call the table's `insert`, which forces it in
-turn; the growth step is out of line.
+`get` and `remove` force the table's probe inline, and `insert` and `put` the table's `insert`; the growth step is out of line.
+
+In a hot loop that fills or updates a map, write `[[inline]]` before the statement that calls `insert` or `put`
+([Inlining](../spec/7-5-inlining.md)). The C compiler often keeps them calls, whose results then pass through memory.
+Each call forced inline adds about 450 bytes of code with `uint64_t` keys and 800 with `Str` keys. With room reserved,
+filling a map took (2026-12-30, Ryzen 9 7900, clang 20.1.2, default flags):
+
+| Work | A call | With `[[inline]]` |
+| --- | --- | --- |
+| `insert`, 1,000,000 `uint64_t` keys | 38.1 ms | 31.8 ms |
+| `insert`, 10,000 `Str` keys | 68.4 µs | 42.1 µs |
+| `put`, 1,000,000 `uint64_t` keys | 32.7 ms | 24.5 ms |
+
+```cove
+[[inline]] map::Error e = squares.put(n, n * n);
+```
 
 [The `std::map` reference](../api/std/map.md) gives each name, and each method with what it does and costs.
 
