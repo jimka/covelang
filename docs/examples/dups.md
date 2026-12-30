@@ -220,6 +220,15 @@ int main(int argc, char **argv) {
         }
     }
 
+    // Some of the output may still wait to be written, or be lost.
+    Error printed = stdout.flush();
+
+    if (printed.failed()) {
+        stderr.printf("dups: standard output: %s\n", printed.message());
+
+        return 1;
+    }
+
     return search.failed ? 1 : 0;
 }
 ```
@@ -241,9 +250,12 @@ dups: missing: No such file or directory
   photos/cat.txt
   photos/old/tom.txt
 1
+$ cove run dups.cove photos > /dev/full; echo $?
+dups: standard output: No space left on device
+1
 ```
 
-The exit status is 1 when something could not be read, and 2 when no directory is given.
+The exit status is 1 when something could not be read or the output could not be written, and 2 when no directory is given. `/dev/full` acts like a full disk.
 
 ## Why it is built this way
 

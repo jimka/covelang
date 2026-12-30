@@ -163,6 +163,15 @@ int main(int argc, char **argv) {
     io::printf("median  %10.3f ms\n", took.median);
     io::printf("max     %10.3f ms\n", took.max);
 
+    // Some of the output may still wait to be written, or be lost.
+    Error printed = stdout.flush();
+
+    if (printed.failed()) {
+        stderr.printf("timeit: standard output: %s\n", printed.message());
+
+        return 1;
+    }
+
     return 0;
 }
 ```
@@ -179,9 +188,12 @@ max         52.768 ms
 $ cove run timeit.cove false; echo $?
 timeit: run 1 ended with status 1
 1
+$ cove run timeit.cove -n 2 true > /dev/full; echo $?
+timeit: standard output: No space left on device
+1
 ```
 
-Your times will differ. Without `-n`, the command runs ten times.
+Your times will differ. Without `-n`, the command runs ten times. `/dev/full` acts like a full disk: `timeit` fails and says why, instead of losing the times in silence.
 
 ## Why it is built this way
 
