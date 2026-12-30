@@ -210,6 +210,14 @@ Every program prints its usage on stderr and exits with 2 when its arguments are
 
 ---
 
+## Implementation Notes
+
+- **The page of `mandelbrot` shows a picture** (user decision, 2026-12-30, made during the implementation). The plan had this as a non-goal and an open question. `docs/examples/mandelbrot.png` is the output of the unchanged program with `-w 900`, converted to PNG with a palette of its 127 colors, without loss. It stands below the opening sentences, with the command that drew it.
+- **The times in the notes are processor time.** Measured again with the programs of the pages, `--cflag -O2` and `taskset` for `mandelbrot`, the times of the plan match the processor time, and the elapsed time was up to 0.3 seconds longer. The pages now say "of processor time". The time of `primes` with one part for all numbers is 2.8 seconds, median of eight runs, where the plan has 2.6.
+- **`cross_off` stands before `impl Sieve`** in `primes`, where Addendum C has it after. The conventions put a helper before the impl that calls it. The change is the move alone, found in the review.
+
+---
+
 ## Addendum A: topwords.cove and its transcript
 
 ```cove
