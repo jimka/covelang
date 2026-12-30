@@ -63,14 +63,18 @@ It prints:
 
 [The `std::bitset` reference](../api/std/bitset.md) gives each name. The module passes on `size_t` and `Error`.
 
-`insert`, `remove`, `flip`, `contains`, `iter()` and `it.next(&i)` are written `inline`, a hint: what to inline is the
-C compiler's choice. The costs are the work of each method's body.
+`insert`, `remove`, `flip`, `contains`, `insert_unchecked`, `contains_unchecked`, `iter()` and `it.next(&i)` are written
+`inline`, a hint: what to inline is the C compiler's choice. The costs are the work of each method's body.
 
 [The reference](../api/std/bitset.md#impl-BitSet) gives each method with what it does and costs.
 
 - An integer passed to `insert`, `remove`, `flip` or `contains` must be below `size()`, which every build checks. One
   that is not prints the line of the call, `main.cove:9: 100 is not below the size of the BitSet, 100`, and aborts.
   None of them grows the set: `resize` does.
+- `s.insert_unchecked(i)` and `s.contains_unchecked(i)` do the same as `insert` and `contains`, but only debug builds
+  check the integer. In a release build, a wrong one reads or writes outside the program's memory, or sets a bit past
+  the size, which makes `count()`, `==`, `find` and the walk wrong. Use them only where the integer is proven and a
+  measurement shows the check ([the timings](../rationale/bit-sets.md)).
 - `union_with`, `intersect_with`, `difference_with` and `is_subset` take a set of the same size, which every build
   checks too: `main.cove:9: the BitSets have different sizes, 100 and 20`. `s.union_with(&s)` is allowed. `==` compares
   the sizes first, so sets of two sizes are unequal.
@@ -83,8 +87,8 @@ C compiler's choice. The costs are the work of each method's body.
   outlive the set.
 - A set of fixed size is a `BitSet` resized once, from an arena when it must not touch the heap: `BitSet<N>` needs
   integer type parameters, which are deferred ([spec section 9](../spec/9-open-questions.md)).
-- `size()`, `contains`, `count()`, `find`, `iter()`, `is_subset` and `==` may be called on a `const` value; the
-  others change the set ([the rules](README.md#rules-for-every-module)).
+- `size()`, `contains`, `contains_unchecked`, `count()`, `find`, `iter()`, `is_subset` and `==` may be called on a
+  `const` value; the others change the set ([the rules](README.md#rules-for-every-module)).
 - On x86-64, `count()` asks the processor for `vpopcntq` or AVX2 where the flags leave the choice open, and
   `-DCOVE_STD_NO_RUNTIME_SIMD` in `[build]`'s `cflags` turns the asking off
   ([Instruction sets](../build/compiling.md#instruction-sets)).

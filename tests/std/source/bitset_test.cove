@@ -603,6 +603,60 @@ struct Members {
     members.insert(0);
 }
 
+[[test]] void insert_unchecked_adds_what_insert_adds() {
+    BitSet s = empty_below(SMALL);
+    BitSet expected = empty_below(SMALL);
+
+    for (size_t i = 0; i < SMALL; i += 3) {
+        s.insert_unchecked(i);
+        expected.insert(i);
+    }
+
+    s.insert_unchecked(SMALL - 1);    // an element already, 129
+    test::check(s == expected);
+    s.free();
+    expected.free();
+}
+
+[[test]] void contains_unchecked_tells_what_contains_tells() {
+    BitSet s = empty_below(SMALL);
+
+    for (size_t i = 0; i < SMALL; i += 3) {
+        s.insert(i);
+    }
+
+    const BitSet *view = &s;
+
+    for (size_t i = 0; i < SMALL; i++) {
+        test::check(view.contains_unchecked(i) == view.contains(i));
+    }
+
+    s.free();
+}
+
+[[test]] void insert_unchecked_checks_its_integer_in_debug_builds_only() {
+    BitSet s = empty_below(100);
+    defer s.free();
+
+    if (test::debug_checks()) {
+        test::expect_abort("insert_unchecked: assertion failed: i < self._size");
+    }
+
+    s.insert_unchecked(100);    // a bit of the last word past the size
+    test::check(s.contains_unchecked(100));
+}
+
+[[test]] void contains_unchecked_checks_its_integer_in_debug_builds_only() {
+    BitSet s = empty_below(100);
+    defer s.free();
+
+    if (test::debug_checks()) {
+        test::expect_abort("contains_unchecked: assertion failed: i < self._size");
+    }
+
+    test::check(!s.contains_unchecked(100));    // a bit of the last word past the size
+}
+
 /** The benchmarks' sets: a random half of the integers, and a random 1 in SPARSE_ODDS. */
 static BitSet dense;
 static BitSet sparse;
