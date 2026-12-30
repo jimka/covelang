@@ -69,6 +69,7 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   of 21 samples and its spread, two variants compared sample by sample, and `keep`.
 
 [How std compares](../performance.md) measures std against C, C++, Rust and Zig doing the same work.
+[Example programs](../examples.md) shows several modules working together in small, complete tools.
 
 These pages are guides: each shows how to choose and use its module. [The API reference](../api/README.md) lists every
 public declaration of each module, with its signature, its doc comment and its cost.

@@ -108,6 +108,7 @@ The documents below are also a website with search, at [covelang.org](https://co
 | --- | --- |
 | Learn Cove from the beginning | [The Book of Cove](docs/book.md) |
 | Learn Cove quickly, knowing C | [A Tour of Cove](docs/tour.md) |
+| See small, complete programs | [Example programs](docs/examples.md) |
 | Port C code, or mix C and Cove | [From C to Cove](docs/from-c.md) |
 | Write Cove code the way std is written | [Code conventions](docs/conventions.md) |
 | Understand a design choice | [Design rationale](docs/rationale.md) |

@@ -152,6 +152,10 @@ nav:
       - tour/bounds-and-operators.md
       - tour/putting-it-together.md
       - tour/tests-and-benchmarks.md
+  - Example programs:
+      - examples.md
+      - examples/dups.md
+      - examples/timeit.md
   - From C to Cove:
       - from-c.md
       - from-c/adopting-cove.md
