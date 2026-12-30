@@ -1,19 +1,19 @@
 # Collections of std slower than their counterparts
 
-Date: 2026-12-29. Scope: the rows of `make bench-compare` where a collection of std takes longer than C, C++, Rust or Zig, now that `std::list`, `std::deque`, `std::bitset`, the heap steps and the stable sort check their arguments in every build. Nothing in Cove has changed. The trials ran on scratch copies of `lib/` from main at 81e1bf6e9.
+Date: 2026-12-29, with a second measurement on 2026-12-30. Scope: the rows of `make bench-compare` where a collection of std takes longer than C, C++, Rust or Zig, now that `std::list`, `std::deque`, `std::bitset`, the heap steps and the stable sort check their arguments in every build. Nothing in Cove had changed when it was written. The trials ran on scratch copies of `lib/` from main at 81e1bf6e9.
 
 ## Summary
 
-- **Three changes to std are worth making.** All keep the checks, and none changes the public API.
+- **One change to std is worth making:** `Map` finds free slots by a count while its table is rebuilt. It keeps the checks and the public API. A `put` of 10,000 `uint64_t` went from 115 to 60 µs, against 94 µs in Zig, the best counterpart.
+- **Two more looked worth making and are not.** Both gained in the first trial, and the second measurement (2026-12-30) showed what they lose:
 
-    | Change | Work | Before | After | Best counterpart |
-    | --- | --- | --- | --- | --- |
-    | `Map`: find free slots by a count while rebuilding | `put` of 10,000 `uint64_t` | 115 µs | 60 µs | 94 µs (Zig) |
-    | `BitSet`: words of a type that cannot alias the size | 1M random `insert` | 650 µs | 568 µs | 551 µs (C++) |
-    | `SegmentedList`: shelf addresses with the start subtracted | random `at` in 1M | 1.48 ns | 1.26 ns | 1.65 ns (`std::deque`) |
+    | Change | Gains | Loses |
+    | --- | --- | --- |
+    | `BitSet`: words of a type that cannot alias the size | 9 to 13% on `insert`, `remove` and `flip` in one loop | up to 11% in another loop, and callers of `popcount::count` |
+    | `SegmentedList`: shelf addresses with the start subtracted | 9 to 15% on random `at` | 20% on `push` into memory the list has |
 
 - **The checks are the whole gap on three rows.** With only the checks removed, `BitSet`'s `insert` and `contains` and `Deque`'s reads are level with C and C++ again. No cheaper form of the check was found for `contains` or for `Deque`.
-- **The check does not stop clang from vectorizing a matrix product on `List`.** It adds about 4 ns to each row. That doubles the time at 64 × 64 and adds 14% at 512 × 512. [The rationale](../docs/rationale/arrays-as-slices.md) says otherwise and needs a correction.
+- **The check does not stop clang from vectorizing a matrix product on `List`.** It adds about 4 ns to each row. That doubles the time at 64 × 64 and adds 14% at 512 × 512. [The rationale](../docs/rationale/arrays-as-slices.md) said otherwise. The branch `feature/slice-check-cost` corrects it.
 - **The other rows below 1 are not worth a change now.** Most are within 9% of the counterpart, or depend on the flags or the compiler. The sparse `BitSet` walk is up to 13% behind, and no change to it held in both flag sets.
 
 `BitSet` gets unchecked methods too, as the lists and `Deque` have (user decision, 2026-12-29; [BitSet](#bitset)).
@@ -26,6 +26,7 @@ Date: 2026-12-29. Scope: the rows of `make bench-compare` where a collection of 
 - **One process ran throughout:** a stray `./x-O0`, on one core of 24.
 - **Ratios** are the counterpart's time divided by std's, as in the published table. Below 1, std is slower.
 - **Causes** come from the machine code, from builds that change one thing, and from hardware counters.
+- **The second measurement** (2026-12-30) timed two programs of its own, not the benchmark. Each variant was built with both flag sets and at two code placements, from a copy of `lib/` with that one change. Six rounds took the variants in turn, pinned to one core. A run counted only when other processes used less than 0.6 of a core during it.
 - **Not measured again under quiet conditions:** the heap, map hits, the ordered map's walk and ranges. In the first, noisier run none of them was below 1. `SmallList` has no row in the benchmark.
 
 ## Rows below 1
@@ -113,7 +114,7 @@ Other sizes, in ns a key, from the quieter of two rounds. The machine was not co
 | Loops aligned to 64 bytes | 634 µs | 448 µs |
 | No check | 539 µs | 379 µs |
 
-- **The word type** is the only one of these that std can apply itself. The trial changed the store in `insert` alone, by a cast. A real change must give the field and all its uses the type, since mixing the two types on one object breaks C's aliasing rules. In a small C test the same change was 11% slower at default flags and 6% faster with `x86-64-v3`, so measure it again in the benchmark in both flag sets.
+- **The word type** is the only one of these that std can apply itself. The trial changed the store in `insert` alone, by a cast. A real change must give the field and all its uses the type, since mixing the two types on one object breaks C's aliasing rules. In a small C test the same change was 11% slower at default flags and 6% faster with `x86-64-v3`, so it was measured again (below).
 - **The pragma** is a choice for one measured loop. On the `List` matrix product it makes the loop three times slower.
 
 **Cause of the walk:** mostly not std. At default flags the inner loops of std, Rust and Zig have nearly the same instructions.
@@ -124,7 +125,18 @@ Other sizes, in ns a key, from the quieter of two rounds. The machine was not co
 
 Walking with a pointer to the next word, as Rust and Zig do, gained 4% at default flags on the half-full set and lost 29% with `x86-64-v3`. Writing each word's elements to a buffer was slower at default flags. Neither is recommended.
 
-**Recommendation:** change the word type if the second measurement confirms it, and leave the walk alone.
+**The word type, measured again** (2026-12-30). This trial gave the field and all its uses the type, and std's bit set tests pass with it, once the test of `popcount::count` passes the new type. The figures are changes in the median time, over both code placements:
+
+| Loop | Flags | `insert` | `remove` | `flip` | `contains` |
+| --- | --- | --- | --- | --- | --- |
+| indices and count read through a pointer to a struct | default | −9% | −9% | −9 to −10% | −4 to 0% |
+| the same | `x86-64-v3` | −13% | −9% | −12% | 0% |
+| indices in a static array, constant count | default | +10 to +11% | −1% | +10% | 0% |
+| the same | `x86-64-v3` | −7% | +10 to +11% | −6 to −7% | 0% |
+
+The ranges of six runs do not overlap where the change is 6% or more. The type also becomes that of the parameter of `popcount::count`, which is public, so a caller that passes a `Slice<const uint64_t>` no longer compiles.
+
+**Recommendation:** no change to the word type or the walk. The gain depends on the loop, and it breaks callers.
 
 **Unchecked methods:** the user chose on 2026-12-29 to add `contains_unchecked` and `insert_unchecked`, checked in debug builds only. In the benchmark's loop they save 16 to 19% at default flags and 7 to 8% with `x86-64-v3`. A loop over a static array with a constant count gained up to 14%, or lost up to 9%, depending on the method and the flags. [The rationale of bit sets](../docs/rationale/bit-sets.md) has the figures.
 
@@ -155,9 +167,22 @@ Walking with a pointer to the next word, as Rust and Zig do, gained 4% at defaul
 | `push` of 1M `uint32_t`, `x86-64-v3` | 207 µs | 251 µs |
 | `push` of 1M 32-byte objects | 8.0 to 12.5 ms | 7.3 to 12.2 ms |
 
-The slower `push` is not explained. The change touches `push` only when a shelf is added, 17 times in a million. The row is also known to jump between levels from one process to the next ([Limits](../docs/performance/limits.md)). Yet it read slower in both flag sets, so it must be settled first.
+The slower `push` was not explained at first, and the row is known to jump between levels from one process to the next ([Limits](../docs/performance/limits.md)). So it was measured again (2026-12-30). The ranges cover the medians of both flag sets and both code placements:
 
-**Recommendation:** make the change if repeated runs show that `push` keeps its speed. It touches `_locate`, `_add_shelf`, `_free_shelves` and the walk, and std's list tests pass with it. The arithmetic must go through `uintptr_t`, since the stored address lies outside the shelf. A smaller step, clearing the index's top bit with one xor, gained 8% in a small test.
+| Work | Before | After | Change |
+| --- | --- | --- | --- |
+| random `at` in 1M | 1.35 to 1.52 ns | 1.23 to 1.29 ns | −9 to −15% |
+| `push` of 1M `uint32_t` into shelves kept by `clear()` | 226 to 227 µs | 271 to 275 µs | +20 to +21% |
+| `push` of 1M `uint32_t` into a new list | 1.34 to 1.56 ms | 1.39 to 1.54 ms | −10 to +3% |
+| `push` of 1M 32-byte objects into a new list | 11.9 to 12.3 ms | 11.9 to 12.2 ms | none |
+| walk of 1M, default | 70 µs | 104 µs | +49%, by placement |
+| walk of 1M, `x86-64-v3` | 33 µs | 33 µs | none |
+
+- **`push` is slower in every build.** clang keeps the byte offset of the next element in a register of its own, so each push does one more addition.
+- **The walk's difference is not the change's.** Its inner loop has the same instructions in both, but in the changed builds it crosses a 64-byte line. The same loop written in assembly took 68 µs inside one line and 101 µs across two.
+- **The stored addresses lie outside the shelves.** A leak checker that looks for pointers into a block may therefore report the shelves of a list still in use. This was not tried.
+
+**Recommendation:** no change. A read gains 0.1 to 0.2 ns and a push loses about 0.05 ns, which could pay only for a list that is mostly read at random. The change touches `_locate`, `_add_shelf`, `_free_shelves` and the walk, with the arithmetic through `uintptr_t`, and std's list tests pass with it. A smaller step, clearing the index's top bit with one xor, gained 8% in a small test.
 
 `Vec` and `List` stay faster at random reads, since they keep one block and need no table.
 
@@ -180,7 +205,7 @@ clang computes before each row how many elements pass both checks, and runs thos
 
 A test of the length before the loops does not help (33 µs for the product, as without it), nor does unrolling (107 µs).
 
-**Recommendation:** no change in std. Keep recommending row slices, and correct the reason given in `docs/rationale/arrays-as-slices.md`.
+**Recommendation:** no change in std. Keep recommending row slices.
 
 `Deque`'s product took 114 µs checked and 97 µs unchecked in C. Neither is vectorized, because the ring's mask prevents it.
 
@@ -189,13 +214,15 @@ A test of the length before the loops does not help (33 µs for the product, as 
 - **`OrderedMap`** is behind only on `Str` keys against Rust, by 3 to 4%. Node size and search method were measured when it was built, so nothing was tried again.
 - **The sorts** are 1 to 4% behind Rust's and 2 to 7 times as fast as the C, C++ and Zig ones. The check of `sort_stable_scratch` runs once a call. Nothing was tried.
 
-## Suggested order
+## What follows
 
-1. `Map`'s count while rebuilding: the largest gain, no trade-off found.
-2. The sentence on vectorization in `docs/rationale/arrays-as-slices.md`.
-3. `BitSet`'s word type, measured again in both flag sets.
-4. `SegmentedList`'s addresses, once `push` is settled.
-5. A new run of the collection rows for `docs/performance/results.md`, which still shows the figures from before the checks.
+State on 2026-12-30:
+
+1. `Map`'s count while rebuilding: done on the branch `feature/map-rebuild-count`.
+2. `BitSet`'s unchecked methods: done on the branch `feature/bitset-unchecked`.
+3. The sentence on vectorization in `docs/rationale/arrays-as-slices.md`: corrected on the branch `feature/slice-check-cost`.
+4. `BitSet`'s word type and `SegmentedList`'s addresses: measured again, not recommended.
+5. Open: a new run of the collection rows for `docs/performance/results.md`, which still shows the figures from before the checks.
 
 ## Appendix: the Map change
 
