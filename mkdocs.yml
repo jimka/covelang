@@ -4,6 +4,9 @@
 site_name: Cove
 # The address .github/workflows/pages.yml publishes the site to, the domain of the repository's Pages settings.
 site_url: https://covelang.org/
+# The header of every page links the repository, and `extra.social` below links it in the footer.
+repo_url: https://github.com/jimka/covelang
+repo_name: jimka/covelang
 site_description: C23 with modules, methods, traits and generics, lowered to plain C with no runtime
 docs_dir: docs
 site_dir: build/site
@@ -33,6 +36,12 @@ theme:
       toggle:
         icon: material/brightness-4
         name: Switch to light mode
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/jimka/covelang
+      name: Cove on GitHub
 
 markdown_extensions:
   - toc:
@@ -328,3 +337,4 @@ nav:
       - editors/debugging.md
       - editors/limits.md
   - Profiling Cove programs: profiling.md
+  - Release notes: releases.md
