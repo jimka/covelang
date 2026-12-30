@@ -1,0 +1,67 @@
+The known gaps of .agents/ssot/std-cli.md (tests/CLAUDE.md, Known gaps).
+
+== comma-between-names
+-- main.cove
+import std::cli::parser { Item, Parser, Slice };
+
+int main(int argc, char **argv) {
+    bool quiet = false;
+    Item items[] = { Item::flag("-q, --quiet", &quiet) };
+    Parser p = { .name = "p", .items = items };
+    int status, bool run = p.parse(argc, argv);
+    return run ? 0 : status;
+}
+$ cove run main.cove -q
+p: '-q' is not an option
+try 'p --help'
+[2]
+
+== required-after-rest
+-- main.cove
+import std::cli::parser { Item, Parser, Slice };
+
+int main(int argc, char **argv) {
+    int n = 0;
+    Slice<char *> rest = {};
+    Item items[] = { Item::rest("rest", &rest), Item::positional("n", &n) };
+    Parser p = { .name = "p", .items = items };
+    int status, bool run = p.parse(argc, argv);
+    return run ? 0 : status;
+}
+$ cove run main.cove 1 2
+p: 'n' is missing
+try 'p --help'
+[2]
+
+== missing-option-with-two-names
+-- main.cove
+import std::cli::parser { Item, Parser, Slice };
+
+int main(int argc, char **argv) {
+    int n = 0;
+    Item items[] = { Item::option("-n --times", &n, .required = true) };
+    Parser p = { .name = "p", .items = items };
+    int status, bool run = p.parse(argc, argv);
+    return run ? 0 : status;
+}
+$ cove run main.cove
+p: '-n --times' is missing
+try 'p --help'
+[2]
+
+== help-column-in-bytes
+-- main.cove
+import std::cli::parser { Item, Parser, Slice };
+
+int main(int argc, char **argv) {
+    int n = 0;
+    Item items[] = { Item::option("-n", &n, "ÅÄÖ", "a number") };
+    Parser p = { .name = "p", .items = items };
+    int status, bool run = p.parse(argc, argv);
+    return run ? 0 : status;
+}
+$ cove run main.cove --help
+usage: p [options]
+options:
+  -n ÅÄÖ         a number
+  -h, --help        print this help
