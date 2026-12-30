@@ -56,8 +56,8 @@
 #                          its docstrings' examples (python3 -m doctest)
 #   tools/tests/cache_audit.py  with python3, must pass its docstrings' examples (python3 -m doctest)
 #   README.md, docs/*.md, docs/*/*.md  every fence names its language, and each whole-file ```cove block compiles
-#   docs/book/*.md  also followed as a reader would: its files saved, its ```console commands run, their output compared;
-#                   a SKIP line instead for the page on C libraries where pkg-config finds no zlib, which it uses
+#   docs/book/*.md, docs/examples/*.md  also followed as a reader would: its files saved, its ```console commands run,
+#                   their output compared; a SKIP line instead for the page on C libraries where pkg-config finds no zlib
 #   docs/book/logstats  with python3, the log analyser of the book's Part 4, changed as the pages of Part 6 say, must
 #                       build, pass its tests and print the same report after each step (tests/book_logstats.py)
 #   mkdocs.yml   `mkdocs build --strict` must succeed, a SKIP line instead without MKDOCS (make test sets it once
@@ -755,11 +755,11 @@ check_doc() {
     done <"$work/blocks"
 }
 
-# What a page of the book, $1, shows is what a reader who follows it gets. From its first line to its last, each whole
-# file is saved, into source/ inside a project, and each command of a ```console block runs; the commands with their
-# output must be the blocks' lines. A test's time may differ. A block that is not to be run is a ```text one.
+# What a page of the book or of the example programs, $1, shows is what a reader who follows it gets: in order, each file
+# is saved, into source/ inside a project, and each ```console command runs, and prints the block's lines. A test's time,
+# and a time in milliseconds with decimals, may differ. A block that is not to be run is a ```text one.
 check_transcript() {
-    local doc=$1 line step times='s/\([0-9]+ ms\)$/(time)/'
+    local doc=$1 line step times='s/\([0-9]+ ms\)$| *[0-9]+\.[0-9]+ ms/(time)/g'
 
     mkdir "$work/reader"
     : >"$work/console"
@@ -1378,7 +1378,7 @@ for doc in README.md docs/*.md docs/*/*.md; do
     # The tour's pages build one program, whose geo.cove the page Modules shows.
     [[ $doc == docs/tour/* && $doc != docs/tour/modules.md ]] && base=docs/tour/modules.md
     start_check "$class" "$doc" "$doc $base lib" check_doc "$doc" $base
-    [[ $doc != docs/book/* ]] || start_check light "$doc:console" "$doc lib" check_transcript "$doc"
+    [[ $doc != docs/book/* && $doc != docs/examples/* ]] || start_check light "$doc:console" "$doc lib" check_transcript "$doc"
 done
 
 command -v python3 >/dev/null && start_check light docs/book/logstats "tests/book_logstats.py docs/book/a-log-analyser.md \
