@@ -119,10 +119,13 @@ The documents below are also a website with search, at [covelang.org](https://co
 | Set up VS Code, or debug a program | [Editors and debugging](docs/editors.md) |
 | Find where a program spends its time | [Profiling Cove programs](docs/profiling.md) |
 | See how std's speed compares with C, C++, Rust and Zig | [How std compares](docs/performance.md) |
+| See what changed between releases | [Release notes](docs/releases.md) |
+
+The source is on GitHub, at [github.com/jimka/covelang](https://github.com/jimka/covelang). Report a bug or ask a question in its [issues](https://github.com/jimka/covelang/issues).
 
 ## Status
 
-Early: the first release is 0.1.0, and the language is still changing. Developed on Linux; elsewhere, set `COVE_HOME` ([docs/build.md](docs/build.md)).
+Early: the latest release is 0.2.0, and the language is still changing ([Release notes](docs/releases.md)). Developed on Linux; elsewhere, set `COVE_HOME` ([docs/build.md](docs/build.md)).
 
 ## Install
 

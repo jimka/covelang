@@ -328,3 +328,4 @@ nav:
       - editors/debugging.md
       - editors/limits.md
   - Profiling Cove programs: profiling.md
+  - Release notes: releases.md

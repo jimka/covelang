@@ -1,0 +1,112 @@
+# Release notes
+
+Cove is developed at [github.com/jimka/covelang](https://github.com/jimka/covelang). Each release is a tag there, and a container image of the same version ([Container images](build/container-images.md)). The language is still changing, so each release lists what it breaks and what to write instead.
+
+## Unreleased
+
+These changes are on `main` and in no release yet. This website describes `main`. [All commits since 0.2.0](https://github.com/jimka/covelang/compare/v0.2.0...main)
+
+### New in the language
+
+- [Default arguments](rationale/default-arguments.md) and [named arguments](rationale/named-arguments.md): `indent(2, .tabs = true)`.
+- [Matrix types](rationale/matrix-types.md): `float<4,4>`, with `*` as the matrix product.
+- [Generics](rationale/generics.md):
+    - A call may leave out the type arguments that its arguments decide.
+    - Trailing type parameters may have defaults.
+    - Traits may take type parameters.
+    - An operator may take two different types.
+    - One body can serve `float` and `double`.
+- [`[[cpu("avx2")]]`](rationale/copies-per-instruction-set.md) compiles a function for more instruction sets and picks a copy when the program runs.
+- `s[i]` and `s[a:b]` also work on a `Str` and on std's lists and deques, [checked in every build](rationale/arrays-as-slices.md).
+- A `String` passes to a `Str` parameter [as its view](rationale/string-literals-as-str.md).
+- [`[[doc(name)]]`](rationale/documenting-c-names.md) gives a C name Cove's own documentation.
+
+### New in the standard library
+
+- New modules: [`std::math`](std/math.md), [`std::net`](std/net.md), [`std::thread`](std/thread.md), [`std::time`](std/time.md), [`std::random`](std/random.md), [`std::os`](std/os.md), [`std::path`](std/path.md) and [`std::cli`](std/cli.md).
+- [`std::fs`](std/fs.md) grows from removing and renaming to directories, metadata and whole files.
+- A map or set with `String` keys is looked up by a `Str` or a literal ([`std::map`](std/map.md)).
+- Release builds now also check list indexes, bit-set integers and buffer lengths. A wrong one ends the program and names the line of the call.
+
+### New in the tools
+
+- [`cove fmt`](build/commands.md#formatting) formats Cove code, and VS Code's Format Document runs it.
+- VS Code offers [quick fixes](editors/checking-and-navigation.md#quick-fixes), completion of [names that are not imported](editors/imports-and-completion.md#names-that-are-not-imported), [parameter hints](editors/imports-and-completion.md#parameter-hints) and [inlining a variable](editors/refactoring.md#inlining-a-variable).
+- Hover explains keywords, attributes, clang's builtins and the C library, with examples.
+- Every `cove` process shares one [C header cache](build/compiling.md#the-c-header-cache).
+
+### New in the documentation
+
+- [The Book of Cove](book.md) teaches Cove from the beginning, without assuming C.
+
+### Changes that break code
+
+- C's `_Atomic`, `_Complex` and `_BitInt(N)` are now written `atomic`, `complex` and `bitint(N)`.
+- These conversions are now errors without a cast: between a number and a pointer, to an incompatible pointer type, and one that drops a `const`.
+- A trailing comma in a call's arguments is an error.
+- `std::sort`'s functions take a slice instead of a pointer and a length: `sort::sort(values)`. Their method forms on `Slice` are gone.
+- Functions that read into a buffer or format into one take a slice. Functions that write or hash bytes take a `Str`. With a pointer `p` and a length `n`, write `(Slice<char>){ p, n }` or `(Str){ p, n }`.
+- `File::write_bytes` is gone, since `File::write` takes the same bytes.
+- `error::message(e)` is now `e.message()`.
+- `fmt::append_int(&s, 7)` is now `s.append_int(7)`, and so are its siblings for other number types.
+- `File::rewind` returns an `Error`.
+- `std::posix::io` is gone: `std::libc::io` has its names.
+
+## 0.2.0
+
+Released on 2026-12-13. [Source](https://github.com/jimka/covelang/tree/v0.2.0) · [All commits since 0.1.0](https://github.com/jimka/covelang/compare/v0.1.0...v0.2.0)
+
+### New in the language
+
+- [Deferred statements](rationale/deferred-statements.md): `defer free(p);` runs when the block is left.
+- [Vector types](rationale/vector-types.md), such as `float<4>`, and [128-bit integers](rationale/128-bit-integers.md).
+- [Arrays as slices](rationale/arrays-as-slices.md): an array converts to a `Slice<T>`, and `x[a:b]` gives a part of it, checked in every build.
+- [Target files](rationale/target-files.md): `group.x86_64.cove` replaces `group.cove` on x86-64.
+- [Wildcard imports](spec/2-modules.md): `import a::b { * };`.
+- [Exact parameters](rationale/exact-parameters.md): `[[exact]]` refuses an argument that would be converted.
+- [Checked names and calls](rationale/checked-names-and-calls.md): Cove reports undeclared names and wrong argument counts itself, before the C compiler runs.
+
+### New in the standard library
+
+- New containers: [`std::map`](std/map.md), [`std::set`](std/set.md), [`std::ordered`](std/ordered.md), [`std::heap`](std/heap.md), [`std::deque`](std/deque.md) and [`std::bitset`](std/bitset.md).
+- Other new modules: [`std::slice`](std/slice.md), [`std::sort`](std/sort.md), [`std::hash`](std/hash.md), [`std::fmt`](std/fmt.md), [`std::fs`](std/fs.md), [`std::types`](std/types.md), [`std::bench`](std/bench.md) and [`std::text::simdutf`](std/text.md).
+- [`std::string`](std/string.md) gains `Builder`, which builds text by appending, and `Writer`, an interface to write bytes through.
+
+### New in the tools
+
+- A [VS Code extension](editors.md) with checks as you type, navigation, completion, refactoring and debugging.
+- [`cove check`](build/commands.md#checking) reports errors without building.
+- [`cove query`](build/queries.md) answers questions about a program's names.
+- [Scripts](rationale/scripts.md): a Cove file can run as `./tool`.
+- [`--watch`](build/commands.md#watching) reruns a program or its tests after each change.
+- [Benchmarks](rationale/benchmarks.md), run by `cove test --bench`.
+- Every build includes debug information by default, for [debugging](editors/debugging.md) and [profiling](profiling.md).
+
+### Changes that break code
+
+- A Cove file holds [a fixed list of C](rationale/supported-c.md). `#include` and [macros of your own](rationale/no-macros-of-your-own.md) are errors.
+- Each nested struct or array in a brace list needs [its own braces](rationale/inner-braces.md).
+- `export import a::b;` is now an import and an [export line](rationale/export-lines.md), `export a::b;`.
+- `import c` is private to its module. `export c "h";` passes a header on.
+- An unknown attribute without a prefix is an error.
+- Cove builds only with clang, and the `--cc` option and the `cc` setting are gone.
+- `std::vec` is now [`std::list`](std/list.md), with `List` and `SmallList` for `Vec` and `SmallVec`.
+- `std::io` takes text and paths as `Str`. Its `remove` and `rename` moved to `std::fs`, and `File`'s `putc` and `getc` are now `write_byte` and `read_byte`.
+- Containers' accessors, such as `at` and `data`, return pointers to `const`. `at_mut` and `data_mut` give writable ones.
+- An allocator's functions also take the block's alignment, and `free` its size.
+
+## 0.1.0
+
+Released on 2026-11-25. [Source](https://github.com/jimka/covelang/tree/v0.1.0)
+
+The first release:
+
+- [Modules](rationale/modules.md), [C headers](rationale/c-headers.md) imported as they are, and packages through pkg-config.
+- [Methods](rationale/methods-and-impl-blocks.md), [traits](rationale/traits.md) and [composition](rationale/composition.md).
+- [`.` through pointers](rationale/dot-through-pointers.md) and [null-safe access](rationale/null-safe-access.md) with `?.` and `??`.
+- [Multiple return values](rationale/multiple-return-values.md) and [must-use results](rationale/must-use-results.md).
+- [Generics](rationale/generics.md) with trait bounds and operators.
+- [Inlining](rationale/inlining.md), [named variadic parameters](rationale/named-variadic-parameters.md) and [string literals as `Str`](rationale/string-literals-as-str.md).
+- [`cove test`](rationale/tests.md) with [mocks](rationale/mocks.md).
+- The first modules of [the standard library](std/README.md): `std::libc`, `std::io`, `std::string`, `std::text`, `std::error`, `std::mem`, `std::ops`, `std::vec`, `std::pool`, `std::test` and `std::posix`.
+- A [container image](build/container-images.md) with the compiler and everything it needs.
