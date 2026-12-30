@@ -217,6 +217,15 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    // Some of the output may still wait to be written, or be lost.
+    Error printed = stdout.flush();
+
+    if (printed.failed()) {
+        stderr.printf("topwords: standard output: %s\n", printed.message());
+
+        return 1;
+    }
+
     return 0;
 }
 ```
@@ -236,9 +245,12 @@ $ cove run topwords.cove -n 4 rhyme.txt
 $ echo 'To be, or not to be' | cove run topwords.cove -n 2
       2 be
       2 to
+$ cove run topwords.cove rhyme.txt > /dev/full; echo $?
+topwords: standard output: No space left on device
+1
 ```
 
-A pipe works too, as the second command shows. Without `-n`, `topwords` prints ten words.
+A pipe works too, as the second command shows. Without `-n`, `topwords` prints ten words. `/dev/full` acts like a full disk: `topwords` fails and says why, instead of losing the words in silence.
 
 ## Why it is built this way
 

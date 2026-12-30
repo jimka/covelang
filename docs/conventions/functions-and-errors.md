@@ -58,6 +58,11 @@
   ([the convention](../std/error.md#the-convention)).
 - Results must be used ([spec 6.1](../spec/6-return-values.md#61-must-use-results)). Mark a function `[[discardable]]`
   only when ignoring its result is normal, as for a write to a sink that keeps its first failure.
+- A program that people run for its output tests `stdout.flush()` before it returns from `main`. If that failed, it says
+  why on `stderr` and returns a failure status. Its writes may ignore their `Error`, since `flush()` reports an earlier
+  failure too. Without the test, a full disk loses the output and the program still reports success. Output through a
+  `FileWriter` is tested with the writer's own `flush()`. A short example that shows something else may leave the test
+  out. The [example programs](../examples.md) follow this rule.
 - A `(void)` cast that drops a result has a comment saying why the result does not matter there.
 - A library that defines its own errors picks its own [domain](../std/error.md#domains).
 - Code compiles without warnings under `-Werror`. Fix the cause of a warning; never silence it to pass.

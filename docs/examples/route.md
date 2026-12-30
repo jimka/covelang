@@ -266,6 +266,15 @@ int main(int argc, char **argv) {
         stderr.printf("route: %s: %s\n", argv[1], e.message());
     }
 
+    // Some of the output may still wait to be written, or be lost.
+    Error printed = stdout.flush();
+
+    if (printed.failed()) {
+        stderr.printf("route: standard output: %s\n", printed.message());
+
+        return 1;
+    }
+
     return found && !e.failed() ? 0 : 1;
 }
 ```
@@ -286,9 +295,12 @@ $ cove run route.cove roads.txt Bergen Stockholm
 $ cove run route.cove roads.txt Bergen Rome; echo $?
 route: no road leads to Rome
 1
+$ cove run route.cove roads.txt Oslo Bergen > /dev/full; echo $?
+route: standard output: No space left on device
+1
 ```
 
-Each line of the file names two towns and the length of the road between them, which leads both ways. A name may contain spaces. A length is a whole number, in any unit you like. The exit status is 1 when there is no way.
+Each line of the file names two towns and the length of the road between them, which leads both ways. A name may contain spaces. A length is a whole number, in any unit you like. The exit status is 1 when there is no way, or when the output could not be written. `/dev/full` acts like a full disk.
 
 ## Why it is built this way
 

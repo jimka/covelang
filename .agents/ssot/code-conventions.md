@@ -43,6 +43,8 @@ Code conventions (user decisions, 2026-12-12, on `plans/implemented/cove-code-co
     - Where a struct and a trait could both describe an impl's type parameter, only the struct's item shows.
 - Loop variables (user decisions, 2026-12-25, on `plans/implemented/loop-variable-types.md`): a variable that is an index is a `size_t`; a loop that counts attempts, days or ids, or whose limit is an `int` from C, keeps `int`; counting down is `for (size_t i = n; i-- > 0;)`; and the rule stands in `docs/conventions.md`. The hover examples of `for` and `__builtin_unpredictable` (`src/lex/words.h`) index with `size_t` too.
 
+A program that people run for its output tests standard output before it ends (user decision, 2026-12-30). That a short example may leave the test out, and the rule's place under Errors and warnings, are choices of `plans/implemented/examples-report-lost-output.md`, open to change.
+
 ## Plan choices
 
 Not the user's; open to change (`plans/implemented/cove-code-conventions.md`):

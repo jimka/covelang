@@ -154,9 +154,10 @@ static Error save(const Picture *picture, Str path) {
     }
 
     file.printf("P6\n%zu %zu\n255\n", picture.width, picture.height);
-    file.write(bytes_of<Color>(picture.pixels));
+    e = file.write(bytes_of<Color>(picture.pixels));
+    Error closed = file.close();
 
-    return file.close();
+    return e.failed() ? e : closed;
 }
 
 static int usage() {
@@ -248,9 +249,12 @@ P6
 $ cksum set.ppm
 4274285708 180015 set.ppm
 $ cove run mandelbrot.cove -x -0.7435 -y 0.1314 -z 800 spiral.ppm
+$ cove run mandelbrot.cove -w 300 /dev/full; echo $?
+mandelbrot: /dev/full: No space left on device
+1
 ```
 
-The second picture shows a spiral at the edge of the set, 800 times larger. Most image viewers open a PPM file. The checksum that `cksum` prints first is the same on every machine.
+The second picture shows a spiral at the edge of the set, 800 times larger. Most image viewers open a PPM file. The checksum that `cksum` prints first is the same on every machine. `/dev/full` acts like a full disk.
 
 ## Why it is built this way
 
