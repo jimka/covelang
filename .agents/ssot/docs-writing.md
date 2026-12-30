@@ -35,6 +35,8 @@ The Book of Cove (user decisions, 2026-12-27): the documentation gets a book, `d
 
 The checks of Part 6 (user decision, 2026-12-29): `make test` checks both the changes to the log analyser, by a script that follows the pages' fragments, and the page on zlib, for which the test image installs it.
 
+Release notes (user decision, 2026-12-30): the website links the GitHub repository and has a page of release notes, `docs/releases.md`, whose first text is written from the git history. Its form is Claude's choice, open to change: one page, newest first, with an Unreleased section for what is on `main`, and a list per release of the changes that break code.
+
 ## Plan choices
 
 Plan choices of `plans/implemented/book-of-cove-pilot.md`, not the user's and open to change: a chapter's page is its project, each file shown once and whole, with no copy of a program elsewhere; in the book, a `console` block is run by `make test` and its output compared, and a `text` block is not; the pilot's chapter list and the word target of each chapter; `Error` and `Str` imported by name, since `io::Error`, `fmt::Error` and the others would look like different types to a newcomer; plain `//` comments in the programs instead of sectioned doc comments; the book is the beginner's tutorial, and the tour, which assumes C, the quick route.
