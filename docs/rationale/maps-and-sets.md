@@ -9,12 +9,12 @@ The group is a leaf with target files, chosen at compile time, as std's SIMD cod
 | identifier keys, 10,000, a hit | 9.9 ns | Boost's 15-slot groups: 12.7; ankerl's dense layout: 16.1 | plan `std-map`'s C prototype, committed 2026-12-04, Ryzen 9 7900 |
 | 1,000 integer keys, hits | SSE2 group: 0.845 times SWAR's time | SWAR group | a scratch benchmark of plan `std-simd-pass-leaves`, 2026-12-05, Ryzen 9 7900 |
 | 1,000 integer keys, misses | SSE2 group: 0.808 times SWAR's time | SWAR group | the same |
-| a `Map<Str, uint32_t>` of 10,000 identifiers, a hit | 5.37 ns | Rust's `HashMap` with foldhash: 5.91 | [How std compares](../performance/results.md), default flags, each pair together |
-| the same, a miss | 2.87 ns | the `HashMap`: 3.04 | the same |
-| the same, a hit | 5.60 ns | Abseil's `flat_hash_map`: 11.52 | the same |
-| the same, a miss | 3.00 ns | `flat_hash_map`: 7.35 | the same |
-| keys of 17 to 51 bytes, a hit | 7.24 ns | the `HashMap`: 7.96 | the same |
-| keys of 17 to 51 bytes, a miss | 4.34 ns | the `HashMap`: 4.43 | the same |
+| a `Map<Str, uint32_t>` of 10,000 identifiers, a hit | 4.98 ns | Rust's `HashMap` with foldhash: 5.47 | [How std compares](../performance/results.md), default flags, each pair together |
+| the same, a miss | 2.55 ns | the `HashMap`: 2.79 | the same |
+| the same, a hit | 4.96 ns | Abseil's `flat_hash_map`: 10.31 | the same |
+| the same, a miss | 2.50 ns | `flat_hash_map`: 6.56 | the same |
+| keys of 17 to 51 bytes, a hit | 6.91 ns | the `HashMap`: 7.29 | the same |
+| keys of 17 to 51 bytes, a miss | 3.81 ns | the `HashMap`: 4.04 | the same |
 
 `std::set` shares the map's table, which is not generic over the slot, and pays nothing for values.
 
@@ -38,13 +38,13 @@ One trait serves every key type, where std had 14 lookups by a `Str` beside the 
 
 | Work | std | Other | Measured in |
 | --- | --- | --- | --- |
-| an `OrderedMap<uint64_t, uint64_t>` of 1,000,000 random keys, a hit | 155 ns | Abseil's `btree_map`: 183 | [How std compares](../performance/results.md), default flags, each pair together |
-| the same, a hit | 149 ns | Rust's `BTreeMap`: 210 | the same |
-| the same, a hit | 154 ns | C++'s `std::map`: 282 | the same |
-| the same, a hit | 161 ns | Zig's `Treap`: 776 | the same |
-| a walk, per entry | 4.8 to 5.4 ns | `btree_map`, `BTreeMap`, `std::map` and `Treap`: 11.3, 16.9, 122 and 121 | the same |
-| a range of 16 entries from a key | 231 to 255 ns | the same four: 333, 494, 2,096 and 2,500 | the same |
-| identifier keys, a hit | 89.93 ns | `BTreeMap`: 86.77 | the same |
+| an `OrderedMap<uint64_t, uint64_t>` of 1,000,000 random keys, a hit | 121 ns | Abseil's `btree_map`: 138 | [How std compares](../performance/results.md), default flags, each pair together |
+| the same, a hit | 119 ns | Rust's `BTreeMap`: 166 | the same |
+| the same, a hit | 120 ns | C++'s `std::map`: 288 | the same |
+| the same, a hit | 120 ns | Zig's `Treap`: 801 | the same |
+| a walk, per entry | 3.2 to 3.9 ns | `btree_map`, `BTreeMap`, `std::map` and `Treap`: 7.0, 16.6, 113 and 112 | the same |
+| a range of 16 entries from a key | 176 to 182 ns | the same four: 238, 389, 2,195 and 2,403 | the same |
+| identifier keys, a hit | 82.82 ns | `BTreeMap`: 80.16 | the same |
 
 On identifier keys, std is behind `BTreeMap` beyond the spreads in this pair, which [Limits](../performance/limits.md) describes.
 

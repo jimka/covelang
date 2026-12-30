@@ -15,18 +15,18 @@ The sort sends short ranges to ipnsort's sorting networks, whose comparators are
 
 | Work | std | Other | Measured in |
 | --- | --- | --- | --- |
-| `sort`, 100000 random `int`s | 920815.56 ns, 7.45 times faster | glibc's `qsort`: 6857300.00 | [How std compares](../performance/results.md), default flags |
-| `sort_with`, 100000 random `int`s descending | 947252.19 ns | C++'s `std::sort` with a lambda: 3531947.50 | the same, each pair together |
-| `sort_with`, 100000 random `int`s descending | 918070.12 ns | Rust's `sort_unstable_by`: 872518.69 | the same, each pair together |
+| `sort`, 100000 random `int`s | 850810.25 ns, 7.41 times faster | glibc's `qsort`: 6305286.00 | [How std compares](../performance/results.md), default flags |
+| `sort_with`, 100000 random `int`s descending | 853408.25 ns | C++'s `std::sort` with a lambda: 3195155.50 | the same, each pair together |
+| `sort_with`, 100000 random `int`s descending | 837795.69 ns | Rust's `sort_unstable_by`: 810703.38 | the same, each pair together |
 | `sort`, 30 random `int`s | 58 ns | the sort before the networks, which insertion-sorted ranges of up to 20: 200 | std's `sorts_30_ints` benchmark, 2026-12-06, Ryzen 9 7900 |
 
 [How std compares](../performance/results.md) times `sort_stable` on 100000 random `int`s against three other sorts, each pair together, at default flags:
 
 | Compared with | `sort_stable` | The other sort |
 | --- | --- | --- |
-| Rust's `sort` | 1215421.94 ns | 1195447.19 ns |
-| C++'s `std::stable_sort` | 1218679.50 ns | 2550238.25 ns |
-| `qsort` | 1210925.75 ns | 6980520.00 ns |
+| Rust's `sort` | 1122820.62 ns | 1104387.88 ns |
+| C++'s `std::stable_sort` | 1118846.19 ns | 2404973.75 ns |
+| `qsort` | 1130163.50 ns | 6296050.00 ns |
 
 Its prototype was faster than Rust's `sort` on 32-byte records (Rust's time 1.05 to 1.16 times its own) and on strings (1.00 to 1.05), in plan `std-stable-sort`'s measurements (2026-12-06, Ryzen 9 7900).
 

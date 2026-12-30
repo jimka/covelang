@@ -8,20 +8,20 @@
 | --- | --- | --- | --- |
 | 400 million pushes, in C | a growth function that took values: 0.32 s | one that took the list's address: 0.98 s | the research report `goose-performance` |
 | 2 million small adjacency lists | `SmallList`, in that report's prototype without an allocator pointer: 3.5 times faster, in 1.5 times less memory | a `List` on the heap per list | the same |
-| two `SegmentedList`s pushed in turns into one arena | from 1.18 times as fast to 1.24 times the time | two `List`s | [How std compares](../performance.md), over the page's eight runs, the same build moving by up to 31% between its two runs |
-| random reads by `at` | 2.1 to 2.6 times the time | `List`'s `data()[i]` | the same, at default flags |
-| random reads by `at` | 1.2 to 1.3 times as fast | `std::deque` | the same, at default flags |
+| two `SegmentedList`s pushed in turns into one arena | 1.34 times as fast in the release profile at default flags; 0.845 to 1.16 times in the page's other builds | two `List`s | [How std compares](../performance.md), both flag sets |
+| random reads by `at` | 2.1 to 2.3 times the time | `List`'s `data()[i]` | the same, at default flags |
+| random reads by `at` | 1.1 to 1.2 times as fast | `std::deque` | the same, at default flags |
 
 The lists shift with `memmove` and append with `memcpy`, as libstdc++'s `std::vector` and Rust's `Vec` do for elements that copy as bytes. All three call glibc's functions, which pick AVX2 or AVX-512 code at run time, so std has no SIMD code of its own there.
 
 | Work | std | Other | Measured in |
 | --- | --- | --- | --- |
-| an insert and a remove at the middle of 1,000 `int`s | 38.73 ns | `std::vector`: 39.03 | [How std compares](../performance/results.md), default flags, each pair together |
-| the same | 38.47 ns | `Vec`: 38.96 | the same |
-| extending a list by 8 `int`s at a time up to 4,096 | 1,112.68 ns | `std::vector`'s range insert: 2,031.22 | the same |
-| the same | 1,098.77 ns | `Vec`'s `extend_from_slice`: 1,105.52 | the same |
+| an insert and a remove at the middle of 1,000 `int`s | 36.43 ns | `std::vector`: 37.13 | [How std compares](../performance/results.md), default flags, each pair together |
+| the same | 36.92 ns | `Vec`: 36.88 | the same |
+| extending a list by 8 `int`s at a time up to 4,096 | 988.42 ns | `std::vector`'s range insert: 2,085.23 | the same |
+| the same | 944.56 ns | `Vec`'s `extend_from_slice`: 1,002.85 | the same |
 
-std's extend takes 0.91 to 1.10 times `Vec`'s time across the page's builds ([Limits](../performance/limits.md)). Every method that adds elements grows through `grow_for`, to the largest of the need, twice the capacity and 4, as Rust's `Vec` grows. So adding in batches costs amortized constant time per element.
+std's extend takes 0.90 to 1.09 times `Vec`'s time across the page's builds ([Limits](../performance/limits.md)). Every method that adds elements grows through `grow_for`, to the largest of the need, twice the capacity and 4, as Rust's `Vec` grows. So adding in batches costs amortized constant time per element.
 
 `std::slice`'s `Slice<T>` is how std passes a typed array: two words. The C ABIs of x86-64, AArch64 and RISC-V 64 pass and return those in two registers. So a function that takes a `Slice<const int>` compiled to the instructions of one that takes a `const int *` and a `size_t` (clang 20, `-O2`, 2026-12-06). Its read-only form is the element type's `const`, `Slice<const T>`, as in C++'s `std::span<const T>`. The containers give their elements as one with `as_slice()`.
 

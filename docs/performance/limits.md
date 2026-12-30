@@ -6,52 +6,55 @@
 - The `x86-64-v3` set runs only on x86-64.
 - Zig's contenders are its standard library's alone; no Zig package is fetched.
 - Boost is not installed, so `boost::circular_buffer` is not compared.
-- `List`'s `extend` by 8 ints took 0.91 to 1.10 times the time of Rust's `Vec` (`Ratio` 0.91 to 1.1) in the release
-  profile, at `-O3` and on clang 22, in both flag sets. It was level in the release profile at default flags (1.01)
-  and ahead at `-O3` with `x86-64-v3` (1.1), but behind in the other four runs (0.91 to 0.927) and against Rust on
-  LLVM 20 (0.821 and 0.916). It was level with or ahead of Zig's `ArrayList` in all six runs (0.993 to 1.09). Both
-  loops moved between runs: std's took 1,022.32 to 1,148.71 ns across the eight runs, and `Vec`'s 1,036.91 to
-  1,126.32 in Rust 1.97.1's six (920.52 and 1,051.72 in the `Rust LLVM 20` runs).
+- The collection rows come from the run of 2026-12-30, whose three passes timed the same eight builds: the four variants
+  of [Results](results.md) in both flag sets. The bullets on collections below give ranges over all three passes. Where
+  a figure takes one of two levels there, each build kept its level in every pass. The `std` and `Rust LLVM 20` columns
+  build std the same way and still read different levels in some rows. So such a level comes from the build, most likely
+  from where its code or data lies, and not from the flags or the compiler alone.
+- std checks the index in every build, which a C ring buffer and `std::bitset`'s `operator[]` do not. So in the `std`
+  column at default flags `Deque`'s random reads are at `Ratio` 0.862 against the ring buffer, and `BitSet`'s insert and
+  test at 0.867 and 0.835 against `std::bitset`. With `x86-64-v3` they are at 0.831, 1.02 and 0.928.
+- `List`'s `extend` by 8 ints ran at `Ratio` 0.915 to 1.11 against Rust's `Vec`. std's loop took 945 to 988 ns in three
+  of the eight builds and 1,052 to 1,082 in the other five, and `Vec`'s 965 to 1,099. In the release profile it was
+  ahead at default flags (1.06) and level with `x86-64-v3` (1.01). It was behind at `-O3` with `x86-64-v3` (0.934) and
+  on clang 22 at default flags (0.969). It was level with or ahead of Zig's `ArrayList` in all eight builds (0.99 to
+  1.12).
 - Each `extend` loop is a compare, a `memcpy` call and an add, and runs at one of two levels by where its branches fall.
-  In a build of the benchmark's loops alone, std's took 1,123 to 1,146 ns in seven code placements. `Vec`'s, the same
-  code each time, took 1,027 to 1,143. std's test of an empty slice took a branch of its own, so its loop stayed at the
-  higher level. Since that test became part of the room compare, std's took 1,032 to 1,060 ns in three of six placements
-  and 1,129 to 1,134 in the others. In the run of 2026-12-24, std's read 1,022.32 ns once, at `-O3` with `x86-64-v3`,
-  and 1,098.77 to 1,148.71 in its other seven runs. Calling `memcpy` through the GOT, as Rust does, changed nothing
-  (1,127 against 1,123 ns).
+  In a build of the benchmark's loops alone, measured for the run of 2026-12-24, std's took 1,032 to 1,060 ns in three
+  of six code placements and 1,129 to 1,134 in the others. `Vec`'s, the same code each time, took 1,027 to 1,143 in
+  seven. Calling `memcpy` through the GOT, as Rust does, changed nothing (1,127 against 1,123 ns).
 - `Arena::make` read 0.69 to 0.73 ns in the `std` column's run at default flags and 0.61 to 0.64 in every other run,
   the same build included. So that column's 0.874 against bumpalo compares a high reading; the other runs give 0.976
   to 1.03.
-- `Deque`'s 100,000 pushes at the back take one of two levels from one run to the next, about 31 or 41 µs (31,205.20
-  to 32,472.25 ns, or 40,479.30 to 42,295.47), while the contenders' figures move less. The `std` column's runs read
-  the lower level in both flag sets, and the `-O3` run at default flags and the clang 22 run with `x86-64-v3` the
-  higher. So std's lead there reads 1.44 to 2.88 in the `std` column and 1.09 to 2.15 in those two runs. In this run
-  each build read one level, but in the page's previous run, of 2026-12-09, the `std` column read the higher level at
-  default flags, so which build reads which level changes from run to run.
-- `BitSet`'s walk of a half-full set took one of two levels with `x86-64-v3`, about 290 or 220 µs: 286,299.45 to
-  296,570.36 ns in the `std` and clang 22 runs, and 217,389.08 to 223,460.98 in the `-O3` and `Rust LLVM 20` runs, the
-  same `-O2` build at both. Rust's `bit-set` and Zig's `DynamicBitSet` read 211,611.06 to 249,767.39. So the `std`
-  column's 0.751 and 0.759 compare std's higher level; at the lower level the ratios are 0.968 to 1.11. At default
-  flags std and both contenders read 271 to 305 µs in every run, Rust's at 0.96 to 0.988 of std's time and Zig's at
-  0.958 to 1.07. Every language's loop keeps each pass's sum.
-- The `SegmentedList` push of 1M `uint32_t` and walk rows take one of two levels from one benchmark process to the next:
-  about 0.2 or 0.4 ms per push loop for `SegmentedList`, and 0.2, 0.25 or 0.4 for `List`, while `Vec`'s read 0.40 to
-  0.42 ms in every run; and 70 or 103 µs per walk at default flags for all three. So a ratio of 0.50 to 0.68, or 1.49
-  to 2.07, against `List` or `Vec` there compares two processes' levels, not two containers. At the same level the
-  walks are level (0.965 to 1.01), and so are the pushes (0.992 to 1.05). Where `List`'s pushes read 0.25 ms and
-  `SegmentedList`'s 0.2, `List` took 1.19 to 1.21 times as long. The cause, the heap's state or the pages the elements
-  land on, is not measured. In the `x86-64-v3` set, clang 20's `at` took 1.70 to 1.78 ns in the rows against
-  `std::deque`, where it took 1.39 to 1.49 at default flags, and `std::deque` took 0.928 to 1 of its time; compiled by
-  clang 22 it took 1.29 ns, 1.2 times as fast as `std::deque`. The loop is scalar in both sets.
-- `OrderedMap`'s put of 1M `uint64_t` keys took 209 to 234 ms in the pairs with `std::map` and Zig's `Treap` and 100 to
-  118 ms in the pairs with the two B-trees, whose loops free far fewer, larger blocks; the cause, perhaps the heap's
-  state after a million small frees, is not measured, and if it is that, the ratios against `std::map` and `Treap`
-  there understate std's lead.
-- `OrderedMap`'s get of an identifier took 0.99 to 1.07 times the time of Rust's `BTreeMap` (`Ratio` 0.937 to 1.01).
-  It was level within the spread in four of its six pairs, and behind it beyond the spreads in the release profile at
-  default flags and in clang 22's run with `x86-64-v3`, so it is not clearly at parity. Plan `generic-ord-compare`
-  took one `memcmp` per node visited off it, stopping each node's search at an equal key with one three-way `compare`;
-  what remains of the gap is not measured apart.
+- `Deque`'s 100,000 pushes at the back take one of two levels, about 29 or 38 µs, while the contenders' figures move
+  less. Only the `-O3` build with `x86-64-v3` read the higher level, 37,586 to 38,538 ns, and the other seven read
+  28,037 to 31,445. So std's lead over the four contenders reads 1.11 to 2.66 in that build and 1.40 to 3.08 in the
+  others. In the run of 2026-12-10 the `-O3` build at default flags and the clang 22 build with `x86-64-v3` read the
+  higher level.
+- `BitSet`'s walk of a half-full set took 195 to 209 µs in every build with `x86-64-v3`, where Rust's `bit-set` ran at
+  `Ratio` 0.971 to 1.14 and Zig's `DynamicBitSet` at 0.965 to 1.27. In the run of 2026-12-10 two of those builds read
+  about 290 µs. At default flags std took 262 to 278 µs, but 311 to 324 in the `-O3` build. So the 0.83 and 0.822 of the
+  `Ratio -O3` column there compare std's higher level, and the other builds give 0.925 to 1.18 against the two. Every
+  language's loop keeps each pass's sum.
+- The `SegmentedList` push of 1M `uint32_t` and walk rows take one of two or three levels, by build. A push loop takes
+  about 0.19 or 0.38 ms for `SegmentedList`, and 0.19, 0.23 or 0.38 for `List`, while `Vec`'s took 0.37 to 0.40 in every
+  build. A walk at default flags takes about 63 or 95 µs for all three. So a push `Ratio` of 0.497 to 0.616, or of 1.86
+  to 2.02, against `List` or `Vec` compares two builds' levels, not two containers, and so does a walk's 0.661 to 0.676.
+  At the same level the walks are level (0.967 to 1), and so are the pushes (0.987 to 1.02). Where `List`'s pushes read
+  0.23 ms and `SegmentedList`'s 0.19, `List` took 1.18 to 1.22 times as long. The cause is not measured.
+- `SegmentedList`'s random reads by `at` took 1.19 to 1.35 ns at default flags, at `Ratio` 1.14 to 1.21 against
+  `std::deque`. With `x86-64-v3` they took 1.33 to 1.49 ns, level with `std::deque` (0.969 to 1.02), on clang 20 and
+  clang 22 alike. The loop is scalar in both sets.
+- `OrderedMap`'s put of 1M `uint64_t` keys took 176 to 200 ms in the pairs with `std::map` and Zig's `Treap` and 85 to
+  107 ms in the pairs with the two B-trees, whose loops free far fewer, larger blocks; the cause, perhaps the heap's
+  state after a million small frees, is not measured, and if it is that, the ratios against `std::map` and `Treap` there
+  understate std's lead.
+- `OrderedMap`'s get of an identifier took 1.00 to 1.10 times the time of Rust's `BTreeMap` (`Ratio` 0.905 to 0.999). It
+  was level at `-O3` in both flag sets (0.988 to 0.999) and behind in the other builds, most in the release profile with
+  `x86-64-v3` (0.907). There std took 84 to 88 ns, where the same source and flags took 81 to 83 in the `Rust LLVM 20`
+  build, at 0.957 to 0.974. So part of that gap is the build's code layout. Plan `generic-ord-compare` took one `memcmp`
+  per node visited off it, stopping each node's search at an equal key with one three-way `compare`; what remains of the
+  gap is not measured apart.
 - The table's `os::run` rows were measured before `spawn` stopped checking a program named with a `/`. They show
   `os::run` of `/bin/true` at 1.01 to 1.03 times the time of Rust's `Command::status` (`Ratio` 0.970 to 0.991), level
   within the spread in three of its eight pairs. The check, a `stat` and an `access`, took about 4 to 8 µs of the 470.

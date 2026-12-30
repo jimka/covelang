@@ -341,16 +341,16 @@ local list's fields in registers through a loop of pushes.
 - The last shelf can be up to half unused, as a `List`'s block can; in an `Arena`, whose reservation is
   `MAP_NORESERVE`, its untouched pages use no memory.
 - Elements of any alignment work: each shelf is allocated with `alignof(T)`.
-- In [How std compares](../performance.md), pushing a million 32-byte structs is 1.89 to 1.98 times as fast as into a
-  `List`, which copies on growth, and 1.45 to 1.74 times as fast as into `std::deque`. A million `uint32_t` push at
-  one of two levels per process, about 0.2 or 0.4 ms ([the page's limits](../performance/limits.md)): as fast as into
-  a `List` where both read the same level, and 1.2 times as fast where the `List`'s read 0.25 ms. Random reads by `at`
-  take 2.1 to 2.6 times the time of a `List`'s `data()[i]`, and are 1.2 to 1.3 times as fast as `std::deque`'s
-  `operator[]` at default flags. Two lists pushed in turns into one arena range from 1.18 times as fast as two `List`s
-  to 1.24 times their time (`Ratio` 0.807 to 1.18 over the page's eight runs), and the same build moved by up to 31% between
-  its two runs, so the run shows no rule for either flag set or compiler.
+- In [How std compares](../performance.md), pushing a million 32-byte structs is 1.87 to 1.97 times as fast as into a
+  `List`, which copies on growth, and 1.34 to 1.71 times as fast as into `std::deque`. A million `uint32_t` push at one
+  of two levels, about 0.19 or 0.38 ms, by build
+  ([the page's limits](../performance/limits.md)): as fast as into a `List` where both read the same level, and 1.2
+  times as fast where the `List`'s read 0.23 ms. Random reads by `at` take 2.1 to 2.3 times the time of a `List`'s `data()[i]`, and
+  are 1.1 to 1.2 times as fast as `std::deque`'s `operator[]`, both at default flags. Two lists pushed in turns into one
+  arena are 1.34 times as fast as two `List`s in the release profile at default flags, and 0.845 to 1.16 times as fast
+  in the page's other builds.
 - `SegmentedList` has no target files: each of its operations touches one element, and the loop over the elements is
   yours. The C compiler vectorizes a loop over `iter()`: summing a million `uint32_t` takes the time a loop over a
-  `List` does in both flag sets, at the same level, and a third to a tenth of `std::deque`'s. `at` built with
-  `-march=x86-64-v3`, which turns the count of leading zeros into `lzcnt`, gains nothing, and with clang 20 it is
-  slower: 1.70 to 1.78 ns against 1.39 to 1.49 at default flags, in the rows against `std::deque`.
+  `List` does in both flag sets, at the same level, and a half to a tenth of `std::deque`'s. `at` built with
+  `-march=x86-64-v3`, which turns the count of leading zeros into `lzcnt`, gains nothing: it takes 1.33 to 1.49 ns,
+  against 1.19 to 1.35 at default flags.

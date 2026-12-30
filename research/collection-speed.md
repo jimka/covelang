@@ -222,7 +222,7 @@ State on 2026-12-30:
 2. `BitSet`'s unchecked methods: done, merged on 2026-12-30.
 3. The sentence on vectorization in `docs/rationale/arrays-as-slices.md`: corrected, merged on 2026-12-30.
 4. `BitSet`'s word type and `SegmentedList`'s addresses: measured again, not recommended.
-5. A new run of the collection rows for `docs/performance/results.md`: done on 2026-12-30, at commit d527b7296. `limits.md` and `llvm-20-against-llvm-22.md` beside it still discuss the earlier runs.
+5. A new run of the collection rows for `docs/performance/results.md`: done on 2026-12-30, at commit d527b7296. The pages that quote the rows give the new figures.
 
 ## Appendix: the Map change
 

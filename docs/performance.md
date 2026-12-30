@@ -10,8 +10,8 @@ a program, random numbers, bounded integers, fractions, shuffles and byte fills,
 four, starting threads, and vector, matrix and quaternion math in `float` and `double`. Each comparison sets one std
 function against one contender, timed by the same clock on the same inputs, and the table gives both times and their
 ratio. The tables of [Results](performance/results.md) come from one run of it, on 2026-12-10 at commit 4794612f, except
-for the rows that later runs replaced or added, as their header says. The other pages quote that run, unless they name
-another measurement.
+for the rows that later runs replaced or added, as their header says. The other pages quote these tables, unless they
+name another measurement.
 
 The figures and the notes on them are on these pages. How to run the comparison follows the list.
 

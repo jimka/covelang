@@ -22,8 +22,6 @@
   ratio. The ratios of the three passes lay within 10% of each other in 783 of 868 cases. The other 85 are in the
   `Map` gets and put, the `OrderedMap` works on 1M keys, `deque push_back`, `Heap hold 1000 pairs` and `SegmentedList
   push 1M 32-byte`.
-- [Limits](limits.md) and [LLVM 20 against LLVM 22](llvm-20-against-llvm-22.md) still discuss the earlier runs of the
-  collection rows, of 2026-12-10 and 2026-12-24.
 - The `spawn and join` rows come from a later run of their own, on 2026-12-23, with the same machine and tools, and
   the `Mutex` rows from another, on 2026-12-23, with the futex mutex of `plans/implemented/thread-futex.md`.
 - The `DateTime::format` and `DateTime::parse` rows come from a later run of their own, on 2026-12-23, with the same
