@@ -130,10 +130,9 @@ int main(int argc, char **argv) {
     List<time::Duration> times = {};
     defer times.free();
     Error e = command.push(arg.text);
-    Slice<char *> rest = args.rest();
 
-    for (size_t i = 0; i < rest.len && !e.failed(); i++) {
-        e = command.push(rest[i].to_str());
+    if (!e.failed()) {
+        e = command.extend_args(args.rest());
     }
 
     if (!e.failed()) {
