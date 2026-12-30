@@ -95,10 +95,12 @@ literal or a `String`, and `String`'s `compare_key` orders against a `Str` by wo
   `slice_from`, check the index or the bounds in every build. A wrong one prints a line such as
   `main.cove:12: index 6 is past the end of a Str of length 6` and aborts. `s.data[i]` is not checked. The bytes are
   read-only.
-- A `String` has no `[]`. Take its view once before a loop, `Str text = name.as_str();`, and index that.
+- A `String` has no `[]`. Take its view once before a loop, `Str text = name.as_str();`, and index that. To change its
+  bytes in place, take `name.as_slice_mut()`, a [`Slice<char>`](slice.md), whose `[]` is checked too.
 - Every method of `Str`, and `len()`, `capacity()`, `data()` and `as_str()` of `String`, is const (spec 3.1), so it
-  works on a `const Str` or a `const String`. `data_mut()` is not, since it returns a `char *` through which the bytes
-  can change, nor are the methods that change the `String` ([the rules](README.md#rules-for-every-module)).
+  works on a `const Str` or a `const String`. `data_mut()` and `as_slice_mut()` are not, since the bytes can change
+  through what they return, nor are the methods that change the `String`
+  ([the rules](README.md#rules-for-every-module)).
 - The first word holds the allocator pointer as a `uintptr_t`, with bit 0 set once the bytes are on the heap. The other
   three words hold either the bytes inline, with the length in the last byte, or the block's pointer, the length and the
   capacity. The fields are private by convention: do not touch them.
@@ -112,11 +114,11 @@ literal or a `String`, and `String`'s `compare_key` orders against a `Str` by wo
 
 - A `String` has one owner. Copying the struct copies the block pointer, so only one copy may be changed or freed.
   `free()` leaves the `String` empty, so it can be reused, and a second `free()` does nothing.
-- `as_str()`, `data()` and `data_mut()` point into the `String`, into the struct itself while the bytes are inline.
-  `append`, `append_byte`, `reserve`, `free` and copying the struct elsewhere invalidate them, and `set_len` and `clear`
-  end views of the bytes past the new length. A view passed to `append` may point into the string only within its bytes
-  in use, and only when the append needs no growth: call `s.reserve(2 * s.len())` first, and once that succeeds
-  `s.append(s)` cannot grow.
+- `as_str()`, `data()`, `data_mut()` and `as_slice_mut()` point into the `String`, into the struct itself while the
+  bytes are inline. `append`, `append_byte`, `reserve`, `free` and copying the struct elsewhere invalidate them, and
+  `set_len` and `clear` end views of the bytes past the new length. A view passed to `append` may point into the
+  string only within its bytes in use, and only when the append needs no growth: call `s.reserve(2 * s.len())` first,
+  and once that succeeds `s.append(s)` cannot grow.
 - `set_len` with a length above `capacity()` prints the line of the call and aborts, in every build.
 - `std::string` and `std::libc::string` both bind `string`, so a file that needs both writes
   `import std::libc::string as cstring;`.
@@ -130,10 +132,10 @@ literal or a `String`, and `String`'s `compare_key` orders against a `Str` by wo
   bytes, took 1.7 times as long at `-O2` (1.5 times with LTO) as with 30 inline bytes and no allocator, in
   plan `string-update`'s measurements (2026-11-23, gcc 13.3 and clang 18.1). A larger
   `String` was measured and not chosen ([rationale](../rationale/the-standard-library.md)).
-- `len()`, `capacity()`, `data()`, `data_mut()`, `as_str()`, `set_len()`, `append()` and `append_byte()` test bit 0 of
-  the first word with `__builtin_expect`, which hints that the bytes are inline: without the hint, clang made the test a
-  conditional move that read the heap fields over inline bytes just written, 1.5 to 4 times slower on short strings in
-  plan `string-update`'s measurements (2026-11-23, gcc 13.3 and clang 18.1).
+- `len()`, `capacity()`, `data()`, `data_mut()`, `as_str()`, `as_slice_mut()`, `set_len()`, `append()` and
+  `append_byte()` test bit 0 of the first word with `__builtin_expect`, which hints that the bytes are inline: without
+  the hint, clang made the test a conditional move that read the heap fields over inline bytes just written, 1.5 to 4
+  times slower on short strings in plan `string-update`'s measurements (2026-11-23, gcc 13.3 and clang 18.1).
 - `append` reads bit 0 once and stores the terminator before `memcpy`, and `append_byte` writes each layout's own fields
   after one test of the bit. A `char` store may change the first word as far as the C compiler knows, so it otherwise
   tests the bit again after each store, and a terminator stored after `memcpy` had its address loaded again after the

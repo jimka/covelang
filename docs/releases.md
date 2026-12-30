@@ -25,6 +25,7 @@ These changes are on `main` and in no release yet. This website describes `main`
 
 - New modules: [`std::math`](std/math.md), [`std::net`](std/net.md), [`std::thread`](std/thread.md), [`std::time`](std/time.md), [`std::random`](std/random.md), [`std::os`](std/os.md), [`std::path`](std/path.md) and [`std::cli`](std/cli.md).
 - [`std::cli::parser`](std/cli.md#stdcliparser) reads a command line that the program declares in an array: options, arguments and subcommands. It writes the messages and the help.
+- `command.extend_args(args.rest())` appends a program's arguments to a `List<Str>`, ready for [`os::run`](std/os.md), and `text.as_slice_mut()` gives a `String`'s bytes as a `Slice<char>`, to change them in place.
 - [`std::fs`](std/fs.md) grows from removing and renaming to directories, metadata and whole files.
 - A map or set with `String` keys is looked up by a `Str` or a literal ([`std::map`](std/map.md)).
 - Release builds now also check list indexes, bit-set integers and buffer lengths. A wrong one ends the program and names the line of the call.
