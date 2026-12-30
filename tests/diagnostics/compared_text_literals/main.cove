@@ -91,7 +91,7 @@ int main() {
     (void)other::order();
     (void)c_text::order();
     (void)both::compared();
-    (void)same(L"a", L"b");
+    (void)same(u"a", u"b");
     (void)same(u8"a", u8"b");
     (void)two("a", "b", L"c", L"d");
     (void)kv("a", "b");
