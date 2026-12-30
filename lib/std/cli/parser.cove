@@ -1,0 +1,1457 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * A command line that the program declares: an array of `Item`s, its options, arguments and subcommands, each with the
+ * variable it sets. `Parser`'s `parse` stores the values, words a misuse and prints the help. `Value` is the trait of
+ * the types that a value can be stored in.
+ *
+ * Example:
+ * ```cove
+ * import std::cli::parser { Item, Parser };
+ *
+ * int main_of_greet(int argc, char **argv) {
+ *     bool loud = false;
+ *     Item items[] = { Item::flag("-l --loud", &loud, "greet in capitals") };
+ *     Parser greet = { .name = "greet", .about = "Greets.", .items = items };
+ *     int status, bool run = greet.parse(argc, argv);
+ *
+ *     return run && loud ? 1 : status;
+ * }
+ * ```
+ *
+ * See: [the std::cli guide](https://covelang.org/std/cli/),
+ * [std::cli::parser](https://covelang.org/api/std/cli/parser/).
+ */
+
+// std::cli's Args decides what an option is. Tests compare whole texts through read_arguments, which has no stream.
+import std::cli { Arg, Args, Slice, Str };
+import std::error { Error };
+import std::fmt;
+import std::io;
+import std::libc::assert;
+import std::libc::limits { INT_MAX, INT_MIN };
+import std::libc::stdlib { EXIT_FAILURE };
+import std::list { List };
+import std::string { Builder };
+import std::types { int64_t, size_t };
+
+// Importers get Str, the type of every text here, Slice, the type of a rest's target, and Error, what `read` returns.
+export { Str, Slice, Error };
+
+/** The exit status of a misuse: 2, which getopt-based tools give, so that a caller can tell it from a failure. */
+static constexpr int EXIT_MISUSE = 2;
+
+/** The column of the help where descriptions start: 20, as in `cove help`, which fits most names and values. */
+static constexpr size_t LABEL_WIDTH = 20;
+
+/** The blanks between a name longer than its column and its description: 2, the least that still reads as a gap. */
+static constexpr size_t LABEL_GAP = 2;
+
+/**
+ * A type that an option or argument can be stored in. `parse` calls `read` with the text the user typed. The module
+ * implements it for `Str`, `int`, `int64_t`, `size_t` and `double`, and a program for its own structs. A message quotes
+ * `Error`'s `message()`, which has no text for a code of a program's own domain. Declare an item of such a type with
+ * `.needs`, which words the message instead.
+ *
+ * Example:
+ * ```cove
+ * import std::cli::parser { Error, Item, Str, Value };
+ * import std::error;
+ * import std::fmt;
+ * import std::types { int64_t };
+ *
+ * struct Count {
+ *     int64_t n;    // above 0
+ * }
+ *
+ * impl Value for Count {
+ *     Error read(Str text) {
+ *         int64_t n, Error e = fmt::parse_int(text);
+ *
+ *         if (!e.failed() && n < 1) {
+ *             e = error::from_std(error::OUT_OF_RANGE);
+ *         }
+ *
+ *         self.n = e.failed() ? self.n : n;
+ *
+ *         return e;
+ *     }
+ * }
+ *
+ * Item times_item(Count *times) {
+ *     return Item::option("-n --times", times, .value = "N", .needs = "a number above 0");
+ * }
+ * ```
+ */
+trait Value {
+    /**
+     * Stores the value that a text gives, or says why it cannot.
+     *
+     * Parameters:
+     * - `text`: what the user typed, which may be empty; it points into `argv`, so the value may keep it.
+     *
+     * Returns:
+     * - `Error`: success, or why the text is refused, with the value unchanged. `OUT_OF_MEMORY` of `error::STD` is
+     *   reported as a failure of the program, any other as a misuse.
+     *
+     * Cost:
+     * A copy of the view for a `Str`, and `std::fmt`'s parsing for a number.
+     *
+     * Example:
+     * ```cove
+     * import std::cli::parser { Value };
+     * import std::error;
+     * import std::libc::assert;
+     *
+     * int jobs = 1;
+     * error::Error good = jobs.read("4");
+     * assert(!good.failed() && jobs == 4);
+     *
+     * error::Error bad = jobs.read("99999999999");
+     * assert(bad.is(error::OUT_OF_RANGE, error::STD));
+     * assert(jobs == 4);
+     * ```
+     */
+    Error read(Str text);
+}
+
+impl Value for Str {
+    Error read(Str text) {
+        *self = text;
+
+        return (Error){};
+    }
+}
+
+impl Value for int64_t {
+    Error read(Str text) {
+        int64_t number, Error e = fmt::parse_int(text);
+        *self = e.failed() ? *self : number;
+
+        return e;
+    }
+}
+
+impl Value for int {
+    Error read(Str text) {
+        int64_t number, Error e = fmt::parse_int(text);
+
+        if (!e.failed() && (number < INT_MIN || number > INT_MAX)) {
+            e = error::from_std(error::OUT_OF_RANGE);
+        }
+
+        *self = e.failed() ? *self : (int)number;
+
+        return e;
+    }
+}
+
+impl Value for size_t {
+    Error read(Str text) {
+        size_t number, Error e = fmt::parse_uint(text);
+        *self = e.failed() ? *self : number;
+
+        return e;
+    }
+}
+
+impl Value for double {
+    Error read(Str text) {
+        double number, Error e = fmt::parse_double(text);
+        *self = e.failed() ? *self : number;
+
+        return e;
+    }
+}
+
+/**
+ * Reads a text into an item's variable: the `_read` of `option` and `positional`. Not `static`, since generic code
+ * cannot use a static function of its module (spec 8.4).
+ *
+ * Type parameters:
+ * - `T`: the type of the program's variable.
+ *
+ * Parameters:
+ * - `target`: the variable, a `T *`.
+ * - `text`: what the user typed.
+ *
+ * Returns:
+ * - `Error`: what the type's `read` returns.
+ *
+ * Cost:
+ * That of the type's `read`, which decides.
+ */
+Error _read_one<T: Value>(void *target, Str text) {
+    T *value = target;
+
+    return value.read(text);
+}
+
+/**
+ * Reads a text into a new last element of a list: the `_read` of `repeated` and `positionals`.
+ *
+ * Type parameters:
+ * - `T`: an element of the program's list.
+ *
+ * Parameters:
+ * - `target`: the list, a `List<T> *`.
+ * - `text`: what the user typed.
+ *
+ * Returns:
+ * - `Error`: what the type's `read` returns, or `OUT_OF_MEMORY` when the list cannot grow; the list is then unchanged.
+ *
+ * Cost:
+ * That of the type's `read` and of the list's `push`.
+ */
+Error _read_more<T: Value>(void *target, Str text) {
+    List<T> *values = target;
+    T value = {};
+    Error e = value.read(text);
+
+    return e.failed() ? e : values.push(value);
+}
+
+/**
+ * Sets a flag: the `_read` of `flag`.
+ *
+ * Parameters:
+ * - `target`: the variable, a `bool *`.
+ * - `text`: not used, since a flag has no value.
+ *
+ * Returns:
+ * - `Error`: success, always.
+ *
+ * Cost:
+ * A store.
+ */
+Error _set_flag(void *target, [[maybe_unused]] Str text) {
+    *(bool *)target = true;
+
+    return (Error){};
+}
+
+/** What an `Item` declares. The order matters: the help takes ranges, and `_OPTION` and up start with `-`. */
+enum _Kind {
+    _COMMAND,       // a subcommand
+    _POSITIONAL,    // one argument, or all that are left
+    _REST,          // everything left, options included
+    _OPTION,        // an option with a value
+    _FLAG,          // an option without one
+}
+
+/**
+ * One declaration of a command line, made by one of its static functions: a subcommand, an option or an argument, with
+ * the variable it sets. A program keeps its items in an array and gives it to a `Parser`. The array must not be
+ * `const`, since `parse` notes in each item whether it was given.
+ *
+ * An item borrows its texts and its variable, which must live until `parse` returns. The variable's value before
+ * `parse` is the default. A `Str` that `parse` stores points into `argv`.
+ *
+ * Several names, commands or choices are one text with spaces between the words, such as `"-n --times"`. So none of
+ * them can hold a space. An item that names no commands belongs to all of them.
+ *
+ * Example:
+ * ```cove
+ * import std::cli::parser { Item, Parser, Str };
+ * import std::libc::assert;
+ *
+ * int width = 80;
+ * Str file = "-";
+ * Item items[] = {
+ *     Item::option("-w --width", &width, .value = "N", .help = "the longest line (default: 80)"),
+ *     Item::positional("file", &file, "the text to wrap", .required = false),
+ * };
+ * Parser wrap = { .name = "wrap", .about = "Wraps text.", .items = items };
+ * char *argv[] = { (char[]){ "wrap" }, (char[]){ "--width=72" }, (char[]){ "a.txt" }, nullptr };
+ *
+ * int status, bool run = wrap.parse(3, argv);
+ * assert(run && status == 0);
+ * assert(width == 72 && file == "a.txt");
+ * ```
+ */
+struct Item {
+    _Kind _kind;                    // which function made it
+    Str _names;                     // its names, separated by spaces; the one name of an argument or a command
+    void *_target;                  // the variable it sets; null for a command
+    Error (*_read)(void *, Str);    // stores one value in `_target`; null for a command and a rest
+    Str _value;                     // what the help calls its value; empty for all but options
+    Str _help;                      // what the help says about it
+    Str _commands;                  // the commands it belongs to, separated by spaces; empty for all
+    Str _choices;                   // the values it takes, separated by spaces; empty for any
+    Str _needs;                     // what a message says it takes; empty for the `Error`'s own text
+    bool _required;                 // whether leaving it out is a misuse
+    bool _many;                     // takes more than one argument: `repeated`, `positionals` and `rest`
+    bool _given;                    // whether `parse` has met it
+}
+
+impl Item {
+    /**
+     * Declares a subcommand, such as `build` in `cove build`. In a program with commands, the first argument that is no
+     * option must name one, and `Parser`'s `command` then holds its name.
+     *
+     * Parameters:
+     * - `name`: the command's name, one word.
+     * - `help`: what the command does, for the help text; empty, its default, for nothing.
+     *
+     * Returns:
+     * - `Self`: the item.
+     *
+     * Cost:
+     * A few stores.
+     *
+     * Example:
+     * ```cove
+     * import std::cli::parser { Item, Parser };
+     * import std::libc::assert;
+     *
+     * bool force = false;
+     * Item items[] = {
+     *     Item::command("add", "add a note"),
+     *     Item::command("remove", "remove a note"),
+     *     Item::flag("--force", &force, "do not ask", .commands = "remove"),
+     * };
+     * Parser notes = { .name = "notes", .about = "Keeps notes.", .items = items };
+     * char *argv[] = { (char[]){ "notes" }, (char[]){ "remove" }, (char[]){ "--force" }, nullptr };
+     *
+     * int status, bool run = notes.parse(3, argv);
+     * assert(run && status == 0);
+     * assert(notes.command == "remove" && force);
+     * ```
+     */
+    static Self command(Str name, Str help = "") {
+        return (Self){ ._kind = _COMMAND, ._names = name, ._help = help };
+    }
+
+    /**
+     * Declares an option without a value, such as `--quiet`, which sets a `bool` to true.
+     *
+     * Parameters:
+     * - `names`: its names, dashes included, separated by spaces: `"-q --quiet"`.
+     * - `target`: the variable it sets to true; borrowed until `parse` returns.
+     * - `help`: what it does, for the help text; empty, its default, for nothing.
+     * - `commands`: the commands it belongs to, separated by spaces; empty, its default, for all.
+     *
+     * Returns:
+     * - `Self`: the item.
+     *
+     * Cost:
+     * A few stores.
+     *
+     * Example:
+     * ```cove
+     * import std::cli::parser { Item, Parser };
+     * import std::libc::assert;
+     *
+     * bool quiet = false;
+     * bool all = false;
+     * Item items[] = { Item::flag("-q --quiet", &quiet), Item::flag("-a", &all) };
+     * Parser list = { .name = "list", .about = "Lists files.", .items = items };
+     * char *argv[] = { (char[]){ "list" }, (char[]){ "--quiet" }, nullptr };
+     *
+     * int status, bool run = list.parse(2, argv);
+     * assert(run && status == 0);
+     * assert(quiet && !all);
+     * ```
+     */
+    static Self flag(Str names, bool *target, Str help = "", Str commands = "") {
+        return (Self){ ._kind = _FLAG, ._names = names, ._target = target, ._read = _set_flag, ._help = help,
+                       ._commands = commands };
+    }
+
+    /**
+     * Declares an option with a value: `--times 3`, or `--times=3` for a name with two dashes. The value is the next
+     * argument whatever it holds, `-5` or `--` included. Of an option given twice, the last value stays.
+     *
+     * Type parameters:
+     * - `T`: the type of the variable, which reads the text.
+     *
+     * Parameters:
+     * - `names`: its names, dashes included, separated by spaces: `"-n --times"`.
+     * - `target`: the variable that receives the value; borrowed until `parse` returns.
+     * - `value`: what the help calls the value; `"VALUE"`, its default.
+     * - `help`: what it does, for the help text; empty, its default, for nothing.
+     * - `commands`: the commands it belongs to, separated by spaces; empty, its default, for all.
+     * - `choices`: the values it takes, separated by spaces; empty, its default, for all that `T` reads.
+     * - `needs`: what a message says it takes, as in `'-n' needs a number above 0, not 'x'`; empty, its default, for
+     *   the text of the `Error` that refused the value.
+     * - `required`: whether leaving it out is a misuse; false, its default.
+     *
+     * Returns:
+     * - `Self`: the item.
+     *
+     * Cost:
+     * A few stores.
+     *
+     * Example:
+     * ```cove
+     * import std::cli::parser { Item, Parser, Str };
+     * import std::libc::assert;
+     *
+     * int level = 6;
+     * Str format = "gzip";
+     * Item items[] = {
+     *     Item::option("-l --level", &level, "N", "how hard to try, 1 to 9"),
+     *     Item::option("--format", &format, .help = "what to write", .choices = "gzip zlib raw"),
+     * };
+     * Parser pack = { .name = "pack", .about = "Compresses a file.", .items = items };
+     * char *argv[] = { (char[]){ "pack" }, (char[]){ "-l" }, (char[]){ "9" }, (char[]){ "--format=raw" }, nullptr };
+     *
+     * int status, bool run = pack.parse(4, argv);
+     * assert(run && status == 0);
+     * assert(level == 9 && format == "raw");
+     * ```
+     */
+    static Self option<T: Value>(Str names, T *target, Str value = "VALUE", Str help = "", Str commands = "",
+                                 Str choices = "", Str needs = "", bool required = false) {
+        return (Self){ ._kind = _OPTION, ._names = names, ._target = target, ._read = _read_one<T>, ._value = value,
+                       ._help = help, ._commands = commands, ._choices = choices, ._needs = needs,
+                       ._required = required };
+    }
+
+    /**
+     * Declares an option that may be given many times, such as `--define A --define B`. Each value is appended to a
+     * list, which the program owns and frees.
+     *
+     * Type parameters:
+     * - `T`: an element of the list, which reads the text of one value.
+     *
+     * Parameters:
+     * - `names`: its names, dashes included, separated by spaces.
+     * - `target`: the list that receives the values, after those it holds; borrowed until `parse` returns.
+     * - `value`: what the help calls one value; `"VALUE"`, its default.
+     * - `help`: what it does, for the help text; empty, its default, for nothing.
+     * - `commands`: the commands it belongs to, separated by spaces; empty, its default, for all.
+     * - `choices`: the values it takes, separated by spaces; empty, its default, for all that `T` reads.
+     * - `needs`: what a message says it takes; empty, its default, for the text of the `Error` that refused the value.
+     * - `required`: whether leaving it out is a misuse; false, its default.
+     *
+     * Returns:
+     * - `Self`: the item.
+     *
+     * Cost:
+     * A few stores; each value given costs the list's `push`.
+     *
+     * Example:
+     * ```cove
+     * import std::cli::parser { Item, Parser, Str };
+     * import std::libc::assert;
+     * import std::list { List };
+     *
+     * List<Str> defines = {};
+     * defer defines.free();
+     * Item items[] = { Item::repeated("-D", &defines, "NAME", "define a name") };
+     * Parser expand = { .name = "expand", .about = "Expands macros.", .items = items };
+     * char *argv[] = { (char[]){ "expand" }, (char[]){ "-D" }, (char[]){ "A" }, (char[]){ "-D" }, (char[]){ "B" } };
+     *
+     * int status, bool run = expand.parse(5, argv);
+     * assert(run && status == 0);
+     * assert(defines.len() == 2 && defines[1] == "B");
+     * ```
+     */
+    static Self repeated<T: Value>(Str names, List<T> *target, Str value = "VALUE", Str help = "", Str commands = "",
+                                   Str choices = "", Str needs = "", bool required = false) {
+        return (Self){ ._kind = _OPTION, ._names = names, ._target = target, ._read = _read_more<T>, ._value = value,
+                       ._help = help, ._commands = commands, ._choices = choices, ._needs = needs,
+                       ._required = required, ._many = true };
+    }
+
+    /**
+     * Declares one argument that is no option, such as a file name. The arguments fill the positionals in the order of
+     * the array, and options may stand between them.
+     *
+     * Type parameters:
+     * - `T`: the type of the variable, which reads the text.
+     *
+     * Parameters:
+     * - `name`: what the help and the messages call it, one word without dashes.
+     * - `target`: the variable that receives it; borrowed until `parse` returns.
+     * - `help`: what it is, for the help text; empty, its default, for nothing.
+     * - `commands`: the commands it belongs to, separated by spaces; empty, its default, for all.
+     * - `choices`: the values it takes, separated by spaces; empty, its default, for all that `T` reads.
+     * - `needs`: what a message says it takes; empty, its default, for the text of the `Error` that refused the value.
+     * - `required`: whether leaving it out is a misuse; true, its default. Declare those that are not required last.
+     *
+     * Returns:
+     * - `Self`: the item.
+     *
+     * Cost:
+     * A few stores.
+     *
+     * Example:
+     * ```cove
+     * import std::cli::parser { Item, Parser, Str };
+     * import std::libc::assert;
+     *
+     * Str from = {};
+     * Str to = ".";
+     * Item items[] = { Item::positional("from", &from), Item::positional("to", &to, .required = false) };
+     * Parser copy = { .name = "copy", .about = "Copies a file.", .items = items };
+     * char *argv[] = { (char[]){ "copy" }, (char[]){ "a.txt" }, nullptr };
+     *
+     * int status, bool run = copy.parse(2, argv);
+     * assert(run && status == 0);
+     * assert(from == "a.txt" && to == ".");
+     * ```
+     */
+    static Self positional<T: Value>(Str name, T *target, Str help = "", Str commands = "", Str choices = "",
+                                     Str needs = "", bool required = true) {
+        return (Self){ ._kind = _POSITIONAL, ._names = name, ._target = target, ._read = _read_one<T>, ._help = help,
+                       ._commands = commands, ._choices = choices, ._needs = needs, ._required = required };
+    }
+
+    /**
+     * Declares one or more arguments that are no options, such as a list of files, each appended to a list that the
+     * program owns and frees. It comes after every other positional and takes all that are left, or those before
+     * the `--` that starts a `rest`.
+     *
+     * Type parameters:
+     * - `T`: an element of the list, which reads the text of one argument.
+     *
+     * Parameters:
+     * - `name`: what the help and the messages call them, one word without dashes.
+     * - `target`: the list that receives them, after those it holds; borrowed until `parse` returns.
+     * - `help`: what they are, for the help text; empty, its default, for nothing.
+     * - `commands`: the commands they belong to, separated by spaces; empty, its default, for all.
+     * - `choices`: the values each may have, separated by spaces; empty, its default, for all that `T` reads.
+     * - `needs`: what a message says each should be; empty, its default, for the text of the `Error` that refused it.
+     * - `required`: whether giving none is a misuse; true, its default.
+     *
+     * Returns:
+     * - `Self`: the item.
+     *
+     * Cost:
+     * A few stores; each argument given costs the list's `push`.
+     *
+     * Example:
+     * ```cove
+     * import std::cli::parser { Item, Parser };
+     * import std::libc::assert;
+     * import std::list { List };
+     *
+     * List<double> numbers = {};
+     * defer numbers.free();
+     * Item items[] = { Item::positionals("numbers", &numbers, "what to add up") };
+     * Parser sum = { .name = "sum", .about = "Adds numbers.", .items = items };
+     * char *argv[] = { (char[]){ "sum" }, (char[]){ "1.5" }, (char[]){ "2" }, nullptr };
+     *
+     * int status, bool run = sum.parse(3, argv);
+     * assert(run && status == 0);
+     * assert(numbers.len() == 2 && numbers[0] + numbers[1] == 3.5);
+     * ```
+     */
+    static Self positionals<T: Value>(Str name, List<T> *target, Str help = "", Str commands = "", Str choices = "",
+                                      Str needs = "", bool required = true) {
+        return (Self){ ._kind = _POSITIONAL, ._names = name, ._target = target, ._read = _read_more<T>, ._help = help,
+                       ._commands = commands, ._choices = choices, ._needs = needs, ._required = required,
+                       ._many = true };
+    }
+
+    /**
+     * Declares that everything left goes to another program, options too, unread. It starts at the first argument
+     * that is no option and that no positional before it takes, or directly after the one that fills the last of these.
+     * After `--`, a positional takes one argument if it is required and has none; then this starts. Declare it last.
+     *
+     * Parameters:
+     * - `name`: what the help and the messages call it, one word without dashes.
+     * - `target`: receives the arguments, as a view of `argv`; borrowed until `parse` returns.
+     * - `help`: what they are, for the help text; empty, its default, for nothing.
+     * - `commands`: the commands it belongs to, separated by spaces; empty, its default, for all.
+     * - `required`: whether giving none is a misuse; false, its default.
+     *
+     * Returns:
+     * - `Self`: the item.
+     *
+     * Cost:
+     * A few stores.
+     *
+     * Example:
+     * ```cove
+     * import std::cli::parser { Item, Parser, Slice };
+     * import std::libc::assert;
+     *
+     * bool verbose = false;
+     * Slice<char *> program = {};
+     * Item items[] = { Item::flag("-v", &verbose), Item::rest("program", &program, .required = true) };
+     * Parser again = { .name = "again", .about = "Runs a program again.", .items = items };
+     * char *argv[] = { (char[]){ "again" }, (char[]){ "make" }, (char[]){ "-v" }, nullptr };
+     *
+     * int status, bool run = again.parse(3, argv);
+     * assert(run && status == 0);
+     * assert(program.len == 2 && !verbose);    // this -v is make's
+     * ```
+     */
+    static Self rest(Str name, Slice<char *> *target, Str help = "", Str commands = "", bool required = false) {
+        return (Self){ ._kind = _REST, ._names = name, ._target = target, ._help = help, ._commands = commands,
+                       ._required = required, ._many = true };
+    }
+}
+
+/**
+ * Takes the first word of a text of words with spaces between them.
+ *
+ * Parameters:
+ * - `words`: the text, which then starts after the word.
+ *
+ * Returns:
+ * - `Str`: the word; empty when no word is left.
+ *
+ * Cost:
+ * O(n) in the bytes up to the end of the word.
+ */
+static Str next_word(Str *words) {
+    Str word = {};
+
+    while (word.len == 0 && words.len != 0) {
+        word, *words, _ = words.cut(" ");
+    }
+
+    return word;
+}
+
+/**
+ * Whether a text of words has a given one.
+ *
+ * Parameters:
+ * - `words`: the text of words.
+ * - `word`: the text to find; one that is empty or holds a space is none of them.
+ *
+ * Returns:
+ * - `bool`: true when one of the words equals it.
+ *
+ * Cost:
+ * O(n) in the bytes of `words`.
+ */
+static bool has_word(Str words, Str word) {
+    Str listed = next_word(&words);
+
+    while (listed.len != 0 && listed != word) {
+        listed = next_word(&words);
+    }
+
+    return listed.len != 0;
+}
+
+/**
+ * Whether two texts of words have a word in common.
+ *
+ * Parameters:
+ * - `a`: one text of words.
+ * - `b`: the other.
+ *
+ * Returns:
+ * - `bool`: true when a word is in both.
+ *
+ * Cost:
+ * O(n) in the words of `a` times the bytes of `b`.
+ */
+static bool share_word(Str a, Str b) {
+    Str word = next_word(&a);
+
+    while (word.len != 0 && !has_word(b, word)) {
+        word = next_word(&a);
+    }
+
+    return word.len != 0;
+}
+
+/**
+ * Whether an item belongs to a command.
+ *
+ * Parameters:
+ * - `item`: the item.
+ * - `command`: the command's name; empty while none is chosen, when only an item of all commands belongs.
+ *
+ * Returns:
+ * - `bool`: true when it does.
+ *
+ * Cost:
+ * O(n) in the bytes of the item's commands.
+ */
+static bool applies(const Item *item, Str command) {
+    return item._commands.len == 0 || has_word(item._commands, command);
+}
+
+/**
+ * A program's command line: its name, what it does and its items. `parse` reads `main`'s arguments by them. It borrows
+ * the texts and the items, so it owns nothing to free. The zero `Parser` takes no arguments. `--help` is its own
+ * option, and so is `-h` unless an item has that name.
+ *
+ * Example:
+ * ```cove
+ * import std::cli::parser { Item, Parser };
+ * import std::libc::assert;
+ *
+ * int count = 1;
+ * bool loud = false;
+ * Item items[] = {
+ *     Item::option("-n --count", &count, .value = "N", .help = "how many lines to print"),
+ *     Item::flag("--loud", &loud, .help = "print in capitals"),
+ * };
+ * Parser yes = { .name = "yes", .about = "Prints a line many times.", .items = items };
+ * char *argv[] = { (char[]){ "yes" }, (char[]){ "-n" }, (char[]){ "3" }, nullptr };    // as main gets them
+ *
+ * int status, bool run = yes.parse(3, argv);
+ * assert(run && status == 0);    // else main returns the status
+ * assert(count == 3 && !loud);
+ * ```
+ */
+struct Parser {
+    Str name;             // the program's name, for the usage line and the messages
+    Str about;            // what the program does, for the help text; empty for nothing
+    Slice<Item> items;    // the declarations; `parse` notes in them which were given
+    Str command;          // set by `parse`: the chosen command's name, empty when there is none
+}
+
+/** How a step of the reading ended. */
+enum _Outcome {
+    _GO_ON,        // no problem so far
+    _HELP,         // the user asked for the help
+    _MISUSE,       // the command line is wrong, and the message says how
+    _NO_MEMORY,    // a list or a `read` ran out of memory, and the message says where
+}
+
+/**
+ * Finds the option or flag of a name.
+ *
+ * Parameters:
+ * - `parser`: the command line.
+ * - `name`: the name, dashes included.
+ *
+ * Returns:
+ * - `Item *`: the one of the chosen command, else any of that name, else null.
+ *
+ * Cost:
+ * O(n) in the items, comparing names.
+ */
+static Item *find_option(const Parser *parser, Str name) {
+    Item *found = nullptr;
+
+    for (size_t i = 0; i < parser.items.len; i++) {
+        Item *item = &parser.items[i];
+
+        if (item._kind >= _OPTION && has_word(item._names, name)) {
+            found = item;
+
+            if (applies(item, parser.command)) {
+                break;
+            }
+        }
+    }
+
+    return found;
+}
+
+/**
+ * Whether the chosen command has an item of a kind.
+ *
+ * Parameters:
+ * - `parser`: the command line.
+ * - `kind`: the kind; `_COMMAND` asks whether the program has subcommands, which belong to all.
+ *
+ * Returns:
+ * - `bool`: true when it has one.
+ *
+ * Cost:
+ * O(n) in the items.
+ */
+static bool has_kind(const Parser *parser, _Kind kind) {
+    for (size_t i = 0; i < parser.items.len; i++) {
+        if (parser.items[i]._kind == kind && applies(&parser.items[i], parser.command)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * Finds the item that takes the next argument that is no option.
+ *
+ * Parameters:
+ * - `parser`: the command line.
+ * - `ended`: whether `--` has come. If a rest follows, a positional then takes only an argument it still requires.
+ *
+ * Returns:
+ * - `Item *`: the first positional of the command that can still take one, or the rest; null for none.
+ *
+ * Cost:
+ * O(n) in the items.
+ */
+static Item *next_positional(const Parser *parser, bool ended) {
+    bool only_missing = ended && has_kind(parser, _REST);
+
+    for (size_t i = 0; i < parser.items.len; i++) {
+        Item *item = &parser.items[i];
+        bool takes = only_missing ? item._required && !item._given : item._many || !item._given;
+        bool open = item._kind == _REST || (item._kind == _POSITIONAL && takes);
+
+        if (open && applies(item, parser.command)) {
+            return item;
+        }
+    }
+
+    return nullptr;
+}
+
+/**
+ * Finds the subcommand of a name.
+ *
+ * Parameters:
+ * - `parser`: the command line.
+ * - `name`: the name.
+ *
+ * Returns:
+ * - `const Item *`: its item, or null.
+ *
+ * Cost:
+ * O(n) in the items.
+ */
+static const Item *find_command(const Parser *parser, Str name) {
+    for (size_t i = 0; i < parser.items.len; i++) {
+        const Item *item = &parser.items[i];
+
+        if (item._kind == _COMMAND && item._names == name) {
+            return item;
+        }
+    }
+
+    return nullptr;
+}
+
+/**
+ * Starts a message: the program's name, then what the message is about.
+ *
+ * Parameters:
+ * - `parser`: the command line.
+ * - `name`: the option, argument or command, which the message quotes.
+ * - `text`: receives the text.
+ *
+ * Cost:
+ * An append.
+ */
+static void start_message(const Parser *parser, Str name, Builder *text) {
+    text.printf("%.*s: '%.*s' ", (int)parser.name.len, parser.name.data, (int)name.len, name.data);
+}
+
+/**
+ * Writes the message of a misuse, without the line that points to the help.
+ *
+ * Parameters:
+ * - `parser`: the command line.
+ * - `name`: the option, argument or command it is about.
+ * - `problem`: what is wrong with it.
+ * - `text`: receives the message.
+ *
+ * Returns:
+ * - `_Outcome`: `_MISUSE`.
+ *
+ * Cost:
+ * Two appends.
+ */
+static _Outcome misuse(const Parser *parser, Str name, Str problem, Builder *text) {
+    start_message(parser, name, text);
+    text.append(problem);
+
+    return _MISUSE;
+}
+
+/**
+ * Stores a value in an item's variable, and notes that the item was given.
+ *
+ * Parameters:
+ * - `parser`: the command line.
+ * - `item`: the item.
+ * - `name`: what a message calls it: the name the user typed, or an argument's name.
+ * - `value`: what the user typed.
+ * - `text`: receives the message when the value is refused.
+ *
+ * Returns:
+ * - `_Outcome`: `_GO_ON`, `_MISUSE` for a refused value, or `_NO_MEMORY`.
+ *
+ * Cost:
+ * That of the type's `read`, and for a list of its `push`.
+ */
+static _Outcome store(const Parser *parser, Item *item, Str name, Str value, Builder *text) {
+    bool allowed = item._choices.len == 0 || has_word(item._choices, value);
+    Error e = allowed ? item._read(item._target, value) : (Error){};
+    item._given = allowed && !e.failed();
+
+    if (item._given) {
+        return _GO_ON;
+    }
+
+    bool no_memory = e.is(error::OUT_OF_MEMORY, error::STD);
+    start_message(parser, name, text);
+
+    if (item._needs.len != 0 && !no_memory) {
+        text.printf("needs %.*s, not '%.*s'", (int)item._needs.len, item._needs.data, (int)value.len, value.data);
+    } else {
+        text.printf("cannot take '%.*s': ", (int)value.len, value.data);
+        text.append(allowed ? e.message().to_str() : "not one of ");
+        text.append(allowed ? "" : item._choices);
+    }
+
+    return no_memory ? _NO_MEMORY : _MISUSE;
+}
+
+/**
+ * Writes that an option belongs to other commands, and to which.
+ *
+ * Parameters:
+ * - `parser`: the command line.
+ * - `name`: the option's name, which one or more items of other commands have.
+ * - `text`: receives the message.
+ *
+ * Returns:
+ * - `_Outcome`: `_MISUSE`.
+ *
+ * Cost:
+ * O(n) in the items, comparing names.
+ */
+static _Outcome misplaced(const Parser *parser, Str name, Builder *text) {
+    start_message(parser, name, text);
+    text.append("belongs to:");
+
+    for (size_t i = 0; i < parser.items.len; i++) {
+        const Item *item = &parser.items[i];
+
+        if (item._kind >= _OPTION && has_word(item._names, name)) {
+            text.append(" ");
+            text.append(item._commands);
+        }
+    }
+
+    return _MISUSE;
+}
+
+/**
+ * Reads an option or flag, with its value.
+ *
+ * Parameters:
+ * - `parser`: the command line.
+ * - `args`: the walk, from which an option may take its value.
+ * - `argument`: the argument that starts with `-`.
+ * - `text`: receives the message of a problem.
+ *
+ * Returns:
+ * - `_Outcome`: how it ended.
+ *
+ * Cost:
+ * O(n) in the items, comparing names, and that of the type's `read`.
+ */
+static _Outcome take_option(const Parser *parser, Args *args, Str argument, Builder *text) {
+    Str name = argument;
+    Str value = {};
+    bool given = false;
+
+    if (argument.starts_with("--")) {
+        name, value, given = argument.cut("=");
+    }
+
+    Item *item = find_option(parser, name);
+
+    if (name == "--help" || (item == nullptr && name == "-h")) {
+        return _HELP;
+    }
+
+    if (item == nullptr) {
+        return misuse(parser, name, "is not an option", text);
+    }
+
+    if (!applies(item, parser.command)) {
+        return misplaced(parser, name, text);
+    }
+
+    if (item._kind == _FLAG && given) {
+        return misuse(parser, name, "takes no value", text);
+    }
+
+    if (item._kind == _OPTION && !given) {
+        value, given = args.value();
+
+        if (!given) {
+            return misuse(parser, name, "needs a value", text);
+        }
+    }
+
+    return store(parser, item, name, value, text);
+}
+
+/**
+ * Chooses the subcommand.
+ *
+ * Parameters:
+ * - `parser`: the command line, whose `command` it sets.
+ * - `name`: the first argument that is no option.
+ * - `text`: receives the message when it names no command.
+ *
+ * Returns:
+ * - `_Outcome`: `_GO_ON`, or `_MISUSE`.
+ *
+ * Cost:
+ * O(n) in the items.
+ */
+static _Outcome choose_command(Parser *parser, Str name, Builder *text) {
+    if (find_command(parser, name) == nullptr) {
+        return misuse(parser, name, "is not a command", text);
+    }
+
+    parser.command = name;
+
+    return _GO_ON;
+}
+
+/**
+ * Gives all the arguments left to the rest and ends the walk, if the rest is what comes next.
+ *
+ * Parameters:
+ * - `parser`: the command line.
+ * - `args`: the walk.
+ * - `arguments`: the arguments left, as `argv` holds them.
+ * - `ended`: whether `--` has come.
+ *
+ * Returns:
+ * - `bool`: false when a positional or nothing comes next, with nothing done.
+ *
+ * Cost:
+ * O(n) in the items.
+ */
+static bool take_rest(const Parser *parser, Args *args, Slice<char *> arguments, bool ended) {
+    Item *item = next_positional(parser, ended);
+
+    if (item == nullptr || item._kind != _REST) {
+        return false;
+    }
+
+    *(Slice<char *> *)item._target = arguments;
+    item._given = arguments.len != 0;
+    (void)args.rest();    // ends the walk: `arguments` holds what is left of it
+
+    return true;
+}
+
+/**
+ * Stores an argument that is no option, and starts a rest that comes next.
+ *
+ * Parameters:
+ * - `parser`: the command line.
+ * - `args`: the walk.
+ * - `argument`: the argument.
+ * - `after`: the arguments after it.
+ * - `ended`: whether `--` has come.
+ * - `text`: receives the message of a problem.
+ *
+ * Returns:
+ * - `_Outcome`: how it ended.
+ *
+ * Cost:
+ * O(n) in the items, and that of the type's `read`.
+ */
+static _Outcome take_positional(const Parser *parser, Args *args, Str argument, Slice<char *> after, bool ended,
+                                Builder *text) {
+    Item *item = next_positional(parser, ended);
+
+    if (item == nullptr) {
+        return misuse(parser, argument, "is one argument too many", text);
+    }
+
+    _Outcome outcome = store(parser, item, item._names, argument, text);
+
+    if (outcome == _GO_ON) {
+        (void)take_rest(parser, args, after, ended);    // false only says that no rest comes next
+    }
+
+    return outcome;
+}
+
+/**
+ * Checks that a command was chosen and that all that is required was given.
+ *
+ * Parameters:
+ * - `parser`: the command line.
+ * - `text`: receives the message naming the first that is missing.
+ *
+ * Returns:
+ * - `_Outcome`: `_GO_ON`, or `_MISUSE`.
+ *
+ * Cost:
+ * O(n) in the items.
+ */
+static _Outcome check_required(const Parser *parser, Builder *text) {
+    if (parser.command.len == 0 && has_kind(parser, _COMMAND)) {
+        return misuse(parser, "command", "is missing", text);
+    }
+
+    for (size_t i = 0; i < parser.items.len; i++) {
+        const Item *item = &parser.items[i];
+
+        if (item._required && !item._given && applies(item, parser.command)) {
+            return misuse(parser, item._names, "is missing", text);
+        }
+    }
+
+    return _GO_ON;
+}
+
+/**
+ * Walks the arguments up to the first problem.
+ *
+ * Parameters:
+ * - `parser`: the command line.
+ * - `argv`: the arguments, the program's name first.
+ * - `text`: receives the message of a problem.
+ *
+ * Returns:
+ * - `_Outcome`: how the reading ended.
+ *
+ * Cost:
+ * O(a × i) in the arguments and the items.
+ */
+static _Outcome take_arguments(Parser *parser, Slice<char *> argv, Builder *text) {
+    Args args = Args::make((int)argv.len, argv.data);
+    Arg arg = {};
+    bool choosing = has_kind(parser, _COMMAND);
+    bool ended = false;
+    _Outcome outcome = _GO_ON;
+
+    while (outcome == _GO_ON && args.next(&arg)) {
+        if (arg.is_option && arg.text == "--") {
+            ended = true;
+        } else if (arg.is_option) {
+            outcome = take_option(parser, &args, arg.text, text);
+        } else if (choosing) {
+            outcome = choose_command(parser, arg.text, text);
+            choosing = false;
+        } else if (!take_rest(parser, &args, argv[arg.index:], ended)) {
+            outcome = take_positional(parser, &args, arg.text, argv[arg.index + 1:], ended, text);
+        }
+    }
+
+    return outcome == _GO_ON ? check_required(parser, text) : outcome;
+}
+
+/**
+ * Writes one part of an item's line, or nothing for an empty part, so that no line ends in blanks.
+ *
+ * Parameters:
+ * - `gap`: the blanks to write before the part; 1 after it.
+ * - `before`: what goes before the part.
+ * - `part`: the part.
+ * - `after`: what goes after the part.
+ * - `text`: receives them.
+ *
+ * Cost:
+ * An append.
+ */
+static void write_part(size_t *gap, const char *before, Str part, const char *after, Builder *text) {
+    if (part.len != 0) {
+        text.printf("%*s%s%.*s%s", (int)*gap, "", before, (int)part.len, part.data, after);
+        *gap = 1;
+    }
+}
+
+/**
+ * Writes an item's line of the help: its names, what it calls its value, and its description.
+ *
+ * Parameters:
+ * - `item`: the item.
+ * - `text`: receives the line.
+ *
+ * Cost:
+ * O(n) in the bytes written.
+ */
+static void write_item(const Item *item, Builder *text) {
+    Str names = item._names;
+    Str name = next_word(&names);
+    size_t start = text.len();
+    text.append("  ");
+
+    while (name.len != 0) {
+        text.append(name);
+        name = next_word(&names);
+        text.append(name.len != 0 ? ", " : "");
+    }
+
+    size_t gap = 1;
+    write_part(&gap, "", item._value, "", text);
+    size_t width = text.len() - start;
+    gap = width + LABEL_GAP > LABEL_WIDTH ? LABEL_GAP : LABEL_WIDTH - width;
+    write_part(&gap, "", item._help, "", text);
+    write_part(&gap, "(one of ", item._choices, ")", text);
+    write_part(&gap, "(", item._required && item._kind == _OPTION ? "required" : "", ")", text);
+    text.append("\n");
+}
+
+/**
+ * Writes the help's lines for the items of some kinds that belong to the chosen command.
+ *
+ * Parameters:
+ * - `parser`: the command line.
+ * - `title`: what goes before the first line; not written when no item belongs.
+ * - `first`: the first kind.
+ * - `last`: the last kind, in the order of `_Kind`.
+ * - `text`: receives the lines.
+ *
+ * Cost:
+ * O(n) in the items and the bytes written.
+ */
+static void write_section(const Parser *parser, Str title, _Kind first, _Kind last, Builder *text) {
+    for (size_t i = 0; i < parser.items.len; i++) {
+        const Item *item = &parser.items[i];
+
+        if (item._kind >= first && item._kind <= last && applies(item, parser.command)) {
+            text.append(title);
+            title = "";
+            write_item(item, text);
+        }
+    }
+}
+
+/**
+ * Writes the help's first line, such as `usage: tool query [options] <kind> [file]`.
+ *
+ * Parameters:
+ * - `parser`: the command line.
+ * - `text`: receives the line.
+ *
+ * Cost:
+ * O(n) in the items and the bytes written.
+ */
+static void write_usage(const Parser *parser, Builder *text) {
+    text.append("usage: ");
+    text.append(parser.name);
+
+    if (parser.command.len != 0) {
+        text.append(" ");
+        text.append(parser.command);
+    } else if (has_kind(parser, _COMMAND)) {
+        text.append(" <command>");
+    }
+
+    text.append(" [options]");
+
+    for (size_t i = 0; i < parser.items.len; i++) {
+        const Item *item = &parser.items[i];
+
+        if ((item._kind == _POSITIONAL || item._kind == _REST) && applies(item, parser.command)) {
+            text.printf(item._required ? " <%.*s>%s" : " [%.*s]%s", (int)item._names.len, item._names.data,
+                        item._many ? "..." : "");
+        }
+    }
+
+    text.append("\n");
+}
+
+/**
+ * Writes the help: that of the chosen command, or of the program.
+ *
+ * Parameters:
+ * - `parser`: the command line.
+ * - `text`: receives the help.
+ *
+ * Cost:
+ * O(n) in the items and the bytes written.
+ */
+static void write_help(const Parser *parser, Builder *text) {
+    const Item *command = find_command(parser, parser.command);
+    bool lists_commands = command == nullptr && has_kind(parser, _COMMAND);
+    Str about = command != nullptr ? command._help : parser.about;
+
+    write_usage(parser, text);
+
+    if (about.len != 0) {
+        text.printf("\n%.*s\n", (int)about.len, about.data);
+    }
+
+    if (lists_commands) {
+        write_section(parser, "\ncommands:\n", _COMMAND, _COMMAND, text);
+    }
+
+    write_section(parser, "\narguments:\n", _POSITIONAL, _REST, text);
+    text.append("\noptions:\n");
+    write_section(parser, "", _OPTION, _FLAG, text);
+
+    Item help = { ._names = find_option(parser, "-h") == nullptr ? "-h --help" : "--help", ._help = "print this help" };
+    write_item(&help, text);
+
+    if (lists_commands) {
+        text.printf("\n'%.*s <command> --help' shows a command's arguments and options.\n", (int)parser.name.len,
+                    parser.name.data);
+    }
+}
+
+/**
+ * Does `parse`'s work, writing what it prints into a text, so that tests can compare it.
+ *
+ * Parameters:
+ * - `parser`: the command line, whose `command` it sets.
+ * - `argv`: the arguments, the program's name first; may be empty.
+ * - `text`: an empty text; receives the help or the whole message, and nothing on `_GO_ON`.
+ *
+ * Returns:
+ * - `_Outcome`: how the reading ended.
+ *
+ * Cost:
+ * `parse`'s.
+ */
+static _Outcome read_arguments(Parser *parser, Slice<char *> argv, Builder *text) {
+    parser.command = "";
+
+    for (size_t i = 0; i < parser.items.len; i++) {
+        parser.items[i]._given = false;
+    }
+
+    _Outcome outcome = take_arguments(parser, argv, text);
+
+    if (outcome == _HELP) {
+        write_help(parser, text);
+    } else if (outcome == _MISUSE) {
+        text.printf("\ntry '%.*s%s%.*s --help'\n", (int)parser.name.len, parser.name.data,
+                    parser.command.len != 0 ? " " : "", (int)parser.command.len, parser.command.data);
+    } else if (outcome == _NO_MEMORY) {
+        text.append("\n");
+    }
+
+    return outcome;
+}
+
+/**
+ * Whether two items share a name for overlapping commands. A command and an argument may share one.
+ *
+ * Parameters:
+ * - `a`: one item.
+ * - `b`: the other.
+ *
+ * Returns:
+ * - `bool`: true when they do.
+ *
+ * Cost:
+ * O(n) in the words of one times the bytes of the other.
+ */
+static bool clash(const Item *a, const Item *b) {
+    bool together = a._commands.len == 0 || b._commands.len == 0 || share_word(a._commands, b._commands);
+
+    return together && (a._kind == _COMMAND) == (b._kind == _COMMAND) && share_word(a._names, b._names);
+}
+
+/**
+ * Whether every word of a text names a declared command.
+ *
+ * Parameters:
+ * - `parser`: the command line.
+ * - `commands`: the text of words.
+ *
+ * Returns:
+ * - `bool`: true when each does, and for an empty text.
+ *
+ * Cost:
+ * O(n) in the words times the items.
+ */
+static bool names_commands(const Parser *parser, Str commands) {
+    Str name = next_word(&commands);
+
+    while (name.len != 0 && find_command(parser, name) != nullptr) {
+        name = next_word(&commands);
+    }
+
+    return name.len == 0;
+}
+
+/**
+ * Whether the items hold none of four mistakes: a name declared twice, an unknown command, an option without a dash
+ * and `--help`. It names the first item with one on `stderr`. Only an `assert` calls it, which `NDEBUG` drops.
+ *
+ * Parameters:
+ * - `parser`: the command line.
+ *
+ * Returns:
+ * - `bool`: true when it found no mistake.
+ *
+ * Cost:
+ * O(n²) in the items, comparing names.
+ */
+[[maybe_unused]] static bool is_well_declared(const Parser *parser) {
+    for (size_t i = 0; i < parser.items.len; i++) {
+        const Item *item = &parser.items[i];
+        const char *problem = names_commands(parser, item._commands) ? nullptr : "is for a command not declared";
+
+        if (item._kind >= _OPTION && !item._names.starts_with("-")) {
+            problem = "is an option whose name does not start with '-'";
+        }
+
+        if (has_word(item._names, "--help")) {
+            problem = "is the parser's own";
+        }
+
+        for (size_t j = 0; j < i; j++) {
+            problem = clash(item, &parser.items[j]) ? "is declared twice" : problem;
+        }
+
+        if (problem != nullptr) {
+            stderr.printf("std::cli::parser: '%.*s' %s\n", (int)item._names.len, item._names.data, problem);
+
+            return false;
+        }
+    }
+
+    return true;
+}
+
+impl Parser {
+    /**
+     * Reads `main`'s arguments: stores each value in its item's variable, and the chosen subcommand's name in
+     * `command`. It stops at the first problem; variables set before it keep their new values.
+     *
+     * For `--help` it prints the help on `stdout`, that of the command before it if there is one. For a misuse it
+     * prints what is wrong on `stderr`. It never ends the process. A mistake in the items, such as a name declared
+     * twice, stops a debug build with an `assert`, after a line on `stderr` that names the item.
+     *
+     * Parameters:
+     * - `argc`: `main`'s `argc`; 0 reads no arguments.
+     * - `argv`: `main`'s `argv`, which must live as long as the texts stored from it are used.
+     *
+     * Returns:
+     * - `int`: the exit status for a program that does not go on: 0 after the help, 2 after a misuse, and 1 when a list
+     *   or a `read` ran out of memory. 0 when it goes on.
+     * - `bool`: whether to go on: false when something was printed.
+     *
+     * Cost:
+     * O(a × i) in the arguments and the items, comparing names, and the `read` of each value. It allocates only for the
+     * help or a message, besides what the program's lists grow by.
+     *
+     * Example:
+     * ```cove
+     * import std::cli::parser { Item, Parser };
+     * import std::libc::assert;
+     *
+     * int jobs = 1;
+     * Item items[] = { Item::option("-j --jobs", &jobs, "N", "how many files to compile at once") };
+     * Parser build = { .name = "build", .about = "Compiles files.", .items = items };
+     * char *good[] = { (char[]){ "build" }, (char[]){ "--jobs=4" }, nullptr };
+     * char *bad[] = { (char[]){ "build" }, (char[]){ "-j" }, (char[]){ "x" }, nullptr };
+     *
+     * int status, bool run = build.parse(2, good);
+     * assert(run && status == 0 && jobs == 4);
+     *
+     * status, run = build.parse(3, bad);    // build: '-j' cannot take 'x': invalid number
+     * assert(!run && status == 2 && jobs == 4);
+     * ```
+     */
+    (int, bool) parse(int argc, char **argv) {
+        assert(is_well_declared(self));
+
+        Builder text = {};
+        defer text.free();
+        _Outcome outcome = read_arguments(self, (Slice<char *>){ argv, (size_t)argc }, &text);
+
+        if (outcome != _GO_ON) {
+            (outcome == _HELP ? stdout : stderr).write(text.as_str());
+        }
+
+        int failure = outcome == _MISUSE ? EXIT_MISUSE : EXIT_FAILURE;
+
+        return outcome == _GO_ON || outcome == _HELP ? 0 : failure, outcome == _GO_ON;
+    }
+}
