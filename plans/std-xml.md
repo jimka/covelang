@@ -197,7 +197,7 @@ while (r.child(1)) {
 xml::Error e = r.finish();
 ```
 
-The level tells the reader which element the program asks about. Without it, a loop left early would make the loop around it go on inside the inner element. The plan [json-loop-levels](json-loop-levels.md) gives `std::json`'s `key()` and `item()` a level for the same reason; neither plan needs the other. A function that is given a reader inside an element keeps `size_t level = r.depth;` and asks for `child(level)`.
+The level tells the reader which element the program asks about. Without it, a loop left early would make the loop around it go on inside the inner element. The plan [json-loop-levels](implemented/json-loop-levels.md) gives `std::json`'s `key()` and `item()` a level for the same reason; neither plan needs the other. A function that is given a reader inside an element keeps `size_t level = r.depth;` and asks for `child(level)`.
 
 ### Skipping and whole texts
 
