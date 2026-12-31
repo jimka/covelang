@@ -34,6 +34,14 @@ Phase 2 (user decisions, 2026-12-31, accepting the recommendations), for the pla
 - `make bench-deps` may download the comparison libraries and test files of all three at pinned versions, and Cargo the crate `csv`; nothing is vendored.
 - The order: `json-loop-levels`, then CSV and TOML at the same time, then XML.
 
+`std::ini` (user decisions, 2026-12-31, accepting the recommendations), for the plan `std-ini`:
+
+- `;` and `#` behind a value are data by default, since dropping a part of a password or a URL would be silent. `.inline_comments = true` makes them comments.
+- A line indented deeper than the entry before it is an error by default. `.indented = true` reads it as a further line of the value.
+- UTF-8 is checked by default. `.utf8 = false` takes any bytes.
+- The first version has no lookup by section and name, and no writer.
+- `make bench-deps` may download inih and two test files, of PHP and Vim, at pinned commits; nothing is vendored.
+
 The core of the convention, settled after four parsers (user decisions, 2026-12-31, accepting the recommendations). A new parser follows it, and its plan asks the user before departing from it:
 
 - A reader works on a text in memory and allocates nothing. A reader of a file or a pipe, as in `std::csv`, needs a buffer and is the exception.
