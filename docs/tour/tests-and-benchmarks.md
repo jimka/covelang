@@ -41,6 +41,6 @@ optimized and prints how long its loop takes per iteration ([std::bench](../std/
 - [The design rationale](../rationale.md): why each feature is shaped as it is, with the C it lowers to and what it costs.
 - [Example programs](../examples.md): small, complete tools that combine modules of `std`.
 - [The specification](../spec.md): the rules, exactly.
-- [The standard library](../std/README.md): `std::libc`, `std::math`, `std::io`, `std::cli`, `std::string`, `std::text`, `std::encoding`, `std::error`, `std::mem`, `std::slice`, `std::list`, `std::pool`, `std::heap`, `std::deque`, `std::hash`, `std::sort`, `std::map`, `std::set`, `std::ordered`, `std::bitset`, `std::fmt`, `std::json`, `std::toml`, `std::ini`, `std::xml` and `std::test`.
+- [The standard library](../std/README.md): `std::libc`, `std::math`, `std::io`, `std::cli`, `std::string`, `std::text`, `std::encoding`, `std::error`, `std::mem`, `std::slice`, `std::list`, `std::pool`, `std::heap`, `std::deque`, `std::hash`, `std::sort`, `std::map`, `std::set`, `std::ordered`, `std::bitset`, `std::fmt`, `std::json`, `std::toml`, `std::ini`, `std::xml`, `std::protobuf` and `std::test`.
 - [Building programs](../build.md): projects, `cove.project`, packages and the commands.
 - [Editors and debugging](../editors.md): the VS Code extension, diagnostics as you type, navigation, and debugging in gdb and LLDB.

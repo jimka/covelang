@@ -72,6 +72,7 @@ Each feature's section is a page of its own, listed here by topic. The principle
     - [TOML](rationale/toml.md)
     - [INI](rationale/ini.md)
     - [XML](rationale/xml.md)
+    - [Protocol Buffers](rationale/protobuf.md)
     - [Builders and writers](rationale/builders-and-writers.md)
     - [The simdutf binding](rationale/the-simdutf-binding.md)
     - [Files and paths](rationale/files-and-paths.md)

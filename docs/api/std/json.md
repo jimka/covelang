@@ -1241,11 +1241,11 @@ assert(text.as_str() == "{\"sizes\":[80,2.5]}");
 
 Impls: [`impl Writer`](#impl-Writer).
 
-[lib/std/json.cove:1850](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1850)
+[lib/std/json.cove:1817](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1817)
 
 ## <a id="impl-Writer"></a>`impl Writer`
 
-[lib/std/json.cove:1859](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1859)
+[lib/std/json.cove:1826](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1826)
 
 ### <a id="Writer.over"></a>`Writer::over`
 
@@ -1286,7 +1286,7 @@ w.end_object();
 assert(text.as_str() == "{\n  \"port\": 80\n}");
 ```
 
-[lib/std/json.cove:1891](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1891)
+[lib/std/json.cove:1858](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1858)
 
 ### <a id="Writer.begin_object"></a>`Writer::begin_object`
 
@@ -1319,7 +1319,7 @@ w.end_object();
 assert(text.as_str() == "{\"empty\":{}}");
 ```
 
-[lib/std/json.cove:2145](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2145)
+[lib/std/json.cove:2112](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2112)
 
 ### <a id="Writer.end_object"></a>`Writer::end_object`
 
@@ -1348,7 +1348,7 @@ w.end_object();
 assert(text.as_str() == "{}");
 ```
 
-[lib/std/json.cove:2170](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2170)
+[lib/std/json.cove:2137](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2137)
 
 ### <a id="Writer.begin_array"></a>`Writer::begin_array`
 
@@ -1382,7 +1382,7 @@ w.end_array();
 assert(text.as_str() == "[1,4,9]");
 ```
 
-[lib/std/json.cove:2203](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2203)
+[lib/std/json.cove:2170](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2170)
 
 ### <a id="Writer.end_array"></a>`Writer::end_array`
 
@@ -1411,7 +1411,7 @@ w.end_array();
 assert(text.as_str() == "[]");    // on one line, since it is empty
 ```
 
-[lib/std/json.cove:2228](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2228)
+[lib/std/json.cove:2195](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2195)
 
 ### <a id="Writer.key"></a>`Writer::key`
 
@@ -1448,7 +1448,7 @@ w.end_object();
 assert(text.as_str() == "{\"on\":true,\"off\":false}");
 ```
 
-[lib/std/json.cove:2277](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2277)
+[lib/std/json.cove:2244](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2244)
 
 ### <a id="Writer.write_str"></a>`Writer::write_str`
 
@@ -1482,7 +1482,7 @@ w.write_str("a \"café\"\n");
 assert(text.as_str() == "\"a \\\"café\\\"\\n\"");
 ```
 
-[lib/std/json.cove:2324](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2324)
+[lib/std/json.cove:2291](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2291)
 
 ### <a id="Writer.write_int"></a>`Writer::write_int`
 
@@ -1514,7 +1514,7 @@ w.write_int(-40);
 assert(text.as_str() == "-40");
 ```
 
-[lib/std/json.cove:2355](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2355)
+[lib/std/json.cove:2322](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2322)
 
 ### <a id="Writer.write_uint"></a>`Writer::write_uint`
 
@@ -1547,7 +1547,7 @@ w.write_uint(UINT64_MAX);
 assert(text.as_str() == "18446744073709551615");
 ```
 
-[lib/std/json.cove:2384](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2384)
+[lib/std/json.cove:2351](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2351)
 
 ### <a id="Writer.write_double"></a>`Writer::write_double`
 
@@ -1579,7 +1579,7 @@ w.write_double(0.1);
 assert(text.as_str() == "0.1");
 ```
 
-[lib/std/json.cove:2412](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2412)
+[lib/std/json.cove:2379](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2379)
 
 ### <a id="Writer.write_float"></a>`Writer::write_float`
 
@@ -1612,7 +1612,7 @@ w.write_float(0.1f);
 assert(text.as_str() == "0.1");    // write_double would write 0.10000000149011612
 ```
 
-[lib/std/json.cove:2445](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2445)
+[lib/std/json.cove:2412](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2412)
 
 ### <a id="Writer.write_bool"></a>`Writer::write_bool`
 
@@ -1644,7 +1644,7 @@ w.write_bool(1 < 2);
 assert(text.as_str() == "true");
 ```
 
-[lib/std/json.cove:2477](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2477)
+[lib/std/json.cove:2444](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2444)
 
 ### <a id="Writer.write_null"></a>`Writer::write_null`
 
@@ -1672,7 +1672,7 @@ w.write_null();
 assert(text.as_str() == "null");
 ```
 
-[lib/std/json.cove:2502](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2502)
+[lib/std/json.cove:2469](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2469)
 
 ### <a id="Writer.write_raw"></a>`Writer::write_raw`
 
@@ -1707,7 +1707,7 @@ w.end_object();
 assert(text.as_str() == "{\"price\":19.90}");
 ```
 
-[lib/std/json.cove:2533](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2533)
+[lib/std/json.cove:2500](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2500)
 
 ### <a id="Writer.finish"></a>`Writer::finish`
 
@@ -1742,4 +1742,4 @@ json::Error e = w.finish();
 assert(e.is(error::OUT_OF_RANGE, error::STD));
 ```
 
-[lib/std/json.cove:2567](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2567)
+[lib/std/json.cove:2534](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2534)

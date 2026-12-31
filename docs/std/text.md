@@ -49,6 +49,8 @@ It prints `14 bytes, 12 code points, 8 ASCII letters`.
   `std::text::simdutf`'s `from_utf16` and `from_utf32`, whose output is valid by construction. Cove cannot stop other
   code from writing `(Utf8){ … }`, so do not. When `validate` fails, the `Utf8`'s `len` is the offset of the first
   invalid byte, as Rust's `valid_up_to`.
+- `is_valid` only answers yes or no. It is faster for short texts that are all ASCII, which it tests in place, 8 bytes at
+  a time, before it calls `validate`.
 - A literal never becomes a `Utf8` by itself; `utf8::validate("…")` checks it
   ([spec 7.7](../spec/7-7-string-literals-as-str.md)).
 - `==`, `<` and the other comparisons compare a `Utf8`'s bytes with another `Utf8`, a `Str`, a `String` or a literal,

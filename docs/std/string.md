@@ -223,9 +223,11 @@ How a failure is kept, on `Builder b = Builder::make(&mem::failing);`, whose fir
   aborts.
 - The text is not null-terminated while it is built: `data()` writes the terminator, into a byte the builder always
   keeps for it, so `data()` never grows, and neither does `finish()`.
-- `as_str()` and `data()` point into the block or the caller's buffer, and growth, `finish()` and `free()` invalidate
-  them. A view passed to `append` may point into the builder's own text only when the append needs no growth, which
-  `reserve` can ensure, as for `String`.
+- `as_slice_mut()` gives the text as a [`Slice<char>`](slice.md), to change bytes already written, such as a length that
+  is known only later. Its `[]` is checked.
+- `as_str()`, `as_slice_mut()` and `data()` point into the block or the caller's buffer, and growth, `finish()` and
+  `free()` invalidate them. A view passed to `append` may point into the builder's own text only when the append needs
+  no growth, which `reserve` can ensure, as for `String`.
 - A builder has one owner: a copy of the struct shares its block. The buffer of `over` must outlive the builder, and
   `free()` never gives it back. `free()` and `finish()` leave a builder made `over` a buffer as `make(alloc)` would.
 - `spare(n)` and `commit(n)` let code write straight into the builder: `std::fmt` formats numbers there. A `commit` of

@@ -151,8 +151,9 @@ const char *message(Error e) {
 - std's parsers share the codes `INVALID_SYNTAX`, `INVALID_ESCAPE`, `UNEXPECTED_END`, `TOO_DEEP`, `DUPLICATE_KEY` and
   `WRONG_TYPE`. A reader of rows adds `NO_ROOM`, for more than the program's array or buffer holds, `WRONG_COUNT` and
   `MISSING_KEY` ([std::csv](csv.md#errors-and-places)), and `std::xml` adds `MISMATCHED_TAG` and `TOO_MANY`
-  ([std::xml](xml.md#errors-and-places)). The `Error` does not say where in the text the error is. The
-  parser gives that place as a byte index, and `text.line_and_column(offset)` its line and column
+  ([std::xml](xml.md#errors-and-places)). `std::protobuf` gives `MISMATCHED_TAG` too, for a group that ends with another
+  number than it started with ([std::protobuf](protobuf.md#errors-and-places)). The `Error` does not say where in the
+  text the error is. The parser gives that place as a byte index, and `text.line_and_column(offset)` its line and column
   ([std::json](json.md#errors-and-places), [std::toml](toml.md#errors-and-places),
   [std::ini](ini.md#errors-and-places)). `csv::Reader` has a
   `line_and_column()` of its own, since the text may have left its buffer. `std::toml` also gives `INVALID_TIME` for a

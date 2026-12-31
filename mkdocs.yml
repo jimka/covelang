@@ -266,6 +266,7 @@ nav:
           - rationale/toml.md
           - rationale/ini.md
           - rationale/xml.md
+          - rationale/protobuf.md
           - rationale/builders-and-writers.md
           - rationale/the-simdutf-binding.md
           - rationale/files-and-paths.md
@@ -338,6 +339,7 @@ nav:
       - std/toml.md
       - std/ini.md
       - std/xml.md
+      - std/protobuf.md
       - std/test.md
       - std/bench.md
       - How std compares:

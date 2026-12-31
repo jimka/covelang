@@ -109,6 +109,22 @@ xml::Error e = r.finish();
 
 [The guide](../std/xml.md) shows attributes, every step of a document and namespaces.
 
+- **Protocol Buffers:** `import std::protobuf;` gives `protobuf::Reader` and `protobuf::Writer` for the binary format, without a schema. The program names each field by its number and type:
+
+```cove
+protobuf::Reader r = protobuf::Reader::over(bytes);
+
+while (r.field(0)) {
+    if (r.number == 1) {    // int32 id = 1;
+        id = r.take_int32();
+    }
+}
+
+protobuf::Error e = r.finish();
+```
+
+[The guide](../std/protobuf.md) shows nested messages, repeated numbers and unknown fields.
+
 - **Command-line arguments:** `import std::cli { Args, Arg };` gives `Args`, a walk over `main`'s arguments: `Args args = Args::make(argc, argv); Arg arg; while (args.next(&arg))` gives each one, `arg.is_option` tells `-v` or `--release` from a file name, and `Str value, bool given = args.value();` takes an option's value. `std::cli::parser` reads a command line you declare instead: an array of items, such as `Item::option("-n --times", &times)`. Its `Parser` stores the values, words the messages and prints the help. [The reference](../std/cli.md) has the details.
 
 Next: [Memory, containers and algorithms](memory-containers-and-algorithms.md)
