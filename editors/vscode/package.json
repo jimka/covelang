@@ -4,6 +4,7 @@
   "displayName": "Cove",
   "description": "Cove language support: highlighting, diagnostics as you type, navigation, rename, extract variable and function, inline variable, change signature, module moves, completion, unused imports, breakpoints, and std's types and Cove names in gdb and LLDB",
   "version": "0.1.0",
+  "icon": "icon.png",
   "license": "SEE LICENSE IN LICENSE.txt",
   "private": true,
   "engines": { "vscode": "^1.90.0" },
