@@ -1,0 +1,69 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * On x86-64, `std::text::marks` compares 16 bytes at a time in SSE2 registers, which every x86-64 processor has, with
+ * the names and signatures of `std::text::marks::portable`.
+ *
+ * See: [std::text::marks](https://covelang.org/api/std/text/marks/).
+ */
+
+import std::libc::stddef { size_t };
+import std::libc::stdint;
+import c "emmintrin.h" { __m128i };
+
+// Importers get uint64_t, the type of the results.
+export { stdint::uint64_t };
+
+/**
+ * Marks the bytes of 64 that equal one byte.
+ *
+ * Parameters:
+ * - `p`: 64 readable bytes.
+ * - `wanted`: the byte.
+ *
+ * Returns:
+ * - `uint64_t`: a bit for each byte equal to `wanted`, the first byte's lowest.
+ *
+ * Cost:
+ * For each of four 16-byte blocks, a load, a compare, a `movemask`, a shift and an or.
+ */
+inline uint64_t of(const char *p, char wanted) {
+    uint64_t found = 0;
+
+    for (size_t i = 0; i < 64; i += 16) {
+        __m128i v = _mm_loadu_si128((const __m128i *)(const void *)(p + i));
+        found |= (uint64_t)(uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(v, _mm_set1_epi8(wanted))) << i;
+    }
+
+    return found;
+}
+
+/**
+ * Marks the bytes of 64 that equal one of three bytes.
+ *
+ * Parameters:
+ * - `p`: 64 readable bytes.
+ * - `a`: the first byte.
+ * - `b`: the second byte.
+ * - `c`: the third byte, which may equal another to look for two.
+ *
+ * Returns:
+ * - `uint64_t`: a bit for each byte equal to one of them, the first byte's lowest.
+ *
+ * Cost:
+ * For each of four 16-byte blocks, a load, three compares, two ors, a `movemask`, a shift and an or.
+ */
+inline uint64_t of_any(const char *p, char a, char b, char c) {
+    uint64_t found = 0;
+
+    for (size_t i = 0; i < 64; i += 16) {
+        __m128i v = _mm_loadu_si128((const __m128i *)(const void *)(p + i));
+        __m128i ab = _mm_or_si128(_mm_cmpeq_epi8(v, _mm_set1_epi8(a)), _mm_cmpeq_epi8(v, _mm_set1_epi8(b)));
+        __m128i abc = _mm_or_si128(ab, _mm_cmpeq_epi8(v, _mm_set1_epi8(c)));
+        found |= (uint64_t)(uint32_t)_mm_movemask_epi8(abc) << i;
+    }
+
+    return found;
+}

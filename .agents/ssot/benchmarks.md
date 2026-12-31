@@ -31,3 +31,10 @@ Plan choices of plan `std-json` (2026-12-31), open to change ([JSON](json.md)):
 - `keep_freed_memory()` keeps glibc's `malloc` from giving memory back between parses. Page faults otherwise took much of each side's time.
 - yyjson is compiled at `-O2` with the run's flags, as std is.
 - JSON calls `fmt::parse_double` too, so in the whole benchmark clang no longer inlines it into its one timed caller, and the `parse_double` rows read about 10% slower (15.1 ns against 16.7, 2026-12-31). Without `json_test.cove` the time is as before, so the library is not slower. A new full run must say so beside those rows.
+
+Plan choices of plan `std-csv` (2026-12-31), open to change ([CSV](csv.md)):
+
+- `bench/compare/source/csv_test.cove` compares reading with zsv's fast engine and Rust's `csv` 1.4.0, and typed reads and writing with `csv`. `Reader::from` runs against std's own `over`, with no other side.
+- `make bench-deps` fetches zsv and three files of rust-csv's benchmarks at pinned commits. It checks the files against `bench/compare/csv.sha256`.
+- zsv is compiled at `-O3`, as its own release build is, with the run's flags. It reads through its `read` callback into a buffer of 256 KiB, its default.
+- The test file makes the two other texts, 4 MB each. zsv's byte counts are not compared, since its fast engine keeps quotes and `""` in place.

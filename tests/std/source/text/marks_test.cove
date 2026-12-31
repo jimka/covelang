@@ -1,0 +1,94 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::text::marks: of and of_any as this build uses them, a target file's or the portable ones, and the portable ones,
+// each against a loop over the bytes.
+import std::text::marks;
+import std::text::marks::portable;
+import std::types;
+import std::test;
+
+enum : size_t {
+    BLOCK = 64,       // the bytes that both functions read
+    CASES = 20000,    // random blocks: each byte below stands at each place about 800 times
+};
+
+/** The bytes that JSON and CSV look for, their neighbours, and others that a wrong mask could take for them. */
+static const unsigned char BYTES[] = {
+    '"', '!', '#', '\\', '[', ']', '{', '}', '|', 'Z', '^', ',', '+', '-', '\n', '\r', '\t', 0, 1, 0x20, 0x7F, 0x80,
+    0xA2, 0xAC, 0xDB, 0xFF,
+};
+
+/** The xorshift64 generator's state; any value but 0. */
+static uint64_t state = 88172645463325252u;
+
+/** The next value of Marsaglia's xorshift64, whose shifts 13, 7 and 17 give it the full period. */
+static uint64_t next() {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+
+    return state;
+}
+
+/** Checks both `of`s and both `of_any`s on 64 bytes, for three bytes to look for, against a loop over them. */
+static void check_block(const char *block, char a, char b, char c) {
+    uint64_t one = 0;
+    uint64_t any = 0;
+
+    for (size_t i = 0; i < BLOCK; i++) {
+        one |= (uint64_t)(block[i] == a) << i;
+        any |= (uint64_t)(block[i] == a || block[i] == b || block[i] == c) << i;
+    }
+
+    test::equal<uint64_t>(marks::of(block, a), one);
+    test::equal<uint64_t>(portable::of(block, a), one);
+    test::equal<uint64_t>(marks::of_any(block, a, b, c), any);
+    test::equal<uint64_t>(portable::of_any(block, a, b, c), any);
+}
+
+[[test]] void each_byte_at_each_place() {
+    char block[BLOCK];
+
+    for (size_t at = 0; at < BLOCK; at++) {
+        for (int c = 0; c <= UINT8_MAX; c++) {
+            for (size_t i = 0; i < BLOCK; i++) {
+                block[i] = 'a';
+            }
+
+            block[at] = (char)c;
+            check_block(block, '"', '\n', '\r');
+            check_block(block, (char)c, ',', ',');
+        }
+    }
+}
+
+[[test]] void each_byte_beside_its_neighbours() {
+    char block[BLOCK];
+
+    for (int c = 0; c <= UINT8_MAX; c++) {
+        // Each word holds the byte, the one below and the one above, in every order.
+        for (size_t i = 0; i < BLOCK; i++) {
+            block[i] = (char)(c + (int)(i * i % 5 % 3) - 1);
+        }
+
+        check_block(block, (char)c, (char)(c + 1), (char)(c ^ 0x80));
+        check_block(block, (char)(c - 1), (char)c, (char)c);
+    }
+}
+
+[[test]] void random_blocks() {
+    char block[BLOCK];
+
+    for (size_t n = 0; n < CASES; n++) {
+        for (size_t i = 0; i < BLOCK; i++) {
+            block[i] = (char)BYTES[(next() >> 8) % sizeof(BYTES)];    // the generator's low bits are its weakest
+        }
+
+        uint64_t r = next() >> 8;
+        char a = (char)BYTES[r % sizeof(BYTES)];
+        char b = (char)BYTES[r / sizeof(BYTES) % sizeof(BYTES)];
+        check_block(block, a, b, ',');
+    }
+}

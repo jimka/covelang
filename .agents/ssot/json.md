@@ -33,7 +33,7 @@ Not the user's, and open to change:
 - A failed call of the writer writes nothing of its value, though its comma may stand.
 - Duplicate keys: up to 8 keys are compared with each other, up to 64 go into a table on the stack by a quick hash, and more into an allocated table by SipHash with a random key.
 - A text that is given to the writer may lie in its builder's memory only while the builder need not grow. An `assert` checks it, since the length is measured before the bytes are written. `append_to` follows `Builder::append`'s rule.
-- `std::json::stop` has an SSE2 file for x86-64 and portable code for the rest. AVX2 gained nothing.
+- `std::json::stop` has an SSE2 file for x86-64 and portable code for the rest. AVX2 gained nothing. It finds only the end of plain text in a string; the marks of 64 bytes that `skip_unchecked()` uses are `std::text::marks`, shared with `std::csv` (plan `std-csv`, 2026-12-31).
 
 ## Measured
 

@@ -4,8 +4,7 @@
 
 /**
  * The part of std::json that differs by processor, not for programs: `first_stop` searches 16 bytes for the end of a
- * string's plain part, and `marks` finds the quotes, backslashes and brackets of 64. On a target without a file of its
- * own, it is `std::json::stop::portable`, passed on whole.
+ * string's plain part. On a target without a file of its own, it is `std::json::stop::portable`, passed on whole.
  *
  * Example:
  * ```cove

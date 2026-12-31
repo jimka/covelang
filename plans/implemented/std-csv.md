@@ -834,3 +834,20 @@ If a reading falls below zsv's speed, first compare the row loop with `## Intern
 [^utf8]: Rust's `csv` offers both, `ByteRecord` and `StringRecord`. Go does not check either. Checking by default would make the common files from older Excel versions fail for programs that only read the numbers. Checking costs a call of `utf8::validate`, which the program can make itself.
 
 [^formulas]: OWASP's advice is a `'` in front of such a field. Python's, Go's and Rust's writers do nothing. An option was considered and left out: it would also change a phone number such as `+4670…`, and a program that turns it on has written data that no longer reads back.
+
+## Implementation Notes
+
+Size: `lib/` grows by 554 code lines net and 1,949 lines in all, within the limits of 680 and 2,300. `src/` is unchanged.
+
+What differs from the plan, each a small choice and no user decision:
+
+- **The writer's state.** The plan kept the row's start in the builder (`_row`). `Writer` keeps `_blank` instead, whether its row has one empty text. So a program can clear the builder between rows, and write a file of any length.
+- **The line and column of what left the buffer.** The plan kept `_lines` alone. `Reader` keeps `_line` and `_column`, since a row can start in the middle of a line: after a lone carriage return, or behind a byte order mark.
+- **Places.** `DUPLICATE_KEY` is at the second column. The error of a typed read is at the field's start, its opening quote included.
+- **`write_str` asserts** that its text does not lie in the builder's memory. The plan only documented it.
+- **Byte order marks.** The writer quotes a first field that starts with UTF-16's mark too, since the reader refuses one.
+- **Names.** `_source` and `_begin`, where the plan also wrote `_from` and `_start`. `Field::_start` is where a field starts.
+- **Tests.** The splits between reads are tested with a `SOCK_SEQPACKET` socket pair, a packet a byte, instead of a thread that writes into a pipe. Each read then ends where the test says. The random texts through a descriptor are 20,000.
+- **Benchmark.** `cxx/csv.cpp` includes `zsv.h` inside `extern "C"` with `restrict` defined, since the header is C alone.
+
+`docs/performance/results.md` is unchanged. Its CSV rows come with the coordinator's full run of `make bench-compare` at the end of the chain. The figures of the CSV works alone are in `.agents/ssot/csv.md`; every target is met.

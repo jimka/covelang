@@ -1,0 +1,27 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * Where some bytes stand in 64 bytes of text, a bit for each byte: `of` looks for one byte, `of_any` for three. The
+ * parsers of std use it, and it is not for programs. On a target without a file of its own, it is
+ * `std::text::marks::portable`, passed on whole.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::text::marks;
+ *
+ * // How many of the 64 bytes at `text` are spaces.
+ * size_t count_spaces(const char *text) {
+ *     return (size_t)__builtin_popcountll(marks::of(text, ' '));
+ * }
+ * ```
+ *
+ * See: [std::text::marks](https://covelang.org/api/std/text/marks/).
+ */
+
+// marks.x86_64.cove (SSE2) stands in for this file with the same names and signatures.
+import std::text::marks::portable;
+
+export std::text::marks::portable;

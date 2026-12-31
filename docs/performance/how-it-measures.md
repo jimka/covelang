@@ -9,10 +9,11 @@
   never per operation. Each loop reads its inputs again in every iteration, so no compiler can move a length test out of
   the loop on one side only.
 - **The same inputs.** Cove makes the inputs once from fixed generators, those of std's own benchmarks in `tests/std`,
-  and hands them to every loop by pointer, so all sides read the same bytes. The JSON works are the exception. Three of
+  and hands them to every loop by pointer, so all sides read the same bytes. The JSON works are an exception. Three of
   their documents are files of the nativejson-benchmark collection, which `make bench-deps` fetches at a pinned commit
   and checks by SHA-256. The fourth, `records`, is 4 MB of random objects from a fixed generator, too long for the
-  processor to learn its branches.
+  processor to learn its branches. The CSV works do the same, with three files of rust-csv's benchmarks and two texts of
+  4 MB: `mixed`, with a field in quotes in a fifth of the rows, and `quoted`, with every field in quotes.
 - **The same `keep`.** Every loop passes its inputs and its result to a `keep` that does what `bench::keep` does, a
   volatile store of a pointer and a signal fence, so each language pays the same to stop its compiler from removing the
   work; Zig, which has no fence builtin, follows its volatile store with an empty `asm` with a memory clobber. Rust's
@@ -28,7 +29,9 @@
   values, texts that read back to the same double, parsed values, CRC-32s, validation results, counts and indexes, list
   checksums, the same encoded and decoded bytes, the same popped ints and record keys and a heap hold's sum of keys,
   deque sums, and `hash::rapidhash` equal to the reference at every length from 0 to 300 bytes. For JSON it is the
-  count of values, the bytes of all texts and the sum of the numbers' bits. Each loop's answer is cleared before it
+  count of values, the bytes of all texts and the sum of the numbers' bits. For CSV it is the count of rows and of
+  fields, the bytes of all fields, decoded, the sum of the numbers, and the written text. zsv's bytes are not compared,
+  since its fast engine leaves the quotes of a field that holds a `""`. Each loop's answer is cleared before it
   runs, so a loop that writes none fails.
 - **Two flag sets.** `default` has no target flags. `x86-64-v3` gives `-march=x86-64-v3 -mpclmul` to Cove and C++ and
   `-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq` to Rust and `-mcpu=x86_64_v3+pclmul` to Zig, on a processor

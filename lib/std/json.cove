@@ -37,6 +37,7 @@ import std::libc::math { isfinite, isinf };
 import std::libc::string as cstring { memcpy, memset };    // `as`, since std::string binds `string`
 import std::mem::arena { Arena };
 import std::string { Str, Builder };
+import std::text::marks;
 import std::text::utf8 { Utf8 };
 import std::types { size_t, int32_t, int64_t, uint32_t, uint64_t, uintptr_t, INT64_MAX };
 
@@ -1315,8 +1316,8 @@ impl Reader {
      * - `const char *`: its closing bracket, or null when the text ends first.
      *
      * Cost:
-     * O(n) in the bytes, 64 a step: a `stop::marks`, about 20 bit operations, and more for each backslash, and for each
-     * closing bracket in a step that may hold the last one.
+     * O(n) in the bytes, 64 a step: four searches of `std::text::marks` and about 20 bit operations, and more for each
+     * backslash, and for each closing bracket in a step that may hold the last one.
      */
     const char *_closing_bracket() const {
         const char *end = self._end;
@@ -1325,7 +1326,7 @@ impl Reader {
         uint64_t carry = 0;        // 1 when the step before ended in a backslash that escapes this one's first byte
         char last[64];             // the text's last bytes, then spaces
 
-        for (const char *p = self._at; p < end; p += 64) {    // 64: the bytes that stop::marks reads
+        for (const char *p = self._at; p < end; p += 64) {    // 64: the bytes that marks::of reads
             const char *block = p;
 
             if (end - p < 64) {
@@ -1334,11 +1335,10 @@ impl Reader {
                 block = last;
             }
 
-            stop::Marks m = stop::marks(block);
             uint64_t escaped = carry;
             carry = 0;
 
-            for (uint64_t s = m.slashes & ~escaped; s != 0;) {    // each backslash that is not escaped itself
+            for (uint64_t s = marks::of(block, '\\') & ~escaped; s != 0;) {    // each backslash not escaped itself
                 uint64_t bit = s & -s;
                 escaped |= bit << 1;
                 carry |= bit >> 63;    // the block's last byte escapes the next block's first
@@ -1346,7 +1346,7 @@ impl Reader {
             }
 
             // A bit is inside a string when an odd number of quotes stands up to it, itself included: a prefix xor.
-            uint64_t inside = m.quotes & ~escaped;
+            uint64_t inside = marks::of(block, '"') & ~escaped;
             inside ^= inside << 1;
             inside ^= inside << 2;
             inside ^= inside << 4;
@@ -1356,8 +1356,8 @@ impl Reader {
             inside ^= in_string;
             in_string = (uint64_t)((int64_t)inside >> 63);
 
-            uint64_t opens = m.opens & ~inside;
-            uint64_t closes = m.closes & ~inside;
+            uint64_t opens = marks::of_any(block, '{', '[', '[') & ~inside;
+            uint64_t closes = marks::of_any(block, '}', ']', ']') & ~inside;
 
             if ((size_t)__builtin_popcountll(closes) >= depth) {    // the last bracket may be here: one by one
                 for (; closes != 0; closes &= closes - 1) {

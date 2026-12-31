@@ -253,6 +253,7 @@ nav:
           - rationale/strings-and-text.md
           - rationale/numbers-as-text.md
           - rationale/json.md
+          - rationale/csv.md
           - rationale/builders-and-writers.md
           - rationale/the-simdutf-binding.md
           - rationale/files-and-paths.md
@@ -321,6 +322,7 @@ nav:
       - std/bitset.md
       - std/fmt.md
       - std/json.md
+      - std/csv.md
       - std/test.md
       - std/bench.md
       - How std compares:

@@ -60,6 +60,9 @@ SIMDUTF_STAMP   := $(SIMDUTF_WORK)/installed-$(SIMDUTF_COMMIT)
 # documents that both read are three files of nativejson-benchmark at a commit, checked by JSON_SUMS; JSON_DATA_URL may
 # be the file:// URL of a clone's data directory. Both go into directories named by their pins, so a new pin replaces
 # nothing.
+# zsv, which std::csv is measured against, comes the same way, at a commit, and run.py compiles its one source file. The
+# CSV files are three of rust-csv's benchmark files at a commit, checked by CSV_SUMS; CSV_DATA_URL is like
+# JSON_DATA_URL.
 CGLM_VERSION := v0.9.6
 CGLM_COMMIT  := 144d1e7c29b3b0c6dede7917a0476cc95248559c
 CGLM_REPO    ?= https://github.com/recp/cglm.git
@@ -73,6 +76,12 @@ JSON_COMMIT    := 478d5727c2a4048e835a29c65adecc7d795360d5
 JSON_DATA_URL  ?= https://raw.githubusercontent.com/miloyip/nativejson-benchmark/$(JSON_COMMIT)/data
 JSON_FILES     := twitter.json citm_catalog.json canada.json
 JSON_SUMS      := bench/compare/json.sha256
+ZSV_COMMIT     := ad23296a86f2b000e5699cb79e1f9d5480f9e9d1
+ZSV_REPO       ?= https://github.com/liquidaty/zsv.git
+CSV_COMMIT     := 05612e87e6e92910d40d7214b70952b8434fef9b
+CSV_DATA_URL   ?= https://raw.githubusercontent.com/BurntSushi/rust-csv/$(CSV_COMMIT)/examples/data/bench
+CSV_FILES      := nfl.csv worldcitiespop.csv gtfs-mbta-stop-times.csv
+CSV_SUMS       := bench/compare/csv.sha256
 BENCH_DEPS   ?= $(abspath $(ROOT_BUILDDIR)/bench-deps)
 CGLM_STAMP   := $(BENCH_DEPS)/cglm-installed-$(CGLM_COMMIT)
 GLM_STAMP    := $(BENCH_DEPS)/glm-fetched-$(GLM_COMMIT)
@@ -80,6 +89,10 @@ YYJSON_DIR   := $(BENCH_DEPS)/yyjson-$(YYJSON_COMMIT)
 YYJSON_STAMP := $(YYJSON_DIR)/fetched
 JSON_DIR     := $(BENCH_DEPS)/json-$(JSON_COMMIT)
 JSON_STAMP   := $(JSON_DIR)/fetched
+ZSV_DIR      := $(BENCH_DEPS)/zsv-$(ZSV_COMMIT)
+ZSV_STAMP    := $(ZSV_DIR)/fetched
+CSV_DIR      := $(BENCH_DEPS)/csv-$(CSV_COMMIT)
+CSV_STAMP    := $(CSV_DIR)/fetched
 
 # libclang reads the headers that `import c` names (architecture/6-c-headers.md). Set LLVM_CONFIG for another version.
 LLVM_CONFIG   ?= llvm-config-20
@@ -252,6 +265,7 @@ ZIG ?= zig
 # would name the current directory, so a path that was unset stays without one.
 BENCH_PKG_DIRS = $(if $(wildcard $(SIMDUTF_STAMP)),$(SIMDUTF_PREFIX)/lib/pkgconfig:)$(if $(wildcard $(CGLM_STAMP)),$(BENCH_DEPS)/cglm/lib/pkgconfig:)
 BENCH_ENV = LLVM22_CONFIG=$(LLVM22_CONFIG) ZIG=$(ZIG) YYJSON_DIR=$(YYJSON_DIR) JSON_DIR=$(JSON_DIR) \
+	ZSV_DIR=$(ZSV_DIR) CSV_DIR=$(CSV_DIR) \
 	PKG_CONFIG_PATH=$(if $(BENCH_PKG_DIRS),$(patsubst %:,%,$(BENCH_PKG_DIRS))$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH) \
 	CPLUS_INCLUDE_PATH=$(if $(wildcard $(GLM_STAMP)),$(BENCH_DEPS)/glm$${CPLUS_INCLUDE_PATH:+:$$CPLUS_INCLUDE_PATH},$$CPLUS_INCLUDE_PATH)
 
@@ -288,7 +302,24 @@ $(JSON_STAMP):
 	cd $(JSON_DIR) && sha256sum --check --quiet $(abspath $(JSON_SUMS))
 	touch $@
 
-bench-deps: $(CGLM_STAMP) $(GLM_STAMP) $(YYJSON_STAMP) $(JSON_STAMP)
+# zsv has no release at the pinned commit, so the commit itself is fetched. Its zsv.h is zsv.h.in without the line that
+# its own configure script replaces by the options of its command-line program.
+$(ZSV_STAMP):
+	git init --quiet $(ZSV_DIR)
+	git -C $(ZSV_DIR) fetch --quiet --depth 1 $(ZSV_REPO) $(ZSV_COMMIT)
+	git -C $(ZSV_DIR) -c advice.detachedHead=false checkout --quiet $(ZSV_COMMIT)
+	sed '/^__ZSV_EXTRAS__DEFINE__$$/d' $(ZSV_DIR)/include/zsv.h.in > $(ZSV_DIR)/include/zsv.h
+	touch $@
+
+$(CSV_STAMP):
+	mkdir -p $(CSV_DIR)
+	for file in $(CSV_FILES); do \
+		curl --fail --silent --show-error --location -o $(CSV_DIR)/$$file $(CSV_DATA_URL)/$$file || exit 1; \
+	done
+	cd $(CSV_DIR) && sha256sum --check --quiet $(abspath $(CSV_SUMS))
+	touch $@
+
+bench-deps: $(CGLM_STAMP) $(GLM_STAMP) $(YYJSON_STAMP) $(JSON_STAMP) $(ZSV_STAMP) $(CSV_STAMP)
 
 bench-compare: $(TARGET)
 	$(Q)command -v $(LLVM22_CONFIG) >/dev/null || { echo "bench-compare: $(LLVM22_CONFIG) not found; install clang 22 (apt.llvm.org's llvm.sh 22)" >&2; exit 1; }

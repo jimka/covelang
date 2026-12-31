@@ -1,6 +1,6 @@
 # Parsers
 
-The convention that std's format readers share (`std::json`, `std::csv`, `std::toml`, `std::xml`, `std::ini`, the schema-free reader of `std::protobuf`): shared rules, not a shared trait or token type. **Provisional**: a suggestion from a study, not a law, to be settled after the phase with CSV, TOML and XML. `std::json` is implemented ([JSON](json.md)). The study, with its measurements, is [research/parser-conventions.md](../../research/parser-conventions.md), kept as written; this file is the one to change.
+The convention that std's format readers share (`std::json`, `std::csv`, `std::toml`, `std::xml`, `std::ini`, the schema-free reader of `std::protobuf`): shared rules, not a shared trait or token type. **Provisional**: a suggestion from a study, not a law, to be settled after the phase with CSV, TOML and XML. `std::json` ([JSON](json.md)) and `std::csv` ([CSV](csv.md)) are implemented. The study, with its measurements, is [research/parser-conventions.md](../../research/parser-conventions.md), kept as written; this file is the one to change.
 
 ## Decisions
 
@@ -84,3 +84,23 @@ Other findings:
 - A writer that measures a text and then writes it must say what holds when the text lies in its output's memory.
 - Error codes for the grammar are shared: `INVALID_SYNTAX`, `INVALID_ESCAPE`, `UNEXPECTED_END`, `TOO_DEEP`, `DUPLICATE_KEY`, `WRONG_TYPE` ([Errors](errors.md)).
 - A chain of `?.` cannot end in a method with several results, so a tree's typed reads need a test for null before them.
+
+## What std::csv found
+
+Departures from the convention in plan `std-csv` (2026-12-31), not the user's unless said so, and open to change:
+
+| The convention | `std::csv` | Why |
+| --- | --- | --- |
+| `next()` returns a kind | `next_row()` returns a `bool` | A row is the only kind |
+| What was read is in the reader's fields | `row`, a slice of the program's array | A row has many fields |
+| `over()` checks UTF-8 | It does not (user decision) | Files in other encodings are common |
+| `Str::line_and_column(offset)` | `line_and_column()` on the reader | The text before may have left the buffer |
+| The whole input is in memory | `from()` reads a descriptor by row (user decision) | Large files and pipes are common |
+
+For the other parsers:
+
+- Marks of 64 bytes beat a search per piece when the pieces are short. `std::text::marks` finds one byte or any of three.
+- A reader of a descriptor must carry the line and also the column of what left its buffer.
+- A writer that keeps no place in its builder lets a program clear the builder between two pieces.
+- Test every split of the input with a `SOCK_SEQPACKET` socket pair: each packet of one byte is one read, without a thread.
+- An error that a typed read keeps should leave the current piece readable, since the program is still in its loop's body.

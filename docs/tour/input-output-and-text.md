@@ -47,6 +47,24 @@ json::Error e = r.finish();
 
 `Document::parse(text)` of `std::json::tree` holds the whole document instead: `doc.root()?.get("server")?.get("port")`. [The guide](../std/json.md) says which to choose.
 
+- **CSV:** `import std::csv;` gives `csv::Reader`, which reads a row at a time into an array of yours, and `csv::Writer`. Errors are kept until `finish()` here too:
+
+```cove
+csv::Field fields[16];
+csv::Reader r = csv::Reader::over(text, fields);
+r.next_row();    // the header
+size_t price = r.column("price");
+double total = 0;
+
+while (r.next_row()) {
+    total += r.double_at(price);
+}
+
+csv::Error e = r.finish();
+```
+
+`csv::Reader::from(file, buffer, fields)` reads a file of any size through a buffer. [The guide](../std/csv.md) has the details.
+
 - **Command-line arguments:** `import std::cli { Args, Arg };` gives `Args`, a walk over `main`'s arguments: `Args args = Args::make(argc, argv); Arg arg; while (args.next(&arg))` gives each one, `arg.is_option` tells `-v` or `--release` from a file name, and `Str value, bool given = args.value();` takes an option's value. `std::cli::parser` reads a command line you declare instead: an array of items, such as `Item::option("-n --times", &times)`. Its `Parser` stores the values, words the messages and prints the help. [The reference](../std/cli.md) has the details.
 
 Next: [Memory, containers and algorithms](memory-containers-and-algorithms.md)
