@@ -68,7 +68,7 @@ Values:
 - [`BASE64_NO_PADDING`](#BASE64_NO_PADDING) = 2: `+` and `/`, not padded
 - [`BASE64_URL_PADDED`](#BASE64_URL_PADDED) = 3: `-` and `_`, padded with `=`
 
-[lib/std/encoding.cove:120](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L120)
+[lib/std/encoding.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L68)
 
 ## <a id="BASE64"></a>`BASE64`
 
@@ -78,7 +78,7 @@ BASE64
 
 RFC 4648 section 4: `+` and `/`, padded with `=`
 
-[lib/std/encoding.cove:121](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L121)
+[lib/std/encoding.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L69)
 
 ## <a id="BASE64_URL"></a>`BASE64_URL`
 
@@ -88,7 +88,7 @@ BASE64_URL
 
 RFC 4648 section 5: `-` and `_`, not padded
 
-[lib/std/encoding.cove:122](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L122)
+[lib/std/encoding.cove:70](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L70)
 
 ## <a id="BASE64_NO_PADDING"></a>`BASE64_NO_PADDING`
 
@@ -98,7 +98,7 @@ BASE64_NO_PADDING
 
 `+` and `/`, not padded
 
-[lib/std/encoding.cove:123](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L123)
+[lib/std/encoding.cove:71](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L71)
 
 ## <a id="BASE64_URL_PADDED"></a>`BASE64_URL_PADDED`
 
@@ -108,7 +108,7 @@ BASE64_URL_PADDED
 
 `-` and `_`, padded with `=`
 
-[lib/std/encoding.cove:124](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L124)
+[lib/std/encoding.cove:72](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L72)
 
 ## <a id="UrlPart"></a>`UrlPart`
 
@@ -147,7 +147,7 @@ Values:
 - [`URL_PATH`](#URL_PATH) = 1: a whole path: as [`URL_COMPONENT`](#URL_COMPONENT), but a `/` stays
 - [`URL_FORM`](#URL_FORM) = 2: a name or value of a submitted form: as [`URL_COMPONENT`](#URL_COMPONENT), but a space is `+`
 
-[lib/std/encoding.cove:152](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L152)
+[lib/std/encoding.cove:100](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L100)
 
 ## <a id="URL_COMPONENT"></a>`URL_COMPONENT`
 
@@ -157,7 +157,7 @@ URL_COMPONENT
 
 one path segment, query name or value, or a fragment: a space is `%20`, a `/` is `%2F`
 
-[lib/std/encoding.cove:153](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L153)
+[lib/std/encoding.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L101)
 
 ## <a id="URL_PATH"></a>`URL_PATH`
 
@@ -167,7 +167,7 @@ URL_PATH
 
 a whole path: as [`URL_COMPONENT`](#URL_COMPONENT), but a `/` stays
 
-[lib/std/encoding.cove:154](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L154)
+[lib/std/encoding.cove:102](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L102)
 
 ## <a id="URL_FORM"></a>`URL_FORM`
 
@@ -177,7 +177,7 @@ URL_FORM
 
 a name or value of a submitted form: as [`URL_COMPONENT`](#URL_COMPONENT), but a space is `+`
 
-[lib/std/encoding.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L155)
+[lib/std/encoding.cove:103](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L103)
 
 ## <a id="to_hex"></a>`to_hex`
 
@@ -218,7 +218,7 @@ Str upper = { text, encoding::to_hex(key, text, .upper = true) };    // written 
 assert(upper == "0BADCAFE");
 ```
 
-[lib/std/encoding.cove:306](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L306)
+[lib/std/encoding.cove:254](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L254)
 
 ## <a id="from_hex"></a>`from_hex`
 
@@ -263,7 +263,7 @@ _, e = encoding::from_hex("0b:ad", bytes);    // a separator is no digit
 assert(e.is(error::INVALID_HEX, error::STD));
 ```
 
-[lib/std/encoding.cove:414](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L414)
+[lib/std/encoding.cove:362](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L362)
 
 ## <a id="to_base64_length"></a>`to_base64_length`
 
@@ -296,7 +296,7 @@ assert(encoding::to_base64_length(16, encoding::BASE64) == 24);    // two of the
 assert(encoding::to_base64_length(16, encoding::BASE64_URL) == 22);
 ```
 
-[lib/std/encoding.cove:516](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L516)
+[lib/std/encoding.cove:464](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L464)
 
 ## <a id="to_base64"></a>`to_base64`
 
@@ -318,8 +318,8 @@ Returns:
 - `size_t`: the number of bytes written, `to_base64_length(data.len, alphabet)`.
 
 Cost:  
-One pass over `data`, six bytes a step through a 64-bit word and a table, and checks of the length and place of
-`out`; no allocation. [`std::text::simdutf`](text/simdutf.md)'s `to_base64` does the same with SIMD code, for programs that encode much.
+One pass over `data`, 12 bytes a step in portable vectors, and checks of the length and place of `out`; no
+allocation. [`std::text::simdutf`](text/simdutf.md)'s `to_base64` does the same with SIMD code, for programs that encode much.
 
 Example:
 
@@ -338,7 +338,7 @@ Str credentials = { text, n };
 assert(credentials == "em/DqzpoZW1saWc=");    // for an `Authorization: Basic` header
 ```
 
-[lib/std/encoding.cove:573](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L573)
+[lib/std/encoding.cove:534](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L534)
 
 ## <a id="from_base64_length"></a>`from_base64_length`
 
@@ -385,7 +385,7 @@ assert(!e.failed());
 assert(word == "Smörgås");
 ```
 
-[lib/std/encoding.cove:667](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L667)
+[lib/std/encoding.cove:630](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L630)
 
 ## <a id="from_base64"></a>`from_base64`
 
@@ -412,9 +412,9 @@ Returns:
 `=`, or one digit left over. What `out` holds within its least room is then unspecified.
 
 Cost:  
-One pass over `text`, eight digits a step through a table and a 64-bit word, or one at a time around whitespace, and
-checks of the length and place of `out`; no allocation. [`std::text::simdutf`](text/simdutf.md)'s `from_base64` gives the same answers
-with SIMD code, for programs that decode much.
+One pass over `text`, 16 digits a step in portable vectors, or up to 16 one character at a time around whitespace,
+and checks of the length and place of `out`; no allocation. [`std::text::simdutf`](text/simdutf.md)'s `from_base64` gives the same
+answers with SIMD code, for programs that decode much.
 
 Example:
 
@@ -435,7 +435,7 @@ _, e = encoding::from_base64("-_8", bytes, encoding::BASE64);    // the URL alph
 assert(e.is(error::INVALID_BASE64, error::STD));
 ```
 
-[lib/std/encoding.cove:809](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L809)
+[lib/std/encoding.cove:734](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L734)
 
 ## <a id="to_url_length"></a>`to_url_length`
 
@@ -467,7 +467,7 @@ assert(encoding::to_url_length("fish & chips", encoding::URL_COMPONENT) == 18); 
 assert(encoding::to_url_length("fish & chips", encoding::URL_FORM) == 14);         // `+` for each space
 ```
 
-[lib/std/encoding.cove:948](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L948)
+[lib/std/encoding.cove:902](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L902)
 
 ## <a id="to_url"></a>`to_url`
 
@@ -508,7 +508,7 @@ Str escaped = { segment, encoding::to_url(file, segment, encoding::URL_COMPONENT
 assert(escaped == "50%25%20off%3F.pdf");    // else the `?` would end the path
 ```
 
-[lib/std/encoding.cove:1025](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L1025)
+[lib/std/encoding.cove:979](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L979)
 
 ## <a id="from_url"></a>`from_url`
 
@@ -559,11 +559,11 @@ _, e = encoding::from_url("100%", title, URL_FORM);    // cut off
 assert(e.is(error::INVALID_ESCAPE, error::STD));
 ```
 
-[lib/std/encoding.cove:1119](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L1119)
+[lib/std/encoding.cove:1073](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L1073)
 
 ## <a id="impl-Builder"></a>`impl Builder`
 
-[lib/std/encoding.cove:1212](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L1212)
+[lib/std/encoding.cove:1166](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L1166)
 
 ### <a id="Builder.append_hex"></a>`Builder::append_hex`
 
@@ -598,7 +598,7 @@ assert(!tag.error().failed());
 assert(tag.as_str() == "etag-01fe");
 ```
 
-[lib/std/encoding.cove:1239](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L1239)
+[lib/std/encoding.cove:1193](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L1193)
 
 ### <a id="Builder.append_base64"></a>`Builder::append_base64`
 
@@ -633,7 +633,7 @@ assert(!header.error().failed());
 assert(header.as_str() == "Authorization: Basic YWRhOnNlY3JldA==");
 ```
 
-[lib/std/encoding.cove:1274](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L1274)
+[lib/std/encoding.cove:1228](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L1228)
 
 ### <a id="Builder.append_url"></a>`Builder::append_url`
 
@@ -672,4 +672,4 @@ assert(!link.error().failed());
 assert(link.as_str() == "https://example.org/docs/my%20notes?q=a%26b");
 ```
 
-[lib/std/encoding.cove:1313](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L1313)
+[lib/std/encoding.cove:1267](https://github.com/jimka/covelang/blob/main/lib/std/encoding.cove#L1267)

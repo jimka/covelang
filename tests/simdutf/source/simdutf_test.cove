@@ -283,6 +283,10 @@ static const simdutf::Base64 alphabets[] = {
         for (size_t i = 0; i < text.len; i++) {
             bool any = rng.below(TEXT_MAX) == 0;
             digits[i] = kinds[rng.below(any ? sizeof(kinds) - 1 : choices)];
+
+            if (t % 8 == 1 && rng.below(6) == 0) {    // one text in eight has whitespace all over
+                digits[i] = " \t\n\f\r"[rng.below(5)];
+            }
         }
 
         // Half of the texts end in up to three `=`, some with a space among them.
