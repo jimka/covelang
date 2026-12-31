@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 /**
- * Comma-separated values (RFC 4180). `Reader` reads a row at a time into an array of `Field`s that the program owns,
- * and allocates nothing.
+ * Comma-separated values (RFC 4180). `Reader` reads a row at a time, from a text or a descriptor, into an array of
+ * `Field`s that the program owns, and allocates nothing. `Writer` writes into a `string::Builder` and quotes only where
+ * it must. Both keep their first error.
  *
  * Example:
  * ```cove
@@ -33,11 +34,15 @@ import std::libc::string as cstring { memcpy, memmove, memset };    // `as`, sin
 import std::mem::arena { Arena };
 import std::slice { Slice };
 import std::string { Str, Builder, NOT_FOUND };
+import std::text::ascii;
 import std::text::marks;
-import std::types { size_t, int32_t, int64_t, uint64_t };
+import std::types { size_t, int32_t, int64_t, uint32_t, uint64_t, uintptr_t };
 
 // Importers get the types of the API: Error, those of texts, of rows and of where texts are decoded, and the numbers.
 export { Str, Error, Arena, Builder, Slice, size_t, int64_t, uint64_t };
+
+/** Bit 0 of each byte of a word. */
+static constexpr uint64_t LOW_BITS = 0x0101010101010101;
 
 /**
  * One field of a row: a view of the text that the `Reader` reads. It is valid as long as that text, or until the next
@@ -320,6 +325,26 @@ impl Field {
     inline const char *_start() const {
         return self.raw.data - self.quoted;
     }
+}
+
+/**
+ * The length of the byte order mark that a text starts with.
+ *
+ * Parameters:
+ * - `text`: the text.
+ *
+ * Returns:
+ * - `size_t`: 3 for the mark of UTF-8, 2 for either of UTF-16, and 0 for no mark.
+ *
+ * Cost:
+ * Three compares of its first bytes.
+ */
+static size_t mark_len(Str text) {
+    if (text.starts_with("\xEF\xBB\xBF")) {
+        return 3;    // the bytes of U+FEFF in UTF-8
+    }
+
+    return text.starts_with("\xFF\xFE") || text.starts_with("\xFE\xFF") ? 2 : 0;
 }
 
 /** What a `Reader` found in a block of 64 bytes and has not passed yet: a bit per byte, the first byte's lowest. */
@@ -609,13 +634,14 @@ impl Reader {
      * Three compares of the text's first bytes and a `_load`.
      */
     void _begin() {
-        Str text = { self._at, (size_t)(self._end - self._at) };
+        size_t mark = mark_len((Str){ self._at, (size_t)(self._end - self._at) });
 
-        if (text.starts_with("\xFF\xFE") || text.starts_with("\xFE\xFF")) {
+        if (mark == 2) {
             self._fail(error::INVALID_ENCODING, self._at);
+        } else {
+            self._at += mark;
         }
 
-        self._at += text.starts_with("\xEF\xBB\xBF") ? 3 : 0;    // 3: the bytes of UTF-8's mark
         self._block = _load(self._at, self._end, self._delimiter, self._quotes);
     }
 
@@ -1269,5 +1295,530 @@ impl Reader {
         while (self.next_row()) {}
 
         return self._error;
+    }
+}
+
+/**
+ * Marks the bytes of a word that are 0.
+ *
+ * Parameters:
+ * - `v`: eight bytes.
+ *
+ * Returns:
+ * - `uint64_t`: bit 7 of some byte is set exactly when one is 0; the other bits mean nothing.
+ *
+ * Cost:
+ * Three operations of one cycle each.
+ */
+static inline uint64_t zeros(uint64_t v) {
+    return (v - LOW_BITS) & ~v;    // a zero byte borrows into its bit 7, and `~v` drops the bytes that had it set
+}
+
+/**
+ * Marks the bytes of a word that a field cannot hold without quotes.
+ *
+ * Parameters:
+ * - `v`: eight bytes.
+ * - `delimiter`: the byte between fields.
+ *
+ * Returns:
+ * - `uint64_t`: 0 without a quote, line end or delimiter, else some other value.
+ *
+ * Cost:
+ * About 20 operations of one cycle each.
+ */
+static inline uint64_t specials(uint64_t v, char delimiter) {
+    uint64_t line_ends = zeros(v ^ LOW_BITS * '\n') | zeros(v ^ LOW_BITS * '\r');
+    uint64_t others = zeros(v ^ LOW_BITS * '"') | zeros(v ^ LOW_BITS * (unsigned char)delimiter);
+
+    return (line_ends | others) & LOW_BITS << 7;    // bit 7 of each byte
+}
+
+/**
+ * Whether a text of fewer than 8 bytes must stand in quotes.
+ *
+ * Parameters:
+ * - `p`: the text.
+ * - `len`: its bytes.
+ * - `delimiter`: the byte between fields.
+ *
+ * Returns:
+ * - `bool`: whether it must.
+ *
+ * Cost:
+ * Two loads, or a step for each of up to 3 bytes, and a `specials`.
+ */
+static inline bool short_needs_quotes(const char *p, size_t len, char delimiter) {
+    uint64_t v = ~(uint64_t)0;    // no byte of it is special
+
+    if (len >= 4) {
+        uint32_t first;
+        uint32_t last;
+        memcpy(&first, p, sizeof(first));
+        memcpy(&last, p + len - 4, sizeof(last));    // 4: the bytes of a word, some of them maybe in both
+        v = (uint64_t)first << 32 | last;
+    } else {
+        for (size_t i = 0; i < len; i++) {
+            v = v << 8 | (unsigned char)p[i];
+        }
+    }
+
+    return specials(v, delimiter) != 0;
+}
+
+/**
+ * Whether a text must stand in quotes, for a byte that it holds. It looks at every byte and tests once at the end,
+ * since most texts have no such byte.
+ *
+ * Parameters:
+ * - `text`: the text.
+ * - `delimiter`: the byte between fields.
+ *
+ * Returns:
+ * - `bool`: whether it holds a quote, a line end or the delimiter.
+ *
+ * Cost:
+ * O(n) in `text`'s bytes: from 64 bytes on, a `marks::of_any` and a `marks::of` for each 64; below, a `specials` for
+ * each 8.
+ */
+static bool needs_quotes(Str text, char delimiter) {
+    const char *p = text.data;
+    size_t len = text.len;
+    uint64_t found = 0;
+
+    if (len < 8) {
+        return short_needs_quotes(p, len, delimiter);
+    }
+
+    if (len < 64) {
+        found = specials(fmt::_read_eight(p + len - 8), delimiter);    // the last 8 bytes, some maybe in both
+
+        for (size_t i = 0; i + 8 < len; i += 8) {
+            found |= specials(fmt::_read_eight(p + i), delimiter);
+        }
+
+        return found != 0;
+    }
+
+    for (size_t i = 0; i < len; i += 64) {
+        const char *block = p + (i + 64 <= len ? i : len - 64);    // the last block may overlap the one before
+        found |= marks::of_any(block, delimiter, '\n', '\r') | marks::of(block, '"');
+    }
+
+    return found != 0;
+}
+
+/**
+ * Copies a text. A text of 4 to 16 bytes is two words that may overlap, since a call of `memcpy` for each short field
+ * takes more time than its copy.
+ *
+ * Parameters:
+ * - `out`: room for the text, apart from it.
+ * - `text`: the text.
+ *
+ * Cost:
+ * Two loads and two stores; a `memcpy` for more than 16 bytes, and a step for each byte below 4.
+ */
+static inline void copy_text(char *out, Str text) {
+    const char *p = text.data;
+    size_t len = text.len;
+
+    if (len > 16) {
+        memcpy(out, p, len);
+    } else if (len >= 8) {
+        uint64_t last = fmt::_read_eight(p + len - 8);
+        memcpy(out, p, 8);
+        memcpy(out + len - 8, &last, 8);
+    } else if (len >= 4) {
+        memcpy(out, p, 4);
+        memcpy(out + len - 4, p + len - 4, 4);
+    } else {
+        for (size_t i = 0; i < len; i++) {
+            out[i] = p[i];
+        }
+    }
+}
+
+/**
+ * Writes comma-separated values into a `string::Builder`. A text is put in quotes only where it must be: when it holds
+ * the delimiter, a `"` or a line end. Two more texts are, so that a `Reader` gives back what was written: the only
+ * field of a row when it is empty, since an empty line is no row, and a first field that starts with a byte order mark.
+ *
+ * It keeps its first error in the builder. Nothing is written after that, and `finish()` returns it.
+ *
+ * A program that writes more than it wants in memory takes the text out of the builder between two rows and clears it.
+ *
+ * A spreadsheet runs a field that starts with `=`, `+`, `-` or `@` as a formula, and quotes do not prevent it. The
+ * writer does not change such a text, since every other program would then read another text. Where the texts come from
+ * strangers and a spreadsheet may open the file, the program must decide, for instance to write a `'` before them.
+ *
+ * Example:
+ * ```cove
+ * import std::csv { Writer };
+ * import std::libc::assert;
+ * import std::string { Builder };
+ *
+ * Builder text = {};
+ * defer text.free();
+ * Writer w = Writer::over(&text);
+ * w.write_str("5\" pipe");
+ * w.write_int(3);
+ * w.write_double(2.5);
+ * w.end_row();
+ * csv::Error e = w.finish();
+ *
+ * assert(!e.failed());
+ * assert(text.as_str() == "\"5\"\" pipe\",3,2.5\n");
+ * ```
+ */
+struct Writer {
+    Builder *_out;      // where the text goes
+    char _delimiter;    // the byte between fields
+    bool _crlf;         // whether a row ends in CRLF
+    bool _open;         // whether the row has a field
+    bool _blank;        // whether the row has one field, an empty text
+}
+
+impl Writer {
+    /**
+     * A writer into a builder, which the program keeps and frees.
+     *
+     * Parameters:
+     * - `out`: the builder, whose text the writer appends to; it must outlive the writer.
+     * - `delimiter`: the byte between fields: an ASCII byte but a quote, a line end or null, and none that a number may
+     *   hold, which are letters, digits, `+`, `-` and `.`. Debug builds assert it.
+     * - `crlf`: whether a row ends in a carriage return and a line feed, as RFC 4180 has it. By default it ends in a
+     *   line feed, which programs read as well.
+     *
+     * Returns:
+     * - `Self`: a writer before the first row.
+     *
+     * Cost:
+     * Stores of the writer's fields, 16 bytes.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text, .delimiter = ';', .crlf = true);
+     * w.write_str("1,5");
+     * w.write_str("a;b");
+     * w.end_row();
+     *
+     * assert(text.as_str() == "1,5;\"a;b\"\r\n");
+     * ```
+     */
+    static inline Self over(Builder *out, char delimiter = ',', bool crlf = false) {
+        assert(_is_delimiter(delimiter) && !ascii::is_alnum(delimiter) && delimiter != '+' &&
+               delimiter != '-' && delimiter != '.' && "a writer's delimiter is no part of a number");
+
+        return (Self){ ._out = out, ._delimiter = delimiter, ._crlf = crlf };
+    }
+
+    /**
+     * Writes the delimiter before a field, unless it is the row's first.
+     *
+     * Cost:
+     * A test, two stores and a `Builder::append_byte`.
+     */
+    inline void _separate() {
+        if (self._open) {
+            self._out.append_byte(self._delimiter);
+        }
+
+        self._open = true;
+        self._blank = false;
+    }
+
+    /**
+     * Writes a text in quotes, each `"` in it twice.
+     *
+     * Parameters:
+     * - `text`: the text.
+     *
+     * Cost:
+     * O(n) in the text's bytes: a pass to count its quotes, and a `memchr` and a `memcpy` for each. The room is asked
+     * for once, exactly, so that a fixed buffer fills to its last byte.
+     */
+    [[gnu::noinline]] void _quote(Str text) {
+        size_t quotes = 0;
+
+        for (size_t i = 0; i < text.len; i++) {
+            quotes += text.data[i] == '"';
+        }
+
+        size_t size = text.len + quotes + 2;    // 2: the quotes around it
+        char *out = self._out.spare(size);
+
+        if (out == nullptr) {
+            return;
+        }
+
+        *out++ = '"';
+
+        for (size_t quote = text.find_byte('"'); quote != NOT_FOUND; quote = text.find_byte('"')) {
+            memcpy(out, text.data, quote + 1);
+            out += quote + 1;
+            *out++ = '"';
+            text = text.slice_from(quote + 1);
+        }
+
+        if (text.len > 0) {
+            memcpy(out, text.data, text.len);
+        }
+
+        out[text.len] = '"';
+        self._out.commit(size);
+    }
+
+    /**
+     * Writes a text as the row's next field, in quotes where it needs them.
+     *
+     * Parameters:
+     * - `text`: the text, of any bytes. It may not lie in the builder's memory, which a write can move; debug builds
+     *   assert it.
+     *
+     * Cost:
+     * O(n) in the text's bytes: a search 8 or 64 bytes a step and a copy, with room made for both at once. A text that
+     * needs quotes is read once more, to count its quotes.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.write_str("plain text");
+     * w.write_str("red, green");
+     * w.end_row();
+     *
+     * assert(text.as_str() == "plain text,\"red, green\"\n");
+     * ```
+     */
+    void write_str(Str text) {
+        Builder *out = self._out;
+
+        assert((text.len == 0 || (uintptr_t)text.data - (uintptr_t)out.as_str().data >= out.capacity()) &&
+               "the text lies in the builder's memory");
+
+        if (needs_quotes(text, self._delimiter) || (out.len() == 0 && mark_len(text) != 0)) {
+            self._separate();
+            self._quote(text);
+
+            return;
+        }
+
+        bool open = self._open;
+        self._open = true;
+        self._blank = !open && text.len == 0;
+        char *start = out.spare(text.len + 1);
+
+        if (start == nullptr) {
+            return;
+        }
+
+        *start = self._delimiter;    // which the text takes the place of when it is the row's first
+        copy_text(start + open, text);
+        out.commit(open + text.len);
+    }
+
+    /**
+     * Writes an integer as the row's next field.
+     *
+     * Parameters:
+     * - `value`: the integer.
+     *
+     * Cost:
+     * A `Builder::append_byte` and a `Builder::append_int`.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     *
+     * for (int i = -1; i < 2; i++) {
+     *     w.write_int(i);
+     * }
+     *
+     * w.end_row();
+     * assert(text.as_str() == "-1,0,1\n");
+     * ```
+     */
+    void write_int(int64_t value) {
+        self._separate();
+        self._out.append_int(value);
+    }
+
+    /**
+     * Writes an unsigned integer as the row's next field.
+     *
+     * Parameters:
+     * - `value`: the integer.
+     *
+     * Cost:
+     * A `Builder::append_byte` and a `Builder::append_uint`.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     * import std::types { UINT64_MAX };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.write_uint(UINT64_MAX);
+     * w.end_row();
+     *
+     * assert(text.as_str() == "18446744073709551615\n");
+     * ```
+     */
+    void write_uint(uint64_t value) {
+        self._separate();
+        self._out.append_uint(value);
+    }
+
+    /**
+     * Writes a number as the row's next field, in the fewest digits that read back as the same `double`. Not a number
+     * and infinity are written `nan` and `inf`, or `-nan` and `-inf`. `Reader::double_at` reads them, but other
+     * programs may not.
+     *
+     * Parameters:
+     * - `value`: the number.
+     *
+     * Cost:
+     * A `Builder::append_byte` and a `Builder::append_double`.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.write_double(0.1);
+     * w.write_double(1e100);
+     * w.end_row();
+     *
+     * assert(text.as_str() == "0.1,1e+100\n");
+     * ```
+     */
+    void write_double(double value) {
+        self._separate();
+        self._out.append_double(value);
+    }
+
+    /**
+     * Ends the row, which must have a field; debug builds assert it.
+     *
+     * Cost:
+     * A test and one or two `Builder::append`s of at most 2 bytes.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.write_str("");
+     * w.end_row();
+     * w.write_int(2);
+     * w.end_row();
+     *
+     * assert(text.as_str() == "\"\"\n2\n");    // without the quotes, the first line would be no row
+     * ```
+     */
+    void end_row() {
+        assert(self._open && "a row has at least one field");
+
+        if (self._blank) {
+            self._out.append("\"\"");
+        }
+
+        self._out.append(self._crlf ? "\r\n" : "\n");
+        self._open = false;
+    }
+
+    /**
+     * Writes a whole row of texts: `write_str` for each, then `end_row`.
+     *
+     * Parameters:
+     * - `texts`: the fields, at least one.
+     *
+     * Cost:
+     * What those calls cost.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Str, Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * const Str header[] = { "id", "name" };
+     * w.write_row(header);
+     *
+     * assert(text.as_str() == "id,name\n");
+     * ```
+     */
+    void write_row(Slice<const Str> texts) {
+        for (size_t i = 0; i < texts.len; i++) {
+            self.write_str(texts.data[i]);
+        }
+
+        self.end_row();
+    }
+
+    /**
+     * The first error of the writing, once the last row was ended, which debug builds assert. The text stays in the
+     * builder.
+     *
+     * Returns:
+     * - `Error`: the builder's: `OUT_OF_MEMORY` when it could not grow, with the text up to there; else success.
+     *
+     * Cost:
+     * A load.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Writer };
+     * import std::libc::assert;
+     * import std::mem;
+     * import std::string { Builder };
+     *
+     * char buffer[8];
+     * Builder text = Builder::over(buffer, &mem::failing);    // which does not grow
+     * Writer w = Writer::over(&text);
+     * w.write_str("too long a text");
+     * w.end_row();
+     * csv::Error e = w.finish();
+     *
+     * assert(e.failed());
+     * ```
+     */
+    Error finish() const {
+        assert(!self._open && "the last row must be ended");
+
+        return self._out.error();
     }
 }

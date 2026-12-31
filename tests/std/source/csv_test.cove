@@ -4,16 +4,16 @@
 
 // std::csv's API (docs/std/csv.md): Field, Reader over a text and over a descriptor, and Writer. The texts are copied
 // into blocks of their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
-import std::csv { Field, Reader };
+import std::csv { Field, Reader, Writer };
 import std::error {
-    Error, DUPLICATE_KEY, ERRNO, INVALID_ENCODING, INVALID_NUMBER, INVALID_SYNTAX, MISSING_KEY, NO_ROOM, OUT_OF_RANGE,
-    STD, UNEXPECTED_END, WRONG_COUNT
+    Error, DUPLICATE_KEY, ERRNO, INVALID_ENCODING, INVALID_NUMBER, INVALID_SYNTAX, MISSING_KEY, NO_ROOM, OUT_OF_MEMORY,
+    OUT_OF_RANGE, STD, UNEXPECTED_END, WRONG_COUNT
 };
 import std::fmt;
 import std::fs;
 import std::io;
 import std::libc::errno { EBADF };
-import std::libc::math { isinf, isnan };
+import std::libc::math { isinf, isnan, INFINITY, NAN };
 import std::libc::stdlib { free, malloc };
 import std::libc::string as cstring { memcpy };    // `as`, since std::string binds `string`
 import std::mem;
@@ -239,7 +239,7 @@ static void check_failure(Str text, Str rows, int32_t code, size_t offset, size_
     r.row[2].append_to(&out);
     test::equal_text(out.as_str(), "\"");
     r.row[1].append_to(&out);    // 12 bytes in the text, but 9 were left
-    test::check(out.error().is(error::OUT_OF_MEMORY, STD));
+    test::check(out.error().is(OUT_OF_MEMORY, STD));
     test::equal_text(out.as_str(), "\"");
 }
 
@@ -763,4 +763,214 @@ static void check_file(Str path, Str text, size_t size) {
     size_t line, size_t column = r.line_and_column();
     test::check(line == 4 && column == 1);
     check_end(&r, r.finish(), INVALID_NUMBER, 17, "x");
+}
+
+/** Checks what a row of `texts` is written as. */
+static void check_written(Slice<const Str> texts, Str expected, char delimiter = ',', bool crlf = false) {
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out, .delimiter = delimiter, .crlf = crlf);
+    w.write_row(texts);
+    test::succeeded(w.finish());
+    test::equal_text(out.as_str(), expected);
+}
+
+[[test]] void rows_are_written() {
+    const Str plain[] = { "a", "b c", "1" };
+    check_written(plain, "a,b c,1\n");
+    check_written(plain, "a,b c,1\r\n", .crlf = true);
+    const Str special[] = { "a,b", "say \"hi\"", "x\ny", "\r" };
+    check_written(special, "\"a,b\",\"say \"\"hi\"\"\",\"x\ny\",\"\r\"\n");
+    const Str semicolon[] = { "a,b", "a;b", "\"" };
+    check_written(semicolon, "a,b;\"a;b\";\"\"\"\"\n", .delimiter = ';');
+    const Str formula[] = { "=1+2" };
+    check_written(formula, "=1+2\n");    // as it is, which the documentation warns of
+    const Str marked[] = { "\xEF\xBB\xBFx", "\xEF\xBB\xBFx" };
+    check_written(marked, "\"\xEF\xBB\xBFx\",\xEF\xBB\xBFx\n");
+    const Str utf_16[] = { "\xFF\xFEx" };
+    check_written(utf_16, "\"\xFF\xFEx\"\n");
+}
+
+[[test]] void a_row_of_one_empty_field_is_written_in_quotes() {
+    const Str empty[] = { "", "", "" };
+    check_written((Slice<const Str>){ empty, 1 }, "\"\"\n");
+    check_written((Slice<const Str>){ empty, 2 }, ",\n");
+    check_written((Slice<const Str>){ empty, 3 }, ",,\n");
+
+    // The program may take the text away between rows, as one that writes a large file in parts does.
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    w.write_str("a");
+    w.end_row();
+    out.clear();
+    w.write_str("");
+    w.end_row();
+    w.write_str("b");
+    w.end_row();
+    test::succeeded(w.finish());
+    test::equal_text(out.as_str(), "\"\"\nb\n");
+}
+
+[[test]] void numbers_are_written() {
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    w.write_int(-5);
+    w.write_double(0.1);
+    w.end_row();
+    w.write_uint(UINT64_MAX);
+    w.write_str("x");
+    w.write_int(0);
+    w.end_row();
+    w.write_double(-NAN);
+    w.write_double(-INFINITY);
+    w.end_row();
+    test::succeeded(w.finish());
+    test::equal_text(out.as_str(), "-5,0.1\n18446744073709551615,x,0\n-nan,-inf\n");
+    Field fields[3];
+    Reader r = Reader::over("-nan,-inf\n", fields);
+    test::check(r.next_row() && isnan(r.double_at(0)) && r.double_at(1) == -INFINITY);
+}
+
+[[test]] void each_special_byte_at_each_place_is_quoted() {
+    char bytes[200];
+    Builder out = {};
+    defer out.free();
+
+    for (size_t len = 1; len <= sizeof(bytes); len++) {
+        for (size_t at = 0; at < len; at++) {
+            for (size_t i = 0; i < len; i++) {
+                bytes[i] = 'x';
+            }
+
+            bytes[at] = "\",\n\r"[(at + len) % 4];
+            out.clear();
+            Writer w = Writer::over(&out);
+            w.write_row((Slice<const Str>){ &(Str){ bytes, len }, 1 });
+            test::require(out.as_str().starts_with("\""));
+        }
+    }
+
+    for (int c = 0; c <= UINT8_MAX; c++) {    // every other byte, in a text of each of writing's ways
+        for (size_t len = 1; len <= 81; len += 5) {
+            for (size_t i = 0; i < len; i++) {
+                bytes[i] = (char)c;
+            }
+
+            bool special = c == '"' || c == ',' || c == '\n' || c == '\r';
+            out.clear();
+            Writer w = Writer::over(&out);
+            w.write_str("");
+            w.write_str((Str){ bytes, len });
+            test::require(out.len() == (c == '"' ? 2 * len : len) + 1 + (special ? 2 : 0));
+        }
+    }
+}
+
+[[test]] void random_tables_read_back() {
+    Rng rng = Rng::make(9);
+    static char pool[1 << 16];
+
+    for (size_t i = 0; i < sizeof(pool); i++) {
+        pool[i] = rng.below(30) == 0 ? "\",\n\r;\0\xEF"[rng.below(7)] : (char)('a' + rng.below(26));
+    }
+
+    Builder out = {};
+    defer out.free();
+    Field fields[8];
+    Str texts[160];
+
+    for (size_t n = 0; n < 20000; n++) {
+        size_t width = 1 + (size_t)rng.below(8);
+        size_t count = width * (1 + (size_t)rng.below(20));
+
+        for (size_t i = 0; i < count; i++) {
+            size_t len = (size_t)rng.below(rng.below(3) == 0 ? 200 : 12);
+            texts[i] = rng.below(50) == 0 ? "\xEF\xBB\xBF" : (Str){ pool + rng.below(sizeof(pool) - 200), len };
+        }
+
+        char delimiter = rng.below(2) == 0 ? ',' : ';';
+        out.clear();
+        Writer w = Writer::over(&out, .delimiter = delimiter, .crlf = rng.below(2) == 0);
+
+        for (size_t i = 0; i < count; i += width) {
+            w.write_row((Slice<const Str>){ texts + i, width });
+        }
+
+        test::succeeded(w.finish());
+        Reader r = Reader::over(out.as_str(), fields, .delimiter = delimiter, .columns = width);
+        size_t read = 0;
+
+        while (r.next_row()) {
+            for (size_t i = 0; i < width; i++) {
+                test::require(r.row[i].is(texts[read++]));
+            }
+        }
+
+        test::succeeded(r.finish());
+        test::require(read == count);
+    }
+}
+
+[[test]] void a_full_builder_keeps_the_error() {
+    const Str texts[] = { "abc", "d\"e" };
+
+    for (size_t size = 0; size < 12; size++) {    // 12: the bytes of the row, `abc,"d""e"` and its line feed
+        char buf[12];
+        Builder out = Builder::over((Slice<char>){ buf, size }, &mem::failing);
+        Writer w = Writer::over(&out);
+        w.write_row(texts);
+        w.write_row(texts);
+        test::check(w.finish().is(OUT_OF_MEMORY, STD));
+        test::check(out.as_str() == (Str){ "abc,\"d\"\"e\"\n", out.len() });
+    }
+}
+
+[[test]] void a_writers_delimiter_is_no_part_of_a_number() {
+    if (!test::debug_checks()) {
+        test::skip("asserts are off");
+    }
+
+    Builder out = {};
+    test::expect_abort("a writer's delimiter is no part of a number");
+    Writer w = Writer::over(&out, .delimiter = '.');
+    test::succeeded(w.finish());    // never reached
+}
+
+[[test]] void a_row_without_a_field_is_refused() {
+    if (!test::debug_checks()) {
+        test::skip("asserts are off");
+    }
+
+    Builder out = {};
+    Writer w = Writer::over(&out);
+    test::expect_abort("a row has at least one field");
+    w.end_row();
+}
+
+[[test]] void a_row_that_is_not_ended_is_refused() {
+    if (!test::debug_checks()) {
+        test::skip("asserts are off");
+    }
+
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    w.write_int(1);
+    test::expect_abort("the last row must be ended");
+    test::succeeded(w.finish());
+}
+
+[[test]] void a_text_in_the_builders_memory_is_refused() {
+    if (!test::debug_checks()) {
+        test::skip("asserts are off");
+    }
+
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    w.write_str("a");
+    test::expect_abort("the text lies in the builder's memory");
+    w.write_str(out.as_str());
 }
