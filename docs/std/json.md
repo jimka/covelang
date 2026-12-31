@@ -345,7 +345,7 @@ It is faster, and accepts a document that is broken inside the skipped part:
 | `[1 2]` | `INVALID_SYNTAX` | `[1 2]` |
 | `[1, 2` | `UNEXPECTED_END` | `UNEXPECTED_END` |
 
-Taking four fields of each status in `twitter.json` was about 1.3 times as fast with `skip_unchecked()`. Use it for
+Taking four fields of each status in `twitter.json` was about 1.4 times as fast with `skip_unchecked()`. Use it for
 documents that the program's own side wrote. `key()` and `item()` skip as `skip()` does.
 
 ## Large objects
