@@ -13,6 +13,7 @@ User decisions, 2026-12-30 and 2026-12-31:
 - Invalid UTF-8 and lone surrogate escapes are rejected.
 - Performance first, memory second. Below 0.7 of yyjson's speed on any file, the user decides about binding yyjson. The tree stayed above, so std binds nothing.
 - `key(level)` and `item(level)` require the level. With an optional one, a program that forgot it would still get a wrong value without an error.
+- The tree's first estimate of nodes stays at one per 16 bytes of text (figures under Measured).
 - `make bench-deps` may download yyjson and three JSON files at pinned commits. Nothing is vendored.
 - `lib/` grows by at most 1,850 code lines and 5,400 lines in all for this module. The plan's estimate of 1,250 was too low for an API of many small functions. `skip_unchecked()`, the writer's copy of a text's last bytes by words, and the stack table for duplicate keys stay.
 

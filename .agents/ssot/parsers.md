@@ -1,6 +1,6 @@
 # Parsers
 
-The convention that std's format readers share (`std::json`, `std::csv`, `std::toml`, `std::xml`, `std::ini`, the schema-free reader of `std::protobuf`): shared rules, not a shared trait or token type. **Provisional**: a suggestion from a study, not a law, to be settled now that the phase with CSV, TOML and XML is done. `std::json` ([JSON](json.md)), `std::csv` ([CSV](csv.md)), `std::toml` ([TOML](toml.md)) and `std::xml` ([XML](xml.md)) are implemented. The study, with its measurements, is [research/parser-conventions.md](../../research/parser-conventions.md), kept as written; this file is the one to change.
+The convention that std's format readers share (`std::json`, `std::csv`, `std::toml`, `std::xml`, `std::ini`, the schema-free reader of `std::protobuf`): shared rules, not a shared trait or token type. Its core is **settled** (user decision, 2026-12-31), and the rest is what the four parsers made of it, open to change. `std::json` ([JSON](json.md)), `std::csv` ([CSV](csv.md)), `std::toml` ([TOML](toml.md)) and `std::xml` ([XML](xml.md)) are implemented. The study, with its measurements, is [research/parser-conventions.md](../../research/parser-conventions.md), kept as written; this file is the one to change.
 
 ## Decisions
 
@@ -34,9 +34,25 @@ Phase 2 (user decisions, 2026-12-31, accepting the recommendations), for the pla
 - `make bench-deps` may download the comparison libraries and test files of all three at pinned versions, and Cargo the crate `csv`; nothing is vendored.
 - The order: `json-loop-levels`, then CSV and TOML at the same time, then XML.
 
+The core of the convention, settled after four parsers (user decisions, 2026-12-31, accepting the recommendations). A new parser follows it, and its plan asks the user before departing from it:
+
+- A reader works on a text in memory and allocates nothing. A reader of a file or a pipe, as in `std::csv`, needs a buffer and is the exception.
+- The first error is kept, and `finish()` reads and checks the rest.
+- Loops over nested values require the level.
+- Error codes are shared, and places are byte offsets.
+- A writer appends to a `Builder`.
+- What a hostile text can cost has a limit.
+
+What the study suggested and the parsers changed, decided with it:
+
+- A tree is built over the shared scanning code, not over the reader.
+- A format may offer only a tree, as TOML does.
+- Each format decides whether it checks UTF-8.
+- `enter(kind)` and `position()` are not part of the convention.
+
 ## The convention, after four parsers
 
-What the plans `std-json`, `std-csv`, `std-toml` and `std-xml` (2026-12-31) made of the study's suggestion. Not the user's decisions one by one, unless marked, and open to change until the convention is settled.
+What the plans `std-json`, `std-csv`, `std-toml` and `std-xml` (2026-12-31) made of the study's suggestion. Beyond the settled core above, these are not the user's decisions unless marked, and are open to change.
 
 These points hold for all four:
 
