@@ -4,7 +4,8 @@
 
 /**
  * `Slice<T>`, a pointer and a length, the way std passes arrays; `Slice<const T>` is its read-only form. A slice's
- * `s[i]`, `at(i)`, `x[a:b]`, `slice` and `slice_from` check the index or the range in every build (spec 7.14).
+ * `s[i]`, `at(i)`, `x[a:b]`, `slice` and `slice_from` check the index or the range in every build (spec 7.14). A
+ * container with an impl of `AsSlice` or `AsSliceMut`, such as a `List`, becomes its slice as an argument.
  *
  * Example:
  * ```cove
@@ -385,4 +386,129 @@ impl<T> Slice<T> {
 
         return first;
     }
+}
+
+/**
+ * A container whose elements lie side by side, which gives a slice of them to read. A value of one passed for a
+ * parameter declared as a slice of `const` elements becomes that slice (spec 7.14).
+ *
+ * Type parameters:
+ * - `T`: an element.
+ *
+ * Example:
+ * ```cove
+ * import std::slice { Slice, AsSlice };
+ * import std::types { size_t };
+ *
+ * struct Row {
+ *     int cells[8];
+ *     size_t used;
+ * }
+ *
+ * impl AsSlice<int> for Row {
+ *     Slice<const int> as_slice() const {
+ *         return self.cells[:self.used];
+ *     }
+ * }
+ *
+ * int sum(Slice<const int> v) {
+ *     return v.len == 0 ? 0 : v[0] + sum(v[1:]);
+ * }
+ *
+ * int sum_of_row(const Row *row) {
+ *     return sum(*row);
+ * }
+ * ```
+ */
+trait AsSlice<T> {
+    /**
+     * The elements, read-only. An argument for a slice parameter needs no call of it.
+     *
+     * Returns:
+     * - `Slice<const T>`: the elements; valid while the container keeps them where they are.
+     *
+     * Cost:
+     * O(1): an impl reads where its elements are and how many.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::list { List };
+     *
+     * const int finish[] = { 31, 12, 25 };
+     * List<int> times = {};
+     * defer times.free();
+     * list::Error e = times.extend(finish);
+     * assert(!e.failed());
+     *
+     * auto first_two = times.as_slice()[:2];
+     * assert(first_two.len == 2 && first_two[0] == 31);
+     * ```
+     */
+    Slice<const T> as_slice() const;
+}
+
+/**
+ * A container whose elements lie side by side and may be changed in any way. A variable of one passed for a parameter
+ * declared as a slice of elements that are not `const` becomes that slice, so the callee changes the container's own
+ * elements (spec 7.14). Without an impl of `AsSlice`, it also becomes a slice of `const` elements.
+ *
+ * Type parameters:
+ * - `T`: an element.
+ *
+ * Example:
+ * ```cove
+ * import std::slice { Slice, AsSliceMut };
+ * import std::types { size_t };
+ *
+ * struct Row {
+ *     int cells[8];
+ *     size_t used;
+ * }
+ *
+ * impl AsSliceMut<int> for Row {
+ *     Slice<int> as_slice_mut() {
+ *         return self.cells[:self.used];
+ *     }
+ * }
+ *
+ * void clear(Slice<int> v) {
+ *     for (size_t i = 0; i < v.len; i++) {
+ *         v[i] = 0;
+ *     }
+ * }
+ *
+ * void clear_row(Row *row) {
+ *     clear(*row);
+ * }
+ * ```
+ */
+trait AsSliceMut<T> {
+    /**
+     * The elements, writable. An argument for a slice parameter needs no call of it.
+     *
+     * Returns:
+     * - `Slice<T>`: the elements; valid while the container keeps them where they are.
+     *
+     * Cost:
+     * O(1): an impl reads where its elements are and how many.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::list { List };
+     * import std::sort;
+     *
+     * const int finish[] = { 31, 25, 12 };
+     * List<int> times = {};
+     * defer times.free();
+     * list::Error e = times.extend(finish);
+     * assert(!e.failed());
+     *
+     * auto rest = times.as_slice_mut()[1:];
+     * sort::sort(rest);    // leaves the first where it is
+     * assert(times[0] == 31 && times[1] == 12 && times[2] == 25);
+     * ```
+     */
+    Slice<T> as_slice_mut();
 }

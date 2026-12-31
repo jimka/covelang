@@ -851,8 +851,8 @@ const SemType *Checker::bounded_operator_type(Expr *expr, const OperatorTrait &e
  */
 bool Checker::compares_views(const Expr *expr, const OperatorTrait &entry, const SemType *type) {
     auto own = [this](const Expr *e) { return _types.without_quals(e->sem); };
-    auto as_str = [&](const Expr *e) { return find_as_str_functions(functions_of(_impls, own(e))); };
-    auto string = [&](const Expr *e) { return !is_struct(own(e)) || as_str(e) != nullptr; };
+    auto view = [&](const Expr *e) { return find_std_functions(functions_of(_impls, own(e)), "std::string", "AsStr"); };
+    auto string = [&](const Expr *e) { return !is_struct(own(e)) || view(e) != nullptr; };
     bool own_impl = own(expr->lhs) == own(expr->rhs) &&
                     find_operator_functions(functions_of(_impls, type), entry.trait) != nullptr;
 

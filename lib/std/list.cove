@@ -31,7 +31,7 @@
 import std::libc::stddef { size_t };
 import std::error { Error };
 import std::mem { Allocator };
-import std::slice { Slice };
+import std::slice { Slice, AsSlice, AsSliceMut };
 import std::libc::stdint;
 import std::libc::string;
 import std::libc::assert;
@@ -367,66 +367,6 @@ impl<T> List<T> {
      */
     T *data_mut() {
         return self._data;
-    }
-
-    /**
-     * The elements in use as a read-only `Slice`.
-     *
-     * Returns:
-     * - `Slice<const T>`: the elements in use; valid as `data()` is.
-     *
-     * Cost:
-     * As much as `data()` and a read of the length.
-     *
-     * Example:
-     * ```cove
-     * import std::types { size_t };
-     * import std::libc::assert;
-     * import std::list { List };
-     * import std::sort;
-     *
-     * const int limits[] = { 10, 50, 200 };
-     * List<int> sizes = {};
-     * defer sizes.free();
-     * list::Error e = sizes.extend(limits);
-     * assert(!e.failed());
-     *
-     * size_t at, bool found = sort::search(sizes.as_slice(), 50);    // what takes a Slice takes a list's
-     * assert(found && at == 1);
-     * assert(sizes.as_slice()[1:].len == 2);    // or on a part of one
-     * ```
-     */
-    Slice<const T> as_slice() const {
-        return (Slice<const T>){ self._data, self._len };
-    }
-
-    /**
-     * The elements in use as a writable `Slice`.
-     *
-     * Returns:
-     * - `Slice<T>`: the elements in use; valid as `data()` is.
-     *
-     * Cost:
-     * As much as `as_slice()`.
-     *
-     * Example:
-     * ```cove
-     * import std::libc::assert;
-     * import std::list { List };
-     * import std::sort;
-     *
-     * const int finish[] = { 31, 12, 25 };
-     * List<int> times = {};
-     * defer times.free();
-     * list::Error e = times.extend(finish);
-     * assert(!e.failed());
-     *
-     * sort::sort(times.as_slice_mut());    // sorts the list's own elements
-     * assert(times[0] == 12 && times[2] == 31);
-     * ```
-     */
-    Slice<T> as_slice_mut() {
-        return (Slice<T>){ self._data, self._len };
     }
 
     /**
@@ -1313,6 +1253,36 @@ impl<T> List<T> {
     }
 }
 
+impl<T> AsSlice<T> for List<T> {
+    /**
+     * The elements in use as a read-only `Slice`.
+     *
+     * Returns:
+     * - `Slice<const T>`: the elements in use; valid as `data()` is.
+     *
+     * Cost:
+     * As much as `data()` and a read of the length.
+     */
+    Slice<const T> as_slice() const {
+        return (Slice<const T>){ self._data, self._len };
+    }
+}
+
+impl<T> AsSliceMut<T> for List<T> {
+    /**
+     * The elements in use as a writable `Slice`.
+     *
+     * Returns:
+     * - `Slice<T>`: the elements in use; valid as `data()` is.
+     *
+     * Cost:
+     * As much as `as_slice()`.
+     */
+    Slice<T> as_slice_mut() {
+        return (Slice<T>){ self._data, self._len };
+    }
+}
+
 /**
  * A growable array of `T` that keeps up to `sizeof(C)` elements inside the struct and moves them to a block from its
  * allocator when more come. A zero-initialized `SmallList` is empty, inline, and allocates from `mem::heap`. Its fields
@@ -1509,68 +1479,6 @@ impl<T, C> SmallList<T, C> {
      */
     T *data_mut() {
         return self._cap != 0 ? self._heap : self._small;
-    }
-
-    /**
-     * The elements in use as a read-only `Slice`.
-     *
-     * Returns:
-     * - `Slice<const T>`: the elements in use; valid as `data()` is.
-     *
-     * Cost:
-     * As much as `data()` and a read of the length.
-     *
-     * Example:
-     * ```cove
-     * import std::libc::assert;
-     * import std::list { List, SmallList, Cap4 };
-     * import std::mem;
-     *
-     * const int neighbours[] = { 3, 8 };
-     * SmallList<int, Cap4> found = SmallList<int, Cap4>::make(&mem::failing);
-     * defer found.free();
-     * list::Error e = found.extend(neighbours);
-     * assert(!e.failed());
-     *
-     * List<int> all = {};
-     * defer all.free();
-     * e = all.extend(found.as_slice());    // copies the inline elements into the list
-     * assert(!e.failed());
-     * assert(all.len() == 2 && all[1] == 8);
-     * ```
-     */
-    Slice<const T> as_slice() const {
-        return (Slice<const T>){ self.data(), self._len };
-    }
-
-    /**
-     * The elements in use as a writable `Slice`.
-     *
-     * Returns:
-     * - `Slice<T>`: the elements in use; valid as `data()` is.
-     *
-     * Cost:
-     * As much as `as_slice()`.
-     *
-     * Example:
-     * ```cove
-     * import std::libc::assert;
-     * import std::list { SmallList, Cap4 };
-     * import std::mem;
-     * import std::sort;
-     *
-     * const int dice[] = { 5, 2, 6, 3 };
-     * SmallList<int, Cap4> roll = SmallList<int, Cap4>::make(&mem::failing);
-     * defer roll.free();
-     * list::Error e = roll.extend(dice);
-     * assert(!e.failed());
-     *
-     * sort::sort(roll.as_slice_mut()[1:]);    // leaves the first die where it is
-     * assert(roll[0] == 5 && roll[1] == 2 && roll[3] == 6);
-     * ```
-     */
-    Slice<T> as_slice_mut() {
-        return (Slice<T>){ self.data_mut(), self._len };
     }
 
     /**
@@ -2449,6 +2357,36 @@ impl<T, C> SmallList<T, C> {
 
         self._len = 0;
         self._cap = 0;
+    }
+}
+
+impl<T, C> AsSlice<T> for SmallList<T, C> {
+    /**
+     * The elements in use as a read-only `Slice`.
+     *
+     * Returns:
+     * - `Slice<const T>`: the elements in use; valid as `data()` is.
+     *
+     * Cost:
+     * As much as `data()` and a read of the length.
+     */
+    Slice<const T> as_slice() const {
+        return (Slice<const T>){ self.data(), self._len };
+    }
+}
+
+impl<T, C> AsSliceMut<T> for SmallList<T, C> {
+    /**
+     * The elements in use as a writable `Slice`.
+     *
+     * Returns:
+     * - `Slice<T>`: the elements in use; valid as `data()` is.
+     *
+     * Cost:
+     * As much as `as_slice()`.
+     */
+    Slice<T> as_slice_mut() {
+        return (Slice<T>){ self.data_mut(), self._len };
     }
 }
 

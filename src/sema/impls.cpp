@@ -801,9 +801,9 @@ const TraitFunctions *find_operator_functions(const TypeFunctions &functions, st
     return found != functions.traits.end() ? &*found : nullptr;
 }
 
-const TraitFunctions *find_as_str_functions(const TypeFunctions &functions) {
-    auto is_as_str = [](const TraitFunctions &entry) { return is_std(entry.impl->trait, "std::string", "AsStr"); };
-    auto found = std::ranges::find_if(functions.traits, is_as_str);
+const TraitFunctions *find_std_functions(const TypeFunctions &functions, std::string_view home, std::string_view name) {
+    auto is_trait = [&](const TraitFunctions &entry) { return is_std(entry.impl->trait, home, name); };
+    auto found = std::ranges::find_if(functions.traits, is_trait);
 
     return found != functions.traits.end() ? &*found : nullptr;
 }

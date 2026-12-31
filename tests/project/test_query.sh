@@ -1512,7 +1512,7 @@ made.cove:79:5: function lists: calls on line 81 $w"
     "Str::at|callers|made.cove:72:5: function views: calls on line 76 $w"
     "List::at_mut|callers|made.cove:79:5: function lists: calls on line 83 $w"
     "List::at|callers|made.cove:79:5: function lists: calls on line 83 $w"
-    "List::as_slice_mut|callers|made.cove:79:5: function lists: calls on line 81 $w"
+    "List::AsSliceMut::as_slice_mut|callers|made.cove:79:5: function lists: calls on line 81 $w"
     "Money::Add::add|callers|made.cove:59:5: function money: calls on line 61 $w"
     "Money::Ord::compare|callers|made.cove:59:5: function money: calls on line 63 $w"
     "Money::Eq::equals|callers|made.cove:59:5: function money: calls on line 63
@@ -1537,7 +1537,7 @@ made.cove:59:5: function money: calls on line 63 $w"
   std/string: method Str::slice_from: calls on line 74 $w
   std/string: method Str::at: calls on line 76 $w"
     "lists|callees|made.cove:79:5: function lists: int lists(const List<int> *constant)
-  std/list: method List::as_slice_mut: calls on line 81 $w
+  std/list: method List::AsSliceMut::as_slice_mut: calls on line 81 $w
   std/slice: method Slice::slice_from: calls on line 81 $w
   std/list: method List::at_mut: calls on line 83 $w
   std/list: method List::at: calls on line 83 $w"

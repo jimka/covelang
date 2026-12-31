@@ -740,7 +740,7 @@ arena::Slice<const int> found = primes.as_slice();    // in the arena, until its
 assert(found.len == 10 && found[9] == 29);
 ```
 
-Impls: [`impl<T> Builder<T>`](#impl-T-Builder-T).
+Impls: [`impl<T> Builder<T>`](#impl-T-Builder-T), [`impl<T> AsSlice<T> for Builder<T>`](#impl-T-AsSlice-T-for-Builder-T), [`impl<T> AsSliceMut<T> for Builder<T>`](#impl-T-AsSliceMut-T-for-Builder-T).
 
 [lib/std/mem/arena.cove:865](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L865)
 
@@ -872,83 +872,6 @@ assert(message.len() == 6 && message.data()[4] == 'h');
 
 [lib/std/mem/arena.cove:981](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L981)
 
-### <a id="Builder.as_slice"></a>`Builder::as_slice`
-
-```cove
-Slice<const T> as_slice() const
-```
-
-The elements pushed as a read-only [`Slice`](../slice.md#Slice).
-
-Returns:
-
-- `Slice<const T>`: the elements; valid as [`data()`](#Builder.data) is.
-
-Cost:  
-Two loads.
-
-Example:
-
-```cove
-import std::libc::assert;
-import std::mem::arena { Arena, Builder };
-import std::sort;
-import std::types { size_t };
-
-Arena arena, arena::Error e = Arena::reserve(1 << 20);
-assert(!e.failed());
-defer arena.release();
-
-Builder<int> stops = Builder<int>::start(&arena);
-stops.push(10);
-stops.push(25);
-stops.push(40);
-stops.finish();
-
-arena::Slice<const int> all = stops.as_slice();    // for functions that take a Slice
-size_t at, bool found = sort::search(all, 25);
-assert(found && at == 1);
-```
-
-[lib/std/mem/arena.cove:1016](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1016)
-
-### <a id="Builder.as_slice_mut"></a>`Builder::as_slice_mut`
-
-```cove
-Slice<T> as_slice_mut()
-```
-
-The elements pushed as a writable [`Slice`](../slice.md#Slice).
-
-Returns:
-
-- `Slice<T>`: the elements; valid as [`data()`](#Builder.data) is.
-
-Cost:  
-Two loads.
-
-Example:
-
-```cove
-import std::libc::assert;
-import std::mem::arena { Arena, Builder };
-import std::sort;
-
-Arena arena, arena::Error e = Arena::reserve(1 << 20);
-assert(!e.failed());
-defer arena.release();
-
-Builder<int> times = Builder<int>::start(&arena);
-times.push(31);
-times.push(12);
-times.push(25);
-sort::sort(times.as_slice_mut());    // in place, before finish or after
-times.finish();
-assert(times.data()[0] == 12 && times.data()[2] == 31);
-```
-
-[lib/std/mem/arena.cove:1048](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1048)
-
 ### <a id="Builder.len"></a>`Builder::len`
 
 ```cove
@@ -985,7 +908,7 @@ assert(digits.len() == 4);
 assert(digits.data()[digits.len() - 1] == 2);
 ```
 
-[lib/std/mem/arena.cove:1081](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1081)
+[lib/std/mem/arena.cove:1014](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1014)
 
 ### <a id="Builder.push"></a>`Builder::push`
 
@@ -1026,7 +949,7 @@ evens.finish();
 assert(evens.len() == 500);
 ```
 
-[lib/std/mem/arena.cove:1117](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1117)
+[lib/std/mem/arena.cove:1050](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1050)
 
 ### <a id="Builder.finish"></a>`Builder::finish`
 
@@ -1062,7 +985,105 @@ int *next = arena.make<int>();    // comes after them
 assert(ids.data()[1] == 8);
 ```
 
-[lib/std/mem/arena.cove:1155](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1155)
+[lib/std/mem/arena.cove:1088](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1088)
+
+## <a id="impl-T-AsSlice-T-for-Builder-T"></a>`impl<T> AsSlice<T> for Builder<T>`
+
+[lib/std/mem/arena.cove:1093](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1093)
+
+### <a id="Builder.AsSlice.as_slice"></a>`Builder::AsSlice::as_slice`
+
+```cove
+Slice<const T> as_slice() const
+```
+
+The elements pushed as a read-only [`Slice`](../slice.md#Slice).
+
+Returns:
+
+- `Slice<const T>`: the elements; valid as [`data()`](#Builder.data) is.
+
+Cost:  
+Two loads.
+
+From [`AsSlice::as_slice`](../slice.md#AsSlice.as_slice):
+
+The elements, read-only. An argument for a slice parameter needs no call of it.
+
+Returns:
+
+- `Slice<const T>`: the elements; valid while the container keeps them where they are.
+
+Cost:  
+O(1): an impl reads where its elements are and how many.
+
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+
+const int finish[] = { 31, 12, 25 };
+List<int> times = {};
+defer times.free();
+list::Error e = times.extend(finish);
+assert(!e.failed());
+
+auto first_two = times.as_slice()[:2];
+assert(first_two.len == 2 && first_two[0] == 31);
+```
+
+[lib/std/mem/arena.cove:1103](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1103)
+
+## <a id="impl-T-AsSliceMut-T-for-Builder-T"></a>`impl<T> AsSliceMut<T> for Builder<T>`
+
+[lib/std/mem/arena.cove:1108](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1108)
+
+### <a id="Builder.AsSliceMut.as_slice_mut"></a>`Builder::AsSliceMut::as_slice_mut`
+
+```cove
+Slice<T> as_slice_mut()
+```
+
+The elements pushed as a writable [`Slice`](../slice.md#Slice).
+
+Returns:
+
+- `Slice<T>`: the elements; valid as [`data()`](#Builder.data) is.
+
+Cost:  
+Two loads.
+
+From [`AsSliceMut::as_slice_mut`](../slice.md#AsSliceMut.as_slice_mut):
+
+The elements, writable. An argument for a slice parameter needs no call of it.
+
+Returns:
+
+- `Slice<T>`: the elements; valid while the container keeps them where they are.
+
+Cost:  
+O(1): an impl reads where its elements are and how many.
+
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+import std::sort;
+
+const int finish[] = { 31, 25, 12 };
+List<int> times = {};
+defer times.free();
+list::Error e = times.extend(finish);
+assert(!e.failed());
+
+auto rest = times.as_slice_mut()[1:];
+sort::sort(rest);    // leaves the first where it is
+assert(times[0] == 31 && times[1] == 12 && times[2] == 25);
+```
+
+[lib/std/mem/arena.cove:1118](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1118)
 
 ## <a id="Ref"></a>`Ref`
 
@@ -1117,11 +1138,11 @@ int main() {
 
 Impls: [`impl<T, I: Index> Ref<T, I>`](#impl-T-I-Index-Ref-T-I), [`impl<T, I: Index> ops::Eq for Ref<T, I>`](#impl-T-I-Index-ops.Eq-for-Ref-T-I).
 
-[lib/std/mem/arena.cove:1204](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1204)
+[lib/std/mem/arena.cove:1167](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1167)
 
 ## <a id="impl-T-I-Index-Ref-T-I"></a>`impl<T, I: Index> Ref<T, I>`
 
-[lib/std/mem/arena.cove:1208](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1208)
+[lib/std/mem/arena.cove:1171](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1171)
 
 ### <a id="Ref.is_null"></a>`Ref::is_null`
 
@@ -1157,11 +1178,11 @@ best = arena.ref(score);
 assert(!best.is_null());    // so at may follow it
 ```
 
-[lib/std/mem/arena.cove:1236](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1236)
+[lib/std/mem/arena.cove:1199](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1199)
 
 ## <a id="impl-T-I-Index-ops.Eq-for-Ref-T-I"></a>`impl<T, I: Index> ops::Eq for Ref<T, I>`
 
-[lib/std/mem/arena.cove:1241](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1241)
+[lib/std/mem/arena.cove:1204](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1204)
 
 ### <a id="Ref.Eq.equals"></a>`Ref::Eq::equals`
 
@@ -1207,4 +1228,4 @@ assert(typed.equals(&stored));    // the bytes are compared, not the addresses
 assert(typed == stored);          // calls equals
 ```
 
-[lib/std/mem/arena.cove:1248](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1248)
+[lib/std/mem/arena.cove:1211](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1211)

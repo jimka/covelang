@@ -28,7 +28,7 @@ import std::libc::stddef { size_t };
 import std::error { Error };
 import std::mem { Allocator };
 import std::list { List };
-import std::slice { Slice };
+import std::slice { Slice, AsSlice };
 import std::ops;
 import std::sort;
 
@@ -676,38 +676,6 @@ impl<T: ops::Ord> Heap<T> {
     }
 
     /**
-     * The elements in heap order.
-     *
-     * Returns:
-     * - `Slice<const T>`: the elements, the least first; valid until the heap changes.
-     *
-     * Cost:
-     * Two reads.
-     *
-     * Example:
-     * ```cove
-     * import std::libc::assert;
-     * import std::heap { Heap };
-     * import std::list { List };
-     *
-     * Heap<int> live = {};
-     * defer live.free();
-     * heap::Error e = live.push(8);
-     * heap::Error e2 = live.push(3);
-     * assert(!e.failed() && !e2.failed());
-     *
-     * List<int> saved = {};
-     * defer saved.free();
-     * e = saved.extend(live.as_slice());    // a copy that is a heap too, as it keeps the order
-     * assert(!e.failed());
-     * assert(saved.len() == 2 && saved[0] == 3);
-     * ```
-     */
-    Slice<const T> as_slice() const {
-        return self._items.as_slice();
-    }
-
-    /**
      * The elements in heap order, as `as_slice()`, for a walk with `next()`.
      *
      * Returns:
@@ -951,6 +919,21 @@ impl<T: ops::Ord> Heap<T> {
      */
     void free() {
         self._items.free();
+    }
+}
+
+impl<T: ops::Ord> AsSlice<T> for Heap<T> {
+    /**
+     * The elements in heap order.
+     *
+     * Returns:
+     * - `Slice<const T>`: the elements, the least first; valid until the heap changes.
+     *
+     * Cost:
+     * Two reads.
+     */
+    Slice<const T> as_slice() const {
+        return self._items.as_slice();
     }
 }
 

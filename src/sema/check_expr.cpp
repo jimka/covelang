@@ -665,7 +665,8 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
 
     // A string type's view converts by itself only as an argument; anywhere else `as_str()` writes it, where that
     // calls its impl of `AsStr` rather than an inherent `as_str`, naming the impl's module out of scope (spec 3.5, 7.7).
-    const TraitFunctions *view = is_std_str(to) ? find_as_str_functions(functions_of(_impls, from)) : nullptr;
+    const TraitFunctions *view =
+        is_std_str(to) ? find_std_functions(functions_of(_impls, from), "std::string", "AsStr") : nullptr;
 
     if (view != nullptr && lookup_impl_member(from, "as_str").function == view->find("as_str")) {
         const Module &impl = *view->impl->module;
@@ -2465,9 +2466,31 @@ void Checker::adopt_literal(Expr *expr, const Expr *literal, const SemType *targ
  */
 bool Checker::view_as_str(Expr *&value, const Loc &place) {
     const SemType *own = _types.without_quals(value->sem);
-    const TraitFunctions *found = is_std_str(own) ? nullptr : find_as_str_functions(functions_of(_impls, own));
+    const TraitFunctions *found =
+        is_std_str(own) ? nullptr : find_std_functions(functions_of(_impls, own), "std::string", "AsStr");
 
     return found != nullptr && make_view(value, found, "as_str", "Str", place);
+}
+
+/**
+ * How a value of type `type` gives a slice of its elements (spec 7.14): by its impl of std::slice's `AsSliceMut` where
+ * the type is not `const` and either `writable` or without one of `AsSlice`, else by that; no functions for a type that
+ * gives none.
+ */
+SliceView Checker::slice_view(const SemType *type, bool writable) {
+    const SemType *own = _types.without_quals(type);
+    const TypeFunctions &functions = functions_of(_impls, own);
+    const TraitFunctions *read = find_std_functions(functions, "std::slice", "AsSlice");
+    const TraitFunctions *mut = find_std_functions(functions, "std::slice", "AsSliceMut");
+    bool changes = mut != nullptr && (type->quals & QUAL_CONST) == 0 && (writable || read == nullptr);
+    const TraitFunctions *found = changes ? mut : read;
+    auto args = found != nullptr ? implemented_arguments(_impls, _types, own, *found->impl->trait) : std::nullopt;
+
+    if (!args.has_value()) {
+        return {};
+    }
+
+    return {found, changes ? "as_slice_mut" : "as_slice", _types.with_quals(args->front(), changes ? 0 : QUAL_CONST)};
 }
 
 /**
@@ -2598,7 +2621,8 @@ const SemType *Checker::sub_slice_type(Expr *expr) {
 
     // A container's part is its slice's. Out of scope, the error below names the import.
     if (!is_pointer(object) && sliced_container(expr->lhs) != nullptr) {
-        make_view(expr->lhs, nullptr, subscript_method(object, "as_slice"), "", expr->loc);
+        SliceView view = slice_view(object, true);
+        make_view(expr->lhs, view.functions, view.method, "", expr->loc);
         object = expr->lhs->sem;
     }
 
