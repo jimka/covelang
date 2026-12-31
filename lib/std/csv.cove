@@ -27,8 +27,9 @@
 
 import std::error { Error };
 import std::fmt;
+import std::io;
 import std::libc::assert;
-import std::libc::string as cstring { memcpy, memset };    // `as`, since std::string binds `string`
+import std::libc::string as cstring { memcpy, memmove, memset };    // `as`, since std::string binds `string`
 import std::mem::arena { Arena };
 import std::slice { Slice };
 import std::string { Str, Builder, NOT_FOUND };
@@ -284,7 +285,7 @@ impl Field {
      * The field as the nearest `double`, by the rules of `as_int`. It reads `nan` and `inf` too.
      *
      * Returns:
-     * - `double`: the value; infinity for a number too large, 0 for no number.
+     * - `double`: the value; infinity for a number too large, 0 for one too small and for no number.
      * - `Error`: `INVALID_NUMBER` or `OUT_OF_RANGE`, else success.
      *
      * Cost:
@@ -423,8 +424,14 @@ struct Reader {
     bool _quotes;            // whether a quote means anything
     bool _uneven;            // whether rows may have different lengths
     bool _stray;             // whether an unquoted field may hold quotes
-    bool _more;              // whether more bytes may come after `_end`; false for a text in memory
+    bool _more;              // whether the source may have more bytes; false for a text in memory
     Error _error;            // the first error, or success
+
+    io::Fd _source;         // where more bytes come from, borrowed; none for a text in memory
+    Slice<char> _buffer;    // the program's buffer, whose start is `_text`
+    size_t _dropped;        // the bytes that have left the buffer
+    size_t _line;           // the line feeds among them
+    size_t _column;         // the bytes among them after the last line feed
 }
 
 impl Reader {
@@ -447,7 +454,7 @@ impl Reader {
      * - `Self`: a reader before the first row.
      *
      * Cost:
-     * Stores of the reader's fields, 104 bytes, and a search of the text's first 64 bytes.
+     * Stores of the reader's fields, 152 bytes, and a search of the text's first 64 bytes.
      *
      * Example:
      * ```cove
@@ -474,6 +481,125 @@ impl Reader {
         r._begin();
 
         return r;
+    }
+
+    /**
+     * A reader of a descriptor, such as a file's, a pipe's or a socket's, through a buffer of the program's. It keeps
+     * only the current row in memory, so the text may be of any size. A row's fields are views of the buffer, valid
+     * until the next `next_row()`.
+     *
+     * It waits until a row has come whole. Each time the bytes in the buffer end inside a row, it asks for more behind
+     * them and reads the row again from its start. A source that gives a few bytes at a time makes long rows slow,
+     * which a larger buffer does not help. `from` itself waits for the first 3 bytes or the end, to find a byte order
+     * mark.
+     *
+     * Parameters:
+     * - `source`: the descriptor, borrowed: the program closes it. Everything on it is read through this reader.
+     * - `buffer`: the buffer, which nothing else may use while rows are read. It must hold at least 64 bytes, which
+     *   debug builds assert; 64 KiB is usual. A row that does not fit in it with its line end fails with `NO_ROOM`.
+     * - `fields`: the array for a row's fields, as for `over`. After `NO_ROOM`, `columns` is larger than the array when
+     *   the array was too small. Else the buffer was.
+     * - `delimiter`: the byte between fields, as for `over`.
+     * - `quotes`: whether a field may stand in quotes, as for `over`.
+     * - `uneven`: whether rows may have different lengths, as for `over`.
+     * - `stray_quotes`: whether a `"` inside an unquoted field is data, as for `over`.
+     * - `columns`: the number of fields that each row must have, as for `over`.
+     *
+     * Returns:
+     * - `Self`: a reader before the first row. A read that fails ends the reading as every error does, and `finish()`
+     *   returns errno's `Error`.
+     *
+     * Cost:
+     * What `over` costs, and a `read` system call, whose cost the kernel decides; more only while it gives fewer than
+     * 3 bytes, the length of a byte order mark.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::io;
+     * import std::libc::assert;
+     * import std::posix::unistd;
+     *
+     * int ends[2] = { -1, -1 };
+     * int made = unistd::pipe(ends);
+     * assert(made == 0);
+     * io::Fd from = io::Fd::from_raw(ends[0]);
+     * io::Fd to = io::Fd::from_raw(ends[1]);
+     * defer (void)from.close();    // a descriptor only read from loses nothing at close
+     *
+     * to.write("7,\"two\nlines\"\n5,one\n");
+     * io::Error closed = to.close();
+     * assert(!closed.failed());
+     *
+     * char buffer[4096];
+     * Field fields[4];
+     * Reader r = Reader::from(from, buffer, fields);
+     * csv::int64_t sum = 0;
+     *
+     * while (r.next_row()) {
+     *     sum += r.int_at(0);
+     * }
+     *
+     * csv::Error e = r.finish();
+     * assert(!e.failed() && sum == 12);
+     * ```
+     */
+    static Self from(io::Fd source, Slice<char> buffer, Slice<Field> fields, char delimiter = ',', bool quotes = true,
+                     bool uneven = false, bool stray_quotes = false, size_t columns = 0) {
+        assert(buffer.len >= 64 && "a buffer holds at least 64 bytes");    // far less than any use; more than a mark
+
+        Self r = Self::over((Str){ buffer.data, 0 }, fields, .delimiter = delimiter, .quotes = quotes, .uneven = uneven,
+                            .stray_quotes = stray_quotes, .columns = columns);
+
+        r._source = source;
+        r._buffer = buffer;
+        r._more = true;
+
+        while (r._more && r._end - r._text < 3) {    // 3: the bytes of the longest byte order mark
+            r._refill();
+        }
+
+        r._begin();
+
+        return r;
+    }
+
+    /**
+     * Makes room behind the row that is cut, by moving it to the start of the buffer, and reads once. A row that fills
+     * the buffer keeps `NO_ROOM`, and a read that fails keeps errno's error, both at the row's start.
+     *
+     * Returns:
+     * - `bool`: whether the row can be read again: true also at the end of the source, which clears `_more`.
+     *
+     * Cost:
+     * A `memchr` per line of the bytes that leave the buffer, to count them, a `memmove` of the others, a `_load`, and
+     * a `read` system call, whose cost the kernel decides.
+     */
+    [[discardable]] bool _refill() {
+        size_t kept = (size_t)(self._end - self._at);
+
+        if (kept == self._buffer.len) {
+            return self._fail(error::NO_ROOM, self._at);
+        }
+
+        self._line, self._column = self._line_at(self._at);
+        self._dropped += (size_t)(self._at - self._text);
+        memmove(self._buffer.data, self._at, kept);
+        self._at = self._text;
+        self._end = self._text + kept;
+        size_t n, Error e = self._source.read_some(self._buffer.slice_from(kept));
+
+        if (e.failed()) {
+            self._error = e;
+
+            return self._fail(e.code, self._at);    // which keeps `e`, and ends the reading
+        }
+
+        self._more = n != 0;
+        self._end += n;
+        self._block = _load(self._at, self._end, self._delimiter, self._quotes);
+
+        return true;
     }
 
     /**
@@ -694,7 +820,8 @@ impl Reader {
      *
      * Cost:
      * O(n) in the row's bytes, 64 a step, and a few operations for each field and for each quote. No memory is
-     * allocated and nothing is copied or decoded.
+     * allocated and nothing is decoded. For a reader made by `from`, also a `read` system call each time the bytes in
+     * the buffer run out, a `memmove` of the row that they cut, and the reading of that row again.
      *
      * Example:
      * ```cove
@@ -714,7 +841,11 @@ impl Reader {
      * ```
      */
     [[discardable]] bool next_row() {
-        [[inline]] self._read_row();
+        [[inline]] bool cut = self._read_row();
+
+        while (cut && self._more && self._refill()) {
+            cut = self._read_row();
+        }
 
         return self.row.len > 0;
     }
@@ -929,7 +1060,7 @@ impl Reader {
      *
      * Returns:
      * - `double`: the value; 0 on an error, which the reader keeps, as `int_at` does. A number too large is one,
-     *   `OUT_OF_RANGE`.
+     *   and so is one too small to tell from 0: `OUT_OF_RANGE`.
      *
      * Cost:
      * A compare, a copy of the field and a `Field::as_double`.
@@ -1034,7 +1165,7 @@ impl Reader {
      * a value that it refuses stands.
      *
      * Returns:
-     * - `size_t`: the byte's index in the text.
+     * - `size_t`: the byte's index in the text, counted from the first byte that a descriptor gave.
      *
      * Cost:
      * Two tests and a subtract.
@@ -1052,7 +1183,27 @@ impl Reader {
      * ```
      */
     size_t offset() const {
-        return (size_t)(self._place() - self._text);
+        return self._dropped + (size_t)(self._place() - self._text);
+    }
+
+    /**
+     * The line and the column of a byte in memory, both from 0, with what has left the buffer.
+     *
+     * Parameters:
+     * - `p`: the byte, or the end.
+     *
+     * Returns:
+     * - `size_t`: the line feeds before it.
+     * - `size_t`: the bytes between the last of them and it.
+     *
+     * Cost:
+     * O(n) in the bytes before it in memory, as for `Str::line_and_column`.
+     */
+    (size_t, size_t) _line_at(const char *p) const {
+        size_t before = (size_t)(p - self._text);
+        size_t line, size_t column = (Str){ self._text, before }.line_and_column(before);
+
+        return self._line + line - 1, column - 1 + (line == 1 ? self._column : 0);
     }
 
     /**
@@ -1064,7 +1215,7 @@ impl Reader {
      * - `size_t`: the column, from 1, counted in bytes.
      *
      * Cost:
-     * O(n) in the bytes before the place.
+     * O(n) in the bytes before the place, or in those in the buffer: a `memchr` per line.
      *
      * Example:
      * ```cove
@@ -1084,9 +1235,9 @@ impl Reader {
      * ```
      */
     (size_t, size_t) line_and_column() const {
-        size_t before = (size_t)(self._place() - self._text);
+        size_t line, size_t column = self._line_at(self._place());
 
-        return (Str){ self._text, before }.line_and_column(before);
+        return line + 1, column + 1;
     }
 
     /**

@@ -6,17 +6,22 @@
 // into blocks of their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
 import std::csv { Field, Reader };
 import std::error {
-    Error, DUPLICATE_KEY, INVALID_ENCODING, INVALID_NUMBER, INVALID_SYNTAX, MISSING_KEY, NO_ROOM, OUT_OF_RANGE, STD,
-    UNEXPECTED_END, WRONG_COUNT
+    Error, DUPLICATE_KEY, ERRNO, INVALID_ENCODING, INVALID_NUMBER, INVALID_SYNTAX, MISSING_KEY, NO_ROOM, OUT_OF_RANGE,
+    STD, UNEXPECTED_END, WRONG_COUNT
 };
+import std::fmt;
+import std::fs;
+import std::io;
+import std::libc::errno { EBADF };
 import std::libc::math { isinf, isnan };
 import std::libc::stdlib { free, malloc };
 import std::libc::string as cstring { memcpy };    // `as`, since std::string binds `string`
 import std::mem;
 import std::mem::arena { Arena };
+import std::posix::socket { AF_UNIX, SOCK_SEQPACKET, SOCK_STREAM };
 import std::random { Rng };
 import std::slice { Slice };
-import std::string { Str, Builder, NOT_FOUND };
+import std::string { Str, String, Builder, NOT_FOUND };
 import std::test;
 import std::types;
 
@@ -316,6 +321,7 @@ static void check_failure(Str text, Str rows, int32_t code, size_t offset, size_
         { "9223372036854775808", OUT_OF_RANGE, 0, 0, 0x1p63 },
         { "99999999999999999999", OUT_OF_RANGE, OUT_OF_RANGE, 0, 1e20 },
         { "1e999", INVALID_NUMBER, INVALID_NUMBER, OUT_OF_RANGE, 0 },
+        { "1e-999", INVALID_NUMBER, INVALID_NUMBER, OUT_OF_RANGE, 0 },
     };
 
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -385,6 +391,7 @@ struct ReferenceRow {
     size_t count;
     int32_t code;    // 0 for a row, -1 at the end of the text, else the error
     size_t place;    // the error's byte
+    size_t start;    // where the row starts, after the empty lines before it
     size_t next;     // where the next row is looked for
 }
 
@@ -435,6 +442,8 @@ static void reference_row(Str t, size_t i, bool stray, ReferenceRow *row) {
 
     for (; i < t.len && ends_row(t[i]); i++) {}
 
+    row.start = i;
+
     if (i >= t.len) {
         row.code = -1;
 
@@ -470,13 +479,39 @@ static void reference_row(Str t, size_t i, bool stray, ReferenceRow *row) {
     row.next = i < t.len ? i : t.len;
 }
 
-/** Reads a text to its end with a reader and with the reference, and checks that they agree. Gives the error's code. */
-static int32_t check_with_reference(Reader *r, Str text, bool stray) {
+/** Checks that a reader tells the line and the column of its offset as the whole text has them. */
+static void check_line(const Reader *r, Str text) {
+    size_t line, size_t column = text.line_and_column(r.offset());
+    size_t got_line, size_t got_column = r.line_and_column();
+    test::checkf(got_line == line && got_column == column, "%.*s: line %zu, column %zu, not %zu, %zu", (int)text.len,
+                 text.data, got_line, got_column, line, column);
+}
+
+/** Whether a buffer is too small for a row: for its bytes with its line end, or up to its error. */
+static bool overfills(Str t, const ReferenceRow *row, size_t buffer) {
+    bool closed = row.code == 0 && ends_row(t[row.next - 1]);
+    size_t end = closed ? row.next : row.code == INVALID_SYNTAX ? row.place + 1 : t.len;
+
+    // Without a line end or an error, the reader must see the end of the text too, for which it needs a byte of room.
+    return row.code != -1 && end - row.start + (closed || row.code == INVALID_SYNTAX ? 0 : 1) > buffer;
+}
+
+/**
+ * Reads a text to its end with a reader, whose buffer has `buffer` bytes, and with the reference, and checks that they
+ * agree. Gives the error's code.
+ */
+static int32_t check_with_reference(Reader *r, Str text, bool stray, size_t buffer = SIZE_MAX) {
     static ReferenceRow row;
     size_t from = 0;
 
     while (true) {
         reference_row(text, from, stray, &row);
+
+        if (overfills(text, &row, buffer)) {
+            row.code = NO_ROOM;
+            row.place = row.start;
+        }
+
         bool given = r.next_row();
         bool same = given == (row.code == 0) && (!given || r.row.len == row.count);
 
@@ -495,11 +530,14 @@ static int32_t check_with_reference(Reader *r, Str text, bool stray) {
             break;
         }
 
+        test::equal<size_t>(r.offset(), row.start);
+        check_line(r, text);
         from = row.next;
     }
 
     int32_t code = row.code == -1 ? 0 : row.code;
     check_end(r, r.finish(), code, row.place, text);
+    check_line(r, text);
 
     return code;
 }
@@ -535,4 +573,194 @@ static size_t random_text(Rng *rng, char *out) {
     }
 
     test::checkf(sound > 20000, "only %zu of the texts have no error", sound);    // else the test says little
+}
+
+/**
+ * A descriptor that gives a text and then the end, which the caller closes. With a `step`, each read gives at most that
+ * many bytes, a packet of the socket. A read with less room than a packet would lose its rest, and more than 200
+ * packets might not fit in the socket. Without one, a read gives all that it has room for.
+ */
+static io::Fd stream_of(Str text, size_t step) {
+    int ends[2] = { -1, -1 };
+    test::require(socket::socketpair(AF_UNIX, step == 0 ? SOCK_STREAM : SOCK_SEQPACKET, 0, ends) == 0);
+    io::Fd to = io::Fd::from_raw(ends[1]);
+
+    if (step == 0) {
+        test::succeeded(to.write(text));
+    }
+
+    for (size_t i = 0; step != 0 && i < text.len; i += step) {
+        test::succeeded(to.write(text.slice(i, i + step < text.len ? i + step : text.len)));
+    }
+
+    test::succeeded(to.close());
+
+    return io::Fd::from_raw(ends[0]);
+}
+
+[[test]] void random_texts_from_a_descriptor() {
+    Rng rng = Rng::make(11);
+    static Field fields[MOST_FIELDS];
+    char bytes[LONGEST];
+    size_t sound = 0;
+
+    for (size_t n = 0; n < 20000; n++) {
+        Str text = { bytes, random_text(&rng, bytes) };
+        bool stray = rng.below(2) == 0;
+        io::Fd from = stream_of(text, text.len <= 200 && rng.below(2) == 0 ? 1 : 0);    // by byte, or by buffer
+        defer (void)from.close();    // a descriptor only read from loses nothing at close
+        size_t size = 64 + (size_t)rng.below(LONGEST);    // 64: the least that from() takes
+        Slice<char> buffer = { malloc(size), size };
+        defer free(buffer.data);
+        Reader r = Reader::from(from, buffer, fields, .uneven = true, .stray_quotes = stray);
+        sound += check_with_reference(&r, text, stray, buffer.len) == 0;
+    }
+
+    test::checkf(sound > 2000, "only %zu of the texts have no error", sound);
+}
+
+[[test]] void every_split_reads_the_same() {
+    const Str texts[] = {
+        "\xEF\xBB\xBF" "a,b\r\n1,2\r\n", "\"say \"\"hi\"\"\",\"\"\"\"\r\n\"\",\"x\"",
+        "\xEF\xBB\xBF", "\xEF", "a", "", "\r\n\r\na",
+    };
+
+    for (size_t i = 0; i < sizeof(texts) / sizeof(texts[0]); i++) {
+        for (size_t step = 1; step <= texts[i].len; step++) {
+            Field fields[2];
+            Reader whole = Reader::over(texts[i], fields);
+            Builder expected = {};
+            defer expected.free();
+
+            while (whole.next_row()) {
+                append_row(&expected, &whole);
+            }
+
+            io::Fd from = stream_of(texts[i], step);
+            defer (void)from.close();    // as above
+            char buffer[64];
+            Reader r = Reader::from(from, buffer, fields);
+            check_rows(&r, expected.as_str(), 0, 0, texts[i]);
+            test::equal<size_t>(r.offset(), texts[i].len);
+        }
+    }
+}
+
+[[test]] void utf_16_from_a_descriptor_is_refused() {
+    io::Fd from = stream_of("\xFF\xFEx", 1);
+    defer (void)from.close();    // as above
+    char buffer[64];
+    Field fields[1];
+    Reader r = Reader::from(from, buffer, fields);
+    check_rows(&r, "", INVALID_ENCODING, 0, "UTF-16");
+}
+
+/** Reads a file of 5,000 rows through a buffer of `size` bytes and from memory, and compares every row and place. */
+static void check_file(Str path, Str text, size_t size) {
+    io::Fd file, Error opened = fs::open(path, io::READ);
+    test::succeeded(opened);
+    defer (void)file.close();    // as above
+    Slice<char> buffer = { malloc(size), size };
+    defer free(buffer.data);
+    Field fields[3];
+    Field streamed[3];
+    Reader whole = Reader::over(text, fields);
+    Reader r = Reader::from(file, buffer, streamed);
+    size_t rows = 0;
+
+    while (whole.next_row() && r.next_row()) {
+        size_t line, size_t column = whole.line_and_column();
+        size_t got_line, size_t got_column = r.line_and_column();
+        bool same = r.row.len == 3 && r.offset() == whole.offset() && got_line == line && got_column == column;
+
+        for (size_t i = 0; same && i < 3; i++) {
+            same = r.row[i].raw == whole.row[i].raw && r.row[i].quoted == whole.row[i].quoted;
+        }
+
+        test::require(same);
+        rows++;
+    }
+
+    test::equal<size_t>(rows, 5000);
+    check_end(&r, r.finish(), WRONG_COUNT, whole.offset(), "the row after them");
+    size_t line, size_t column = whole.line_and_column();
+    size_t got_line, size_t got_column = r.line_and_column();
+    test::check(got_line == line && got_column == column);
+}
+
+[[test]] void a_file_through_buffers_of_every_size() {
+    io::Fd file, String path, Error made = fs::make_temp_file("csv-test-");
+    test::succeeded(made);
+    defer path.free();
+    defer (void)fs::remove(path.as_str());    // a file of the test's own, in the directory for them
+    Builder text = {};
+    defer text.free();
+
+    for (int i = 0; i < 5000; i++) {
+        text.printf(i % 10 == 0 ? "%d,\"two\nlines\",%d\n" : "%d,one line,%d\r\n", i, i * 7);
+    }
+
+    text.append("1,2\n");    // which is too short, so that the error's place is compared too
+    test::succeeded(file.write(text.as_str()));
+    test::succeeded(file.close());
+    check_file(path.as_str(), text.as_str(), 64);
+    check_file(path.as_str(), text.as_str(), 1000);
+    check_file(path.as_str(), text.as_str(), 1 << 16);
+}
+
+[[test]] void a_row_must_fit_the_buffer() {
+    Builder text = {};
+    defer text.free();
+    text.append("a,b\n");
+
+    for (int i = 0; i < 61; i++) {
+        text.append("x");
+    }
+
+    text.append(",y\nc,d\n");    // the second row has 64 bytes with its line feed, as many as the buffer
+    Field fields[2];
+    char buffer[64];
+    io::Fd from = stream_of(text.as_str(), 1);
+    defer (void)from.close();    // as above
+    Reader r = Reader::from(from, buffer, fields);
+    test::check(r.next_row() && r.next_row() && r.row[0].raw.len == 61 && r.next_row() && r.row[1].raw == "d");
+    test::succeeded(r.finish());
+
+    text.clear();
+    text.append("a,b\n");
+
+    for (int i = 0; i < 62; i++) {
+        text.append("x");
+    }
+
+    text.append(",y\n");
+    io::Fd longer = stream_of(text.as_str(), 1);
+    defer (void)longer.close();    // as above
+    r = Reader::from(longer, buffer, fields);
+    check_rows(&r, "a|b/", NO_ROOM, 4, "a row of 65 bytes");
+    test::equal<size_t>(r.columns, 2);    // not more than the array holds, so the buffer was too small
+}
+
+[[test]] void a_failed_read_keeps_the_systems_error() {
+    char buffer[64];
+    Field fields[1];
+    Reader r = Reader::from((io::Fd){}, buffer, fields);    // no descriptor
+    test::check(!r.next_row() && r.row.len == 0);
+    test::check(r.finish().is(EBADF, ERRNO));
+    test::equal<size_t>(r.offset(), 0);
+}
+
+[[test]] void typed_reads_from_a_descriptor() {
+    io::Fd from = stream_of("n,name\n1,\"a\"\"b\"\n\nx,c\n", 5);
+    defer (void)from.close();    // as above
+    char buffer[64];
+    Field fields[2];
+    Reader r = Reader::from(from, buffer, fields);
+    test::require(r.next_row());
+    test::equal<size_t>(r.column("name"), 1);
+    test::check(r.next_row() && r.int_at(0) == 1 && r.row[1].is("a\"b"));
+    test::check(r.next_row() && r.int_at(0) == 0 && r.row[1].raw == "c");
+    size_t line, size_t column = r.line_and_column();
+    test::check(line == 4 && column == 1);
+    check_end(&r, r.finish(), INVALID_NUMBER, 17, "x");
 }
