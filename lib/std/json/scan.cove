@@ -1,0 +1,932 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * The scalars of JSON (strings, numbers, words and the spaces between them), for std::json's reader and
+ * std::json::tree, which share this code and differ in what may follow what. It is not for programs.
+ *
+ * Example:
+ * ```cove
+ * import std::json::scan;
+ * import std::string { Str };
+ *
+ * // Whether a text is one JSON number and nothing else.
+ * bool is_number(Str text) {
+ *     const char *end = text.data + text.len;
+ *     scan::Number number = {};
+ *     const char *p, scan::int32_t code = scan::read_number(text.data, end, false, &number);
+ *
+ *     return code == 0 && p == end;
+ * }
+ * ```
+ *
+ * See: [the std::json guide](https://covelang.org/std/json/),
+ * [std::json::scan](https://covelang.org/api/std/json/scan/).
+ */
+
+// Three rules give the speed. Each replaces an addition of a computed length, which every later load waits for, by a
+// branch that the processor predicts:
+//
+// - a string's end is reached by a `switch` on the index that `first_stop` gives (end_of_string);
+// - spaces are skipped 8 at a time by a compare and a branch (skip_space);
+// - a run of digits is read by a `switch` on its length (read_number).
+//
+// docs/rationale/json.md has the measurements.
+//
+// Each function that takes `padded` is inlined into callers that pass a constant: true says that PADDING zero bytes
+// follow `end`, so that no test for the end is needed before a load.
+import std::error;
+import std::fmt;
+import std::json::stop;
+import std::slice { Slice };
+import std::string { Str, NOT_FOUND };
+import std::text::ascii;
+import std::text::utf8;
+import std::libc::string as cstring { memcmp, memcpy, memmove };    // `as`, since std::string binds `string`
+import std::types { size_t, int32_t, int64_t, uint32_t, uint64_t };
+
+// Importers get Str, the type of a scalar's text, and the number types of the API.
+export { Str, size_t, int32_t, int64_t, uint32_t, uint64_t };
+
+enum : size_t {
+    PADDING = 32,    // the zero bytes after a padded text: more than any load here reads past the end, 16
+};
+
+// Eight spaces, as one word.
+static constexpr uint64_t SPACES = 0x2020202020202020;
+
+// Eight `0` digits, as one word.
+static constexpr uint64_t ZEROS = 0x3030303030303030;
+
+/**
+ * A number as its digits stand in the text: `digits` × 10^`exponent`, negated when `negative`, while `many` is false.
+ *
+ * Example:
+ * ```cove
+ * import std::json::scan { Number };
+ * import std::libc::assert;
+ *
+ * Number half = { .digits = 5, .exponent = -1 };    // what read_number reads from 0.5
+ *
+ * assert(scan::value_of(&half, "0.5") == 0.5);
+ * ```
+ */
+struct Number {
+    uint64_t digits;     // the digits as one number, while `many` is false
+    int64_t exponent;    // the power of ten of the last digit
+    bool negative;       // the number starts with `-`
+    bool integer;        // it has neither a point nor an exponent
+    bool many;           // it has more than 19 digits, except an integer of 20 that fits a `uint64_t`
+}
+
+/**
+ * Whether a byte is one of JSON's four spaces: a space, a tab, a line feed or a carriage return.
+ *
+ * Parameters:
+ * - `c`: the byte.
+ *
+ * Returns:
+ * - `bool`: true for one of the four.
+ *
+ * Cost:
+ * At most four compares.
+ *
+ * Example:
+ * ```cove
+ * import std::json::scan;
+ * import std::libc::assert;
+ *
+ * assert(scan::is_space('\n'));
+ * assert(!scan::is_space('\f'));    // a form feed is no space in JSON
+ * ```
+ */
+inline bool is_space(char c) {
+    return c == ' ' || c == '\n' || c == '\r' || c == '\t';
+}
+
+/**
+ * Steps over spaces.
+ *
+ * Parameters:
+ * - `p`: where to start.
+ * - `end`: the text's end.
+ * - `padded`: whether `PADDING` zero bytes follow `end`.
+ *
+ * Returns:
+ * - `const char *`: the first byte that is no space, or `end`.
+ *
+ * Cost:
+ * One compare when `p` is at no space; else O(n) in the spaces, runs of the space character 8 at a time.
+ *
+ * Example:
+ * ```cove
+ * import std::json::scan;
+ * import std::libc::assert;
+ *
+ * const char text[] = " \n  1";
+ *
+ * assert(*scan::skip_space(text, text + 5, false) == '1');
+ * ```
+ */
+inline const char *skip_space(const char *p, const char *end, bool padded) {
+    // Most places have no space, which the first compare tells for every byte that JSON allows there.
+    if ((!padded && p >= end) || (unsigned char)*p > ' ' || !is_space(*p)) {
+        return p;
+    }
+
+    p++;
+
+    while ((padded || end - p >= 8) && fmt::_read_eight(p) == SPACES) {    // 8: the bytes _read_eight reads
+        p += 8;
+    }
+
+    while ((padded || p < end) && is_space(*p)) {
+        p++;
+    }
+
+    return p;
+}
+
+/**
+ * Whether a word stands at a place. What follows it is the caller's to check.
+ *
+ * Parameters:
+ * - `p`: the place.
+ * - `end`: the text's end.
+ * - `padded`: whether `PADDING` zero bytes follow `end`.
+ * - `word`: the word, shorter than `PADDING`.
+ *
+ * Returns:
+ * - `bool`: whether the text at `p` starts with `word`.
+ *
+ * Cost:
+ * A compare of the length for a text without padding, then a `memcmp`, one or two loads for a constant word.
+ *
+ * Example:
+ * ```cove
+ * import std::json::scan;
+ * import std::libc::assert;
+ *
+ * const char text[] = "true]";
+ *
+ * assert(scan::is_word(text, text + 5, false, "true"));
+ * assert(!scan::is_word(text, text + 3, false, "true"));    // the text ends inside the word
+ * ```
+ */
+inline bool is_word(const char *p, const char *end, bool padded, Str word) {
+    return (padded || (size_t)(end - p) >= word.len) && memcmp(p, word.data, word.len) == 0;
+}
+
+/**
+ * Reads the four hexadecimal digits of a `\u` escape.
+ *
+ * Parameters:
+ * - `p`: the first digit.
+ * - `end`: the text's end.
+ *
+ * Returns:
+ * - `uint32_t`: the UTF-16 unit they give; 0 on failure.
+ * - `int32_t`: 0, `UNEXPECTED_END` when the text ends before the fourth digit, or `INVALID_ESCAPE` for another byte.
+ *
+ * Cost:
+ * For each digit, a compare with the end, two tests, a shift and an or.
+ *
+ * Example:
+ * ```cove
+ * import std::json::scan;
+ * import std::libc::assert;
+ *
+ * const char text[] = "00e9\"";
+ * scan::uint32_t unit, scan::int32_t code = scan::read_unit(text, text + 5);
+ *
+ * assert(code == 0 && unit == 0xE9);
+ * ```
+ */
+(uint32_t, int32_t) read_unit(const char *p, const char *end) {
+    uint32_t unit = 0;
+
+    for (const char *q = p; q < p + 4; q++) {    // 4: a \u escape's digits
+        if (q >= end) {
+            return 0, error::UNEXPECTED_END;
+        }
+
+        if (!ascii::is_hex_digit(*q)) {
+            return 0, error::INVALID_ESCAPE;
+        }
+
+        // A letter's low four bits are 1 to 6, for 10 to 15, and a digit's are its value.
+        unit = unit << 4 | (((uint32_t)*q & 0xF) + (*q > '9' ? 9 : 0));
+    }
+
+    return unit, 0;
+}
+
+/**
+ * Checks one escape.
+ *
+ * Parameters:
+ * - `p`: its backslash.
+ * - `end`: the text's end.
+ *
+ * Returns:
+ * - `const char *`: the byte after the escape, and after both halves of a surrogate pair; on failure, the error's
+ *   place: the backslash, or the text's end.
+ * - `int32_t`: 0, `UNEXPECTED_END` when the text ends inside the escape, or `INVALID_ESCAPE`.
+ *
+ * Cost:
+ * A few compares for an escape of one letter; one `read_unit` for a `\u`, and two for a pair.
+ *
+ * Example:
+ * ```cove
+ * import std::error;
+ * import std::json::scan;
+ * import std::libc::assert;
+ *
+ * const char text[] = "\\n\\x";
+ * const char *p, scan::int32_t code = scan::check_escape(text, text + 4);
+ * assert(code == 0 && p == text + 2);
+ *
+ * p, code = scan::check_escape(p, text + 4);
+ * assert(code == error::INVALID_ESCAPE && p == text + 2);
+ * ```
+ */
+(const char *, int32_t) check_escape(const char *p, const char *end) {
+    if (end - p < 2) {
+        return end, error::UNEXPECTED_END;
+    }
+
+    switch (p[1]) {
+    case '"':
+    case '\\':
+    case '/':
+    case 'b':
+    case 'f':
+    case 'n':
+    case 'r':
+    case 't':
+        return p + 2, 0;
+    case 'u':
+        break;
+    default:
+        return p, error::INVALID_ESCAPE;
+    }
+
+    uint32_t unit, int32_t code = read_unit(p + 2, end);
+
+    if (code != 0) {
+        return code == error::UNEXPECTED_END ? end : p, code;
+    }
+
+    if (unit < 0xD800 || unit > 0xDFFF) {    // no surrogate, so a character of its own
+        return p + 6, 0;                     // 6: a `\u` escape's bytes
+    }
+
+    if (unit > 0xDBFF) {    // a low half with no high half before it
+        return p, error::INVALID_ESCAPE;
+    }
+
+    // The low half must follow as an escape of its own.
+    for (const char *q = p + 6; q < p + 8; q++) {
+        if (q >= end) {
+            return end, error::UNEXPECTED_END;
+        }
+
+        if (*q != (q == p + 6 ? '\\' : 'u')) {
+            return p, error::INVALID_ESCAPE;
+        }
+    }
+
+    unit, code = read_unit(p + 8, end);
+
+    if (code == 0 && (unit < 0xDC00 || unit > 0xDFFF)) {    // the low halves
+        code = error::INVALID_ESCAPE;
+    }
+
+    return code == 0 ? p + 12 : code == error::UNEXPECTED_END ? end : p, code;    // 12: a pair's bytes
+}
+
+/**
+ * Checks the rest of a string that holds an escape, up to its closing quote.
+ *
+ * Parameters:
+ * - `p`: the string's first backslash.
+ * - `end`: the text's end.
+ *
+ * Returns:
+ * - `const char *`: the closing quote; on failure, the error's place.
+ * - `int32_t`: 0; `UNEXPECTED_END` without a closing quote; `INVALID_ESCAPE`; or `INVALID_SYNTAX` below 0x20.
+ *
+ * Cost:
+ * O(n) in the bytes up to the quote: a `check_escape` per escape, and a `first_stop` per 16 plain bytes.
+ *
+ * Example:
+ * ```cove
+ * import std::json::scan;
+ * import std::libc::assert;
+ *
+ * const char text[] = "\\\"a\\\"\" and more";
+ * const char *quote, scan::int32_t code = scan::check_escapes(text, text + 15);
+ *
+ * assert(code == 0 && quote == text + 5);    // the escaped quotes do not end the string
+ * ```
+ */
+[[gnu::noinline]] (const char *, int32_t) check_escapes(const char *p, const char *end) {
+    while (p < end) {
+        if (*p == '\\') {
+            const char *next, int32_t code = check_escape(p, end);
+
+            if (code != 0) {
+                return next, code;
+            }
+
+            p = next;
+        } else if (*p == '"') {
+            return p, 0;
+        } else if ((unsigned char)*p < ' ') {
+            return p, error::INVALID_SYNTAX;
+        } else {
+            p += end - p >= 16 ? stop::first_stop(p) : 1;    // 16: the bytes first_stop reads
+        }
+    }
+
+    return end, error::UNEXPECTED_END;
+}
+
+/**
+ * Finds a string's closing quote or its first escape, and checks the string on the way.
+ *
+ * Parameters:
+ * - `q`: the byte after the opening quote.
+ * - `end`: the text's end.
+ * - `padded`: whether `PADDING` zero bytes follow `end`.
+ *
+ * Returns:
+ * - `const char *`: the closing quote, or the first backslash, from which `check_escapes` or `decode_in_place` goes on;
+ *   on failure, the error's place.
+ * - `int32_t`: 0; `UNEXPECTED_END` when the text ends first; or `INVALID_SYNTAX` for a control character.
+ * - `bool`: whether the place is a backslash.
+ *
+ * Cost:
+ * O(n) in the string's bytes: a `first_stop` and an indirect jump per 16; without padding, the last 15 singly.
+ *
+ * Example:
+ * ```cove
+ * import std::json::scan;
+ * import std::libc::assert;
+ *
+ * const char text[] = "port\": 80";
+ * const char *quote, scan::int32_t code, bool escaped = scan::end_of_string(text, text + 9, false);
+ *
+ * assert(code == 0 && quote == text + 4 && !escaped);
+ * ```
+ */
+inline (const char *, int32_t, bool) end_of_string(const char *q, const char *end, bool padded) {
+    while (padded || end - q >= 16) {    // 16: the bytes first_stop reads
+        // One case per count, not `q += k`: the next load then depends on a predicted branch, not on this count.
+        switch (stop::first_stop(q)) {
+        case 0:
+            break;
+        case 1:
+            q += 1;
+            break;
+        case 2:
+            q += 2;
+            break;
+        case 3:
+            q += 3;
+            break;
+        case 4:
+            q += 4;
+            break;
+        case 5:
+            q += 5;
+            break;
+        case 6:
+            q += 6;
+            break;
+        case 7:
+            q += 7;
+            break;
+        case 8:
+            q += 8;
+            break;
+        case 9:
+            q += 9;
+            break;
+        case 10:
+            q += 10;
+            break;
+        case 11:
+            q += 11;
+            break;
+        case 12:
+            q += 12;
+            break;
+        case 13:
+            q += 13;
+            break;
+        case 14:
+            q += 14;
+            break;
+        case 15:
+            q += 15;
+            break;
+        default:    // none of the 16 bytes ends the run
+            q += 16;
+            continue;
+        }
+
+        break;
+    }
+
+    while (!padded && q < end && *q != '"' && *q != '\\' && (unsigned char)*q >= ' ') {
+        q++;
+    }
+
+    if ((padded || q < end) && *q == '"') {
+        return q, 0, false;
+    }
+
+    if ((padded || q < end) && *q == '\\') {
+        return q, 0, true;
+    }
+
+    return q, q >= end ? error::UNEXPECTED_END : error::INVALID_SYNTAX, false;
+}
+
+/**
+ * Decodes one checked escape.
+ *
+ * Parameters:
+ * - `p`: its backslash.
+ * - `out`: where its character goes, at most 4 bytes; it may be `p`.
+ *
+ * Returns:
+ * - `size_t`: the bytes read, both halves' of a surrogate pair.
+ * - `size_t`: the bytes written.
+ *
+ * Cost:
+ * A jump and a store for an escape of one letter; one or two `read_unit`s and `utf8::encode` for a `\u`.
+ *
+ * Example:
+ * ```cove
+ * import std::json::scan;
+ * import std::libc::assert;
+ *
+ * char out[4];
+ * scan::size_t read, scan::size_t wrote = scan::decode_escape("\\u00e9", out);
+ *
+ * assert(read == 6 && wrote == 2);    // é in UTF-8
+ * ```
+ */
+(size_t, size_t) decode_escape(const char *p, char *out) {
+    switch (p[1]) {
+    case 'b':
+        *out = '\b';
+        break;
+    case 'f':
+        *out = '\f';
+        break;
+    case 'n':
+        *out = '\n';
+        break;
+    case 'r':
+        *out = '\r';
+        break;
+    case 't':
+        *out = '\t';
+        break;
+    case 'u': {
+        size_t read = 6;                            // a `\u` escape's bytes
+        uint32_t c, _ = read_unit(p + 2, p + 6);    // the check found four digits
+
+        if (c >= 0xD800 && c <= 0xDFFF) {    // a surrogate, whose low half the check found after it
+            uint32_t low, _ = read_unit(p + 8, p + 12);
+            c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00);    // UTF-16's ten bits from each half
+            read = 12;                                              // a pair's bytes
+        }
+
+        return read, utf8::encode(c, (Slice<char>){ out, utf8::ENCODE_BUFFER_SIZE });
+    }
+    default:    // `"`, `\` and `/` stand for themselves
+        *out = p[1];
+        break;
+    }
+
+    return 2, 1;
+}
+
+/**
+ * Decodes a checked string.
+ *
+ * Parameters:
+ * - `raw`: its text, still escaped.
+ * - `out`: where the decoded text goes, with room for `raw.len` bytes, since no escape is shorter than what it stands
+ *   for. It may be `raw.data`, to decode in place.
+ *
+ * Returns:
+ * - `size_t`: the decoded text's length.
+ *
+ * Cost:
+ * O(n) in `raw`'s bytes: a `memchr` and a `memmove` for each run of plain bytes, and a `decode_escape` per escape.
+ *
+ * Example:
+ * ```cove
+ * import std::json::scan;
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * char text[] = "a\\tb";
+ * auto len = scan::decode((Str){ text, 4 }, text);
+ *
+ * Str decoded = { text, len };
+ * assert(decoded == "a\tb");
+ * ```
+ */
+size_t decode(Str raw, char *out) {
+    size_t len = 0;
+    size_t at = 0;
+
+    while (at < raw.len) {
+        size_t run = raw.slice_from(at).find_byte('\\');
+        run = run == NOT_FOUND ? raw.len - at : run;
+        // The run's own length only: once `out` is behind, copying whole blocks would destroy bytes not yet read.
+        memmove(out + len, raw.data + at, run);
+        len += run;
+        at += run;
+
+        if (at < raw.len) {
+            size_t read, size_t wrote = decode_escape(raw.data + at, out + len);
+            at += read;
+            len += wrote;
+        }
+    }
+
+    return len;
+}
+
+/**
+ * Checks the rest of a string that holds an escape and decodes it in place, in one pass.
+ *
+ * Parameters:
+ * - `p`: the string's first backslash.
+ * - `end`: the text's end, with `PADDING` zero bytes after it.
+ *
+ * Returns:
+ * - `const char *`: the closing quote; on failure, the error's place, and the string is partly decoded.
+ * - `char *`: the byte after the decoded text.
+ * - `int32_t`: 0, or what `check_escapes` gives.
+ *
+ * Cost:
+ * O(n) in the bytes up to the quote: a `check_escape` and a `decode_escape` per escape, and a `first_stop`, two loads
+ * and two stores per 16 plain bytes; fewer than 8 before an escape one at a time.
+ *
+ * Example:
+ * ```cove
+ * import std::json::scan;
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * char text[10 + scan::PADDING] = "\\ta\\u0062\"";
+ * const char *quote, char *out, scan::int32_t code = scan::decode_in_place(text, text + 10);
+ * Str decoded = { text, (scan::size_t)(out - text) };
+ *
+ * assert(code == 0 && *quote == '"' && decoded == "\tab");
+ * ```
+ */
+[[gnu::noinline]] (const char *, char *, int32_t) decode_in_place(char *p, const char *end) {
+    char *out = p;
+
+    while (*p != '"') {
+        if (*p == '\\') {
+            const char *next, int32_t code = check_escape(p, end);
+
+            if (code != 0) {
+                return next, out, code;
+            }
+
+            size_t read, size_t wrote = decode_escape(p, out);
+            p += read;
+            out += wrote;
+        }
+
+        // No byte past the run is written, since `p` has not read the bytes there yet.
+        size_t run = stop::first_stop(p);
+
+        if (run >= 8) {    // the first 8 and the last 8, which may overlap; both are read before either is written
+            uint64_t first = fmt::_read_eight(p);
+            uint64_t last = fmt::_read_eight(p + run - 8);
+            memcpy(out, &first, 8);
+            memcpy(out + run - 8, &last, 8);
+        } else {
+            for (size_t i = 0; i < run; i++) {
+                out[i] = p[i];
+            }
+        }
+
+        p += run;
+        out += run;
+
+        if ((unsigned char)*p < ' ') {
+            return p, out, p >= end ? error::UNEXPECTED_END : error::INVALID_SYNTAX;
+        }
+    }
+
+    return p, out, 0;
+}
+
+/**
+ * Whether a checked string decodes to a text, without writing the decoded string anywhere.
+ *
+ * Parameters:
+ * - `raw`: the string's text, still escaped.
+ * - `text`: the text to compare with.
+ *
+ * Returns:
+ * - `bool`: whether they are equal.
+ *
+ * Cost:
+ * O(n) in `text`'s bytes: a `memchr` and a `memcmp` for each run of plain bytes, and a `decode_escape` per escape.
+ *
+ * Example:
+ * ```cove
+ * import std::json::scan;
+ * import std::libc::assert;
+ *
+ * assert(scan::decodes_to("caf\\u00e9", "café"));
+ * assert(!scan::decodes_to("caf\\u00e9", "cafés"));
+ * ```
+ */
+bool decodes_to(Str raw, Str text) {
+    char decoded[utf8::ENCODE_BUFFER_SIZE];
+
+    while (raw.len > 0) {
+        size_t run = raw.find_byte('\\');
+        run = run == NOT_FOUND ? raw.len : run;
+
+        if (!text.starts_with(raw.slice(0, run))) {
+            return false;
+        }
+
+        raw = raw.slice_from(run);
+        text = text.slice_from(run);
+
+        if (raw.len > 0) {
+            size_t read, size_t wrote = decode_escape(raw.data, decoded);
+
+            if (!text.starts_with((Str){ decoded, wrote })) {
+                return false;
+            }
+
+            raw = raw.slice_from(read);
+            text = text.slice_from(wrote);
+        }
+    }
+
+    return text.len == 0;
+}
+
+/**
+ * How many of a word's bytes, from its first, are digits.
+ *
+ * Parameters:
+ * - `v`: eight bytes as `fmt::_read_eight` gives them, not all of them digits.
+ *
+ * Returns:
+ * - `int`: the digits before the first other byte, 0 to 7.
+ *
+ * Cost:
+ * An add, a subtract, an or, an and, a `ctz` and a shift.
+ */
+inline int _leading_digits(uint64_t v) {
+    // The test of fmt::_is_eight_digits, whose lowest mark is right: no digit below it carries or borrows.
+    uint64_t others = ((v + 0x4646464646464646) | (v - ZEROS)) & 0x8080808080808080;
+
+    return __builtin_ctzll(others) / 8;    // 8: the bits of a byte
+}
+
+/**
+ * Reads the digits after a number's point into `n`.
+ *
+ * Parameters:
+ * - `p`: the byte after the point.
+ * - `end`: the text's end.
+ * - `padded`: whether `PADDING` zero bytes follow `end`.
+ * - `n`: the number, whose `digits` grow by those read.
+ *
+ * Returns:
+ * - `const char *`: the byte after the last digit, `p` itself when there is none.
+ *
+ * Cost:
+ * O(n) in the digits: a load, a test and three multiplies per eight, and once more with an indirect jump for the rest.
+ * Fewer than eight bytes before the end of a text without padding are read one at a time.
+ */
+inline const char *_read_fraction(const char *p, const char *end, bool padded, Number *n) {
+    uint64_t digits = n.digits;
+
+    while (padded || end - p >= 8) {    // 8: the bytes _read_eight reads
+        uint64_t v = fmt::_read_eight(p);
+
+        if (fmt::_is_eight_digits(v)) {
+            digits = digits * 100000000 + fmt::_parse_eight_digits(v);    // 10^8: room for eight digits
+            p += 8;
+            continue;
+        }
+
+        // By the count, as in end_of_string. Each case moves its k digits to the end of a word that starts with zeros,
+        // so 64 - 8k bits up, and makes room for them, by 10^k.
+        switch (_leading_digits(v)) {
+        case 1:
+            digits = digits * 10 + (v & 0xF);    // a digit's low four bits are its value
+            p += 1;
+            break;
+        case 2:
+            digits = digits * 100 + fmt::_parse_eight_digits(v << 48 | ZEROS >> 16);
+            p += 2;
+            break;
+        case 3:
+            digits = digits * 1000 + fmt::_parse_eight_digits(v << 40 | ZEROS >> 24);
+            p += 3;
+            break;
+        case 4:
+            digits = digits * 10000 + fmt::_parse_eight_digits(v << 32 | ZEROS >> 32);
+            p += 4;
+            break;
+        case 5:
+            digits = digits * 100000 + fmt::_parse_eight_digits(v << 24 | ZEROS >> 40);
+            p += 5;
+            break;
+        case 6:
+            digits = digits * 1000000 + fmt::_parse_eight_digits(v << 16 | ZEROS >> 48);
+            p += 6;
+            break;
+        case 7:
+            digits = digits * 10000000 + fmt::_parse_eight_digits(v << 8 | ZEROS >> 56);
+            p += 7;
+            break;
+        default:    // no digit is left
+            break;
+        }
+
+        break;
+    }
+
+    for (; !padded && p < end && ascii::is_digit(*p); p++) {
+        digits = digits * 10 + (uint64_t)(*p - '0');
+    }
+
+    n.digits = digits;
+
+    return p;
+}
+
+/**
+ * Reads a number's exponent, the part after its `e`.
+ *
+ * Parameters:
+ * - `p`: the byte after the `e` or `E`.
+ * - `end`: the text's end.
+ * - `padded`: whether `PADDING` zero bytes follow `end`.
+ *
+ * Returns:
+ * - `const char *`: the byte after the last digit; without a digit, the byte where one is missing.
+ * - `int64_t`: the exponent; 0 without a digit.
+ * - `bool`: whether it has a digit.
+ *
+ * Cost:
+ * O(n) in the digits: a test, a multiply and an add each.
+ */
+inline (const char *, int64_t, bool) _read_exponent(const char *p, const char *end, bool padded) {
+    bool negative = (padded || p < end) && *p == '-';
+    p += (padded || p < end) && (*p == '-' || *p == '+');
+    const char *first = p;
+    int64_t exponent = 0;
+
+    for (; (padded || p < end) && ascii::is_digit(*p); p++) {
+        // It stops growing far past a double's range, -342 to 308, so that no text makes it overflow.
+        exponent = exponent < 100000 ? exponent * 10 + (*p - '0') : exponent;
+    }
+
+    return p, negative ? -exponent : exponent, p != first;
+}
+
+/**
+ * Reads a number by the grammar of RFC 8259, and converts nothing. What follows it is the caller's to check.
+ *
+ * Parameters:
+ * - `p`: the number's first byte; any byte that starts no number is an error.
+ * - `end`: the text's end, after `p`.
+ * - `padded`: whether `PADDING` zero bytes follow `end`.
+ * - `n`: where the number goes, zero before; on failure it holds no number.
+ *
+ * Returns:
+ * - `const char *`: the byte after the number; on failure, the byte where a digit is missing.
+ * - `int32_t`: 0, or `INVALID_SYNTAX` or, at the text's end, `UNEXPECTED_END`.
+ *
+ * Cost:
+ * O(n) in the number's bytes: a test, a multiply and an add per digit, but after the point eight digits a step.
+ *
+ * Example:
+ * ```cove
+ * import std::json::scan { Number };
+ * import std::libc::assert;
+ *
+ * const char text[] = "-12.5e3,";
+ * Number n = {};
+ * const char *p, scan::int32_t code = scan::read_number(text, text + 8, false, &n);
+ *
+ * assert(code == 0 && *p == ',');
+ * assert(n.digits == 125 && n.exponent == 2 && n.negative && !n.integer);
+ * ```
+ */
+inline (const char *, int32_t) read_number(const char *p, const char *end, bool padded, Number *n) {
+    n.negative = *p == '-';
+    p += n.negative;
+
+    if ((!padded && p >= end) || !ascii::is_digit(*p)) {
+        return p, p >= end ? error::UNEXPECTED_END : error::INVALID_SYNTAX;
+    }
+
+    const char *first = p;
+    uint64_t digits = 0;
+
+    if (*p == '0') {    // no digit may follow a first 0
+        p++;
+    } else {
+        while ((padded || p < end) && ascii::is_digit(*p)) {
+            digits = digits * 10 + (uint64_t)(*p - '0');
+            p++;
+        }
+    }
+
+    n.digits = digits;
+    n.integer = true;
+    int64_t count = p - first;    // the digits; past 19 of them `digits` may have wrapped
+
+    if ((padded || p < end) && *p == '.') {
+        const char *point = p + 1;
+        [[inline]] p = _read_fraction(point, end, padded, n);
+
+        if (p == point) {
+            return p, p >= end ? error::UNEXPECTED_END : error::INVALID_SYNTAX;
+        }
+
+        n.exponent = point - p;
+        n.integer = false;
+        count += p - point;
+    }
+
+    if ((padded || p < end) && (*p | 0x20) == 'e') {    // 0x20: the bit that lowercases an ASCII letter
+        const char *after, int64_t exponent, bool valid = _read_exponent(p + 1, end, padded);
+        p = after;
+
+        if (!valid) {
+            return p, p >= end ? error::UNEXPECTED_END : error::INVALID_SYNTAX;
+        }
+
+        n.exponent += exponent;
+        n.integer = false;
+    }
+
+    // 20 digits fit when they are below 2^64: the first is then 1, and `digits` did not wrap below 10^19.
+    n.many = count > 19 && !(n.integer && count == 20 && *first == '1' && n.digits >= 10000000000000000000u);
+
+    return p, 0;
+}
+
+/**
+ * The double nearest to a number, ties to even.
+ *
+ * Parameters:
+ * - `n`: the number, as `read_number` read it.
+ * - `raw`: its text, which is read again when the number has more than 19 digits.
+ *
+ * Returns:
+ * - `double`: the value; an infinity when it is too large for a double, and a zero when it is too small.
+ *
+ * Cost:
+ * A conversion for a number with neither a point nor an exponent, else `fmt::decimal_to_double`, or
+ * `fmt::parse_double` for a number of more than 19 digits.
+ *
+ * Example:
+ * ```cove
+ * import std::json::scan { Number };
+ * import std::libc::assert;
+ *
+ * Number n = { .digits = 299792, .exponent = -3, .negative = true };
+ *
+ * assert(scan::value_of(&n, "-299.792") == -299.792);
+ * ```
+ */
+inline double value_of(const Number *n, Str raw) {
+    if (n.many) {
+        double value, _ = fmt::parse_double(raw);    // its grammar holds JSON's, and a range error gives the value too
+
+        return value;
+    }
+
+    double value = n.exponent == 0 ? (double)n.digits : fmt::decimal_to_double(n.digits, n.exponent);
+
+    return n.negative ? -value : value;
+}
