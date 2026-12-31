@@ -19,6 +19,10 @@ import std::libc::stdlib { free, malloc };
 import std::libc::string as cstring { memcpy, memset };    // `as`, since std::string binds `string`
 import toml::cases { Slice };
 
+enum : size_t {
+    MANY_KEYS = 5000,    // a table far larger than any whose keys are compared one by one
+};
+
 /** A copy of `text` in a block of its exact size, which the caller frees. */
 static char *exact_copy(Str text) {
     char *block = malloc(text.len);
@@ -748,6 +752,80 @@ static void check_dense(const Value *root) {
     }
 
     test::check(failures > 3);    // the copy, the nodes, and more than one doubling
+}
+
+/** Writes `count` pairs, of which pair `again` has the key of pair `of`; gives the two keys' offsets. */
+static (size_t, size_t) write_pairs(Builder *out, size_t count, size_t of, size_t again) {
+    size_t first = 0;
+    size_t second = 0;
+
+    for (size_t i = 0; i < count; i++) {
+        first = i == of ? out.len() : first;
+        second = i == again ? out.len() : second;
+        out.append("key_with_one_prefix_");
+        out.append_uint(i == again ? of : i);
+        out.append(i % 3 == 0 ? "=0\n" : "=[1, {}]\n");    // so that members differ in their nodes
+    }
+
+    return first, second;
+}
+
+[[test]] void a_key_given_twice_is_found_in_every_size() {
+    static const size_t counts[] = { 2, 32, 33, 34, MANY_KEYS };
+
+    for (size_t c = 0; c < sizeof(counts) / sizeof(counts[0]); c++) {
+        size_t count = counts[c];
+        // The first pair, the pair of the first and the last, and the last pair.
+        const size_t pairs[3][2] = { { 0, 1 }, { 0, count - 1 }, { count - 2, count - 1 } };
+
+        for (size_t k = 0; k < 3; k++) {
+            Builder out = {};
+            defer out.free();
+            size_t first, size_t second = write_pairs(&out, count, pairs[k][0], pairs[k][1]);
+            check_error(out.as_str(), DUPLICATE_KEY, second, first);
+        }
+
+        // The same keys in two tables are none, whichever of them are in the index.
+        Builder out = {};
+        defer out.free();
+        out.append("[a]\n");
+        _, _ = write_pairs(&out, count, count, count);
+        out.append("[b]\n");
+        _, _ = write_pairs(&out, count, count, count);
+        Document doc = parse(out.as_str());
+        defer doc.free();
+        test::check(doc.root().get("a").len() == count && doc.root().get("b").len() == count);
+        test::check(doc.root().find("b.key_with_one_prefix_1") != nullptr);
+    }
+}
+
+[[test]] void headers_and_dotted_keys_use_the_index() {
+    Builder out = {};
+    defer out.free();
+
+    for (size_t i = 0; i < 40; i++) {    // 40: more than the 32 keys that are compared one by one
+        out.append("[big.t");
+        out.append_uint(i);
+        out.append("]\nd.x=1\n");
+    }
+
+    Builder again = {};
+    defer again.free();
+    again.append(out.as_str());
+    size_t end = again.len();
+    again.append("[big.t0]");
+    check_error(again.as_str(), DUPLICATE_KEY, end + 5, 5);
+
+    out.append("[big.t3.more]\n[big.t39.more]\ny=2\n[big]\nz=3\n");
+    Document doc = parse(out.as_str());
+    defer doc.free();
+    test::equal<size_t>(doc.root().get("big").len(), 41);
+    check_keys(doc.root().find("big.t3"), "d more ");
+    check_keys(doc.root().find("big.t39"), "d more ");
+
+    end = out.len();
+    out.append("t0.y=1");
+    check_error(out.as_str(), DUPLICATE_KEY, end, 5);
 }
 
 // Every construct of the grammar between them.

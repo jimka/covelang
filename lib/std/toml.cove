@@ -45,7 +45,11 @@
 import std::error { Error };
 import std::fmt;
 import std::json::scan;
+import std::hash;
+import std::map { Map };
 import std::mem { Allocator };
+import std::ops;
+import std::random;
 import std::slice { Slice };
 import std::string { Str, NOT_FOUND };
 import std::text::ascii;
@@ -962,6 +966,12 @@ static constexpr size_t NODE_BYTES = 8;
 static constexpr size_t MEMBER_NODES = 2;
 
 /**
+ * The most members of a table whose keys are compared one by one, not looked up in the index: 32. Limits from 8 to 64
+ * measured the same, and hardly any configuration has a larger table, so few need random bytes for the index.
+ */
+static constexpr uint32_t FEW_KEYS = 32;
+
+/**
  * A TOML document in memory: a copy of its text with the strings decoded in place, and one 24-byte node per key and
  * value. `parse` makes it, `root()` gives its table and `free` gives the memory back. The zero `Document` is empty.
  *
@@ -995,6 +1005,25 @@ struct Document {
     const Allocator *_alloc;    // what both blocks are from
 }
 
+/** A key of one table, as the parser's index holds it. */
+struct _Place {
+    uint64_t _hash;     // of the key and the table, with the document's secret
+    Str _key;           // the key, decoded
+    uint32_t _table;    // the table's node
+}
+
+impl hash::Hash for _Place {
+    inline uint64_t hash(uint64_t seed) const {
+        return self._hash ^ seed;
+    }
+}
+
+impl ops::Eq for _Place {
+    inline bool equals(const Self *other) const {
+        return self._hash == other._hash && self._table == other._table && self._key == other._key;
+    }
+}
+
 /** The end of a path such as `a.b.c`: its last part, and the table to look that up in. */
 struct _Path {
     uint32_t _table;    // the table's node
@@ -1005,10 +1034,12 @@ struct _Path {
 
 /** The state of `Document::parse`. */
 struct _Parser {
-    Document *_doc;      // the document, whose nodes may move whenever one is added
-    char *_p;            // the next byte to read
-    const char *_end;    // the text's end, after which scan::PADDING zero bytes stand
-    uint32_t _count;     // the nodes in use
+    Document *_doc;                  // the document, whose nodes may move whenever one is added
+    char *_p;                        // the next byte to read
+    const char *_end;                // the text's end, after which scan::PADDING zero bytes stand
+    uint32_t _count;                 // the nodes in use
+    Map<_Place, uint32_t> _index;    // the values' nodes by table and key, for the tables with over FEW_KEYS members
+    hash::SipKey _secret;            // the key for the index's hashes, drawn for its first table
 }
 
 /**
@@ -1394,6 +1425,59 @@ impl _Parser {
     }
 
     /**
+     * A key of a table as the index holds it.
+     *
+     * Parameters:
+     * - `table`: the table's node.
+     * - `key`: the key.
+     *
+     * Returns:
+     * - `_Place`: the key, with a hash that nobody can foresee without the secret.
+     *
+     * Cost:
+     * A `hash::siphash13` of the key and a `hash::word`.
+     */
+    _Place _place(uint32_t table, Str key) const {
+        return (_Place){ hash::siphash13(key, self._secret) ^ hash::word(table, 0), key, table };
+    }
+
+    /**
+     * Puts the keys of a table into the index, which answers for that table from then on.
+     *
+     * Parameters:
+     * - `table`: the table's node.
+     *
+     * Returns:
+     * - `Error`: `OUT_OF_MEMORY`, or what `random::fill_entropy` gives for the first table.
+     *
+     * Cost:
+     * O(n) in the members: a `_place` and a `Map::put` each. Once per document a `random::fill_entropy`.
+     */
+    [[gnu::noinline]] Error _index_table(uint32_t table) {
+        if (self._index.len() == 0) {
+            Error e = random::fill_entropy((Slice<hash::SipKey>){ &self._secret, 1 });
+
+            if (e.failed()) {
+                return e;
+            }
+        }
+
+        const Value *nodes = self._doc._nodes;
+        self._doc._nodes[table]._indexed = true;
+        Members walk = nodes[table].members();
+
+        for (const Member *m = walk.next(); m != nullptr; m = walk.next()) {
+            Error e = self._index.put(self._place(table, m.key._str()), (uint32_t)(&m.value - nodes));
+
+            if (e.failed()) {
+                return e;
+            }
+        }
+
+        return (Error){};
+    }
+
+    /**
      * Looks for a key of a table.
      *
      * Parameters:
@@ -1404,10 +1488,15 @@ impl _Parser {
      * - `uint32_t`: the value's node; 0 without the key, since node 0 is the root, which is nobody's member.
      *
      * Cost:
-     * A `Value::get`.
+     * A `Value::get` for up to `FEW_KEYS` members; for more, a `_place` and a `Map::get_or`.
      */
     uint32_t _find(uint32_t table, Str key) const {
         const Value *node = self._doc._nodes + table;
+
+        if (node._indexed) {
+            return self._index.get_or(self._place(table, key), 0);
+        }
+
         const Value *found = node.get(key);
 
         return found == nullptr ? 0 : (uint32_t)(found - self._doc._nodes);
@@ -1426,7 +1515,8 @@ impl _Parser {
      * - `Error`: `OUT_OF_MEMORY`, or what `random::fill_entropy` gives; or success.
      *
      * Cost:
-     * A `_reserve`, a `_link` and the stores of two nodes.
+     * A `_reserve`, a `_link` and the stores of two nodes; in a table with more than `FEW_KEYS` members also a `_place`
+     * and a `Map::put`, and for the first of these an `_index_table`.
      */
     (uint32_t, Error) _add_member(uint32_t table, Str key, const char *at) {
         // By value and not as a `_Path`, whose fields then stay in registers: 1.1 to 1.2 times as fast.
@@ -1443,6 +1533,13 @@ impl _Parser {
         node[1] = (Value){ .offset = offset };
         self._count += MEMBER_NODES;
         self._link(table, added);
+        const Value *parent = self._doc._nodes + table;
+
+        if (parent._indexed) {
+            e = self._index.put(self._place(table, key), added + 1);
+        } else if (parent._len > FEW_KEYS) {
+            e = self._index_table(table);
+        }
 
         return added + 1, e;
     }
@@ -2176,8 +2273,12 @@ impl Document {
 
         if (!e.failed()) {
             doc._nodes[0] = (Value){ ._form = _HEADER };    // the root, an empty table
-            _Parser parser = { ._doc = &doc, ._p = doc._text, ._end = doc._text + text.len, ._count = 1 };
+
+            _Parser parser = { ._doc = &doc, ._p = doc._text, ._end = doc._text + text.len, ._count = 1,
+                               ._index = Map<_Place, uint32_t>::make(doc._alloc) };
+
             e = parser._read_document();
+            parser._index.free();
         }
 
         if (e.failed()) {
