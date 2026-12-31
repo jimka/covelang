@@ -11,7 +11,7 @@ main.cove:5:15: note: the format is passed on here
 
 The work is in [src/sema/check_formats.cpp](../src/sema/check_formats.cpp), which already asks clang about every call with a format. It also shares one function of [src/sema/extract.cpp](../src/sema/extract.cpp), which lists what a function's body changes.
 
-**Budget:** `src/` grows by at most **110 lines of code net**, 155 with comments and blank lines.[^size] If the code goes past the budget, stop and report; do not add machinery.
+**Budget:** `src/` grows by at most **110 lines of code net**, 155 with comments and blank lines.[^size] On 2027-01-01 the user raised it to about 120 and 167, for an impl that reads its arguments (Implementation Notes). If the code goes past the budget, stop and report; do not add machinery.
 
 ---
 
@@ -307,3 +307,21 @@ It should give the warning of `## Overview`. With the attribute written, it prin
 [^search]: `cove check` with the prototype on the programs of `tests/run` and `tests/errors`, and the targeted tests on every program of `tests/diagnostics`, every whole file in `docs/` and std's tests in debug. Three checks failed, the ones that the table explains; `tests/run/named_varargs` only gets the warning, which its test does not compare. `bench/` has no function with a `va_list` or `...args`, by search.
 
 [^inference]: Cove could work out the format from the body and check the calls without the attribute. For it: nothing to write, old code is covered at once, and wrappers of wrappers follow. It is possible, since formats are judged once every body of the program is checked. Against it: a call is an error because of a line in another function's body, perhaps in another module, and nothing in the declaration says so. A change of that body changes which calls elsewhere compile. A function that prints a raw text on one path would have right calls refused, with no way to say so. The generated header would need the attribute too, or clang would not check C callers. Telling costs one edit per function, which the editor makes, and the declaration then says it to readers, to clang and to C callers. The user decided on telling; inference beside it would be a decision of theirs.
+
+## Implementation Notes
+
+Where the code departs from the plan, each to avoid an untrue warning or a fix that makes right calls errors:
+
+- **`only_forwards`, the plan's `first_listed`, takes every use of the function's lists,** where the plan looked for `va_arg`, `va_start` and `va_copy` among the names that a called macro reaches. It answers yes only if each use is a call that passes the list on with the function's format, a `va_start`, a `va_copy`, a `va_end` or a cast to `void`. The first review found one untrue warning after another in what the plan's rule did not look for: a call that sums the arguments, another format in another branch, a destructured list, a macro that pastes `va_arg` together. All have this one cause, so the rule now names what is known to be right. A header's own macro around `va_start` is no longer seen through, so such a function is not told.
+- **One attribute for all impls of a trait.** The plan took the first impl's. Now `warn_unchecked_calls` warns after all modules are judged, and only where `only_forwards` holds for every impl's function with the same attribute.
+- **A C function without a format counts against the warning.** A call that passes the same parameter and list to one (`log_plain(format, args)`), beside one to `vprintf`, may read anything. `_forwarded` has no entry for such a call, so `only_forwards` finds a use of the list that it does not know.
+- **The message names the parameter as the trait does,** where the warning stands, and as the impl does if the trait leaves it unnamed.
+- **The last argument must be a `va_list`** for `own` to be set. The plan asked only for a 0 as the callee's third number, which `gnu::format(strftime, 1, 0)` has too, without any list.
+- **The trait's function must fit the impl's** in the format's type and in `...`. Else a trait's `int` was told to be a format, beside the error about the mismatch.
+- **`BodyChange` has no `assigned`:** its `access` is `s` for a store.
+- **One new known gap** where the warning may not be true: `gap:format-changed-by-a-pasted-name`, a macro that pastes the name of the parameter or the list together, which the editor's "inline variable" does not see either.
+- **Every impl of a trait is looked at,** also one that passes no format on. Such an impl may read its arguments, and the attribute would then make right calls of it errors. This was first left as a known gap, since the budget had no room for it. The user decided on 2027-01-01 to close it, with a limit of about 120 lines of code net. `warn_unchecked_calls` now asks `only_forwards` of every impl's function, so the check that a function's own warning rests on serves the other impls too. An impl that leaves its arguments alone does not stop the warning.
+- **A call of the declaration itself counts as one with the attribute,** as of an impl that wraps another and passes its format on to it by the same trait. Else no such trait would be told.
+- **A list is known by what the body does with it,** not by its type. A `va_list` is a `void *` on RISC-V, and Cove cannot tell the type of a `__builtin_va_list` or of `__LINE__`. The reviews of this change found untrue and lost warnings with each rule that used the type. Any name that reaches clang's `__builtin_va_arg` answers no, so a list in a struct's field or a macro's own list needs no rule.
+
+The second opinion of `-Wformat-nonliteral` still names the impl's functions whose trait has the attribute, since the C code has no declaration of a trait's function. Every other call that Cove told about is quiet once the fixes are applied.
