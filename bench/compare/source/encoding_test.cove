@@ -1,0 +1,246 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::encoding on 4 KiB, random bytes for hex and base64 and words for URL text, each written, and then read back:
+// to_hex against Abseil's BytesToHexString and Rust's hex, from_hex against Rust's hex and Zig's fmt.hexToBytes, base64
+// against simdutf, Abseil's Base64Escape and Base64Unescape, Rust's base64 and Zig's base64.standard, and URL text
+// against Rust's percent-encoding, reading it against Zig's Uri.percentDecodeBackwards too (docs/performance.md).
+import harness;
+import foreign;
+import std::bench;
+import std::encoding { BASE64, URL_COMPONENT };
+import std::slice { Slice };
+import std::string { Str };
+import std::test;
+import std::text::simdutf;
+import std::types;
+
+// The inputs of the reading works, one buffer each, written by std.
+static char hex_text[2 * harness::BYTE_COUNT];
+static char base64_text[2 * harness::BYTE_COUNT];
+static char url_text[3 * harness::BYTE_COUNT];
+
+/** Where a loop writes, all of in.encoded. */
+static inline Slice<char> room(const Inputs *in) {
+    return (Slice<char>){ in.encoded, 3 * harness::BYTE_COUNT };
+}
+
+/** encoding::to_hex of in.text into in.encoded, n times; the digits written. */
+static void std_to_hex(Inputs *in, size_t n) {
+    size_t len = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.text);
+        len = encoding::to_hex((Str){ in.text, in.text_len }, room(in));
+        bench::keep(in.encoded);
+    }
+
+    in.result = len;
+}
+
+/** encoding::from_hex of in.text into in.encoded, n times; the bytes written, 0 on failure. */
+static void std_from_hex(Inputs *in, size_t n) {
+    size_t len = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.text);
+        size_t got, encoding::Error e = encoding::from_hex((Str){ in.text, in.text_len }, room(in));
+        len = got;
+        bench::keep(in.encoded);
+        bench::keep(&e);
+    }
+
+    in.result = len;
+}
+
+/** encoding::to_base64, as std_to_hex. */
+static void std_to_base64(Inputs *in, size_t n) {
+    size_t len = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.text);
+        len = encoding::to_base64((Str){ in.text, in.text_len }, room(in), BASE64);
+        bench::keep(in.encoded);
+    }
+
+    in.result = len;
+}
+
+/** encoding::from_base64, as std_from_hex. */
+static void std_from_base64(Inputs *in, size_t n) {
+    size_t len = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.text);
+        size_t got, encoding::Error e = encoding::from_base64((Str){ in.text, in.text_len }, room(in), BASE64);
+        len = got;
+        bench::keep(in.encoded);
+        bench::keep(&e);
+    }
+
+    in.result = len;
+}
+
+/** simdutf::to_base64, as std_to_hex. */
+static void simdutf_to_base64(Inputs *in, size_t n) {
+    size_t len = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.text);
+        len = simdutf::to_base64((Str){ in.text, in.text_len }, in.encoded, BASE64);
+        bench::keep(in.encoded);
+    }
+
+    in.result = len;
+}
+
+/** simdutf::from_base64, as std_from_hex. */
+static void simdutf_from_base64(Inputs *in, size_t n) {
+    size_t len = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.text);
+        size_t got, simdutf::Error e = simdutf::from_base64((Str){ in.text, in.text_len }, in.encoded, BASE64);
+        len = got;
+        bench::keep(in.encoded);
+        bench::keep(&e);
+    }
+
+    in.result = len;
+}
+
+/** encoding::to_url, as std_to_hex. */
+static void std_to_url(Inputs *in, size_t n) {
+    size_t len = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.text);
+        len = encoding::to_url((Str){ in.text, in.text_len }, room(in), URL_COMPONENT);
+        bench::keep(in.encoded);
+    }
+
+    in.result = len;
+}
+
+/** encoding::from_url, as std_from_hex. */
+static void std_from_url(Inputs *in, size_t n) {
+    size_t len = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.text);
+        size_t got, encoding::Error e = encoding::from_url((Str){ in.text, in.text_len }, room(in), URL_COMPONENT);
+        len = got;
+        bench::keep(in.encoded);
+        bench::keep(&e);
+    }
+
+    in.result = len;
+}
+
+/** Makes text the input of the loops. */
+static void read(Str text) {
+    harness::inputs.text = text.data;
+    harness::inputs.text_len = text.len;
+}
+
+/** The harness's 4 KiB of random bytes. */
+static Str random_bytes() {
+    return (Str){ (const char *)harness::inputs.bytes, harness::BYTE_COUNT };
+}
+
+/** The first 4 KiB of the harness's words. */
+static Str some_words() {
+    return (Str){ harness::words, harness::BYTE_COUNT };
+}
+
+[[bench]] void writes_hex() {
+    harness::prepare();
+    read(random_bytes());
+    harness::measure("to_hex 4 KiB", std_to_hex, "absl::BytesToHexString (C++)", cxx_to_hex);
+    harness::measure("to_hex 4 KiB", std_to_hex, "hex::encode_to_slice (Rust)", rust_to_hex);
+}
+
+[[bench]] void reads_hex() {
+    harness::prepare();
+    read((Str){ hex_text, encoding::to_hex(random_bytes(), hex_text) });
+    harness::measure("from_hex to 4 KiB", std_from_hex, "hex::decode_to_slice (Rust)", rust_from_hex);
+    harness::measure("from_hex to 4 KiB", std_from_hex, "fmt.hexToBytes (Zig)", zig_from_hex);
+}
+
+[[bench]] void writes_base64() {
+    harness::prepare();
+    read(random_bytes());
+    harness::measure("to_base64 4 KiB", std_to_base64, "simdutf (C++)", simdutf_to_base64);
+    harness::measure("to_base64 4 KiB", std_to_base64, "absl::Base64Escape (C++)", cxx_to_base64);
+    harness::measure("to_base64 4 KiB", std_to_base64, "base64 (Rust)", rust_to_base64);
+    harness::measure("to_base64 4 KiB", std_to_base64, "base64.standard.Encoder (Zig)", zig_to_base64);
+}
+
+[[bench]] void reads_base64() {
+    harness::prepare();
+    read((Str){ base64_text, encoding::to_base64(random_bytes(), base64_text, BASE64) });
+    harness::measure("from_base64 to 4 KiB", std_from_base64, "simdutf (C++)", simdutf_from_base64);
+    harness::measure("from_base64 to 4 KiB", std_from_base64, "absl::Base64Unescape (C++)", cxx_from_base64);
+    harness::measure("from_base64 to 4 KiB", std_from_base64, "base64 (Rust)", rust_from_base64);
+    harness::measure("from_base64 to 4 KiB", std_from_base64, "base64.standard.Decoder (Zig)", zig_from_base64);
+}
+
+[[bench]] void writes_url_text() {
+    harness::prepare();
+    read(some_words());
+    harness::measure("to_url 4 KiB of words", std_to_url, "percent_encode (Rust)", rust_to_url);
+}
+
+[[bench]] void reads_url_text() {
+    harness::prepare();
+    read((Str){ url_text, encoding::to_url(some_words(), url_text, URL_COMPONENT) });
+    harness::measure("from_url to 4 KiB of words", std_from_url, "percent_decode (Rust)", rust_from_url);
+    harness::measure("from_url to 4 KiB of words", std_from_url, "Uri.percentDecodeBackwards (Zig)", zig_from_url);
+}
+
+/** Checks that each of loops, the contender of the same index in names, writes expected from text. */
+static void check_alike(Str text, Str expected, Slice<const char *const> names, Slice<const Loop> loops) {
+    read(text);
+
+    for (size_t k = 0; k < loops.len; k++) {
+        harness::run(loops[k], 1);
+        test::checkf(harness::inputs.result == expected.len, "%s: %llu bytes, not %zu", names[k],
+                     (unsigned long long)harness::inputs.result, expected.len);
+        test::checkf((Str){ harness::inputs.encoded, expected.len } == expected, "%s: other bytes", names[k]);
+    }
+}
+
+[[test]] void writes_and_reads_hex_alike() {
+    harness::prepare();
+    Str text = { hex_text, encoding::to_hex(random_bytes(), hex_text) };
+    const char *const writers[] = { "to_hex", "absl::BytesToHexString", "hex::encode_to_slice" };
+    const Loop writes[] = { std_to_hex, cxx_to_hex, rust_to_hex };
+    check_alike(random_bytes(), text, writers, writes);
+
+    const char *const readers[] = { "from_hex", "hex::decode_to_slice", "fmt.hexToBytes" };
+    const Loop reads[] = { std_from_hex, rust_from_hex, zig_from_hex };
+    check_alike(text, random_bytes(), readers, reads);
+}
+
+[[test]] void writes_and_reads_base64_alike() {
+    harness::prepare();
+    Str text = { base64_text, encoding::to_base64(random_bytes(), base64_text, BASE64) };
+    const char *const names[] = { "std::encoding", "simdutf", "Abseil", "base64 (Rust)", "base64.standard (Zig)" };
+    const Loop writes[] = { std_to_base64, simdutf_to_base64, cxx_to_base64, rust_to_base64, zig_to_base64 };
+    const Loop reads[] = { std_from_base64, simdutf_from_base64, cxx_from_base64, rust_from_base64, zig_from_base64 };
+    check_alike(random_bytes(), text, names, writes);
+    check_alike(text, random_bytes(), names, reads);
+}
+
+[[test]] void writes_and_reads_url_text_alike() {
+    harness::prepare();
+    Str text = { url_text, encoding::to_url(some_words(), url_text, URL_COMPONENT) };
+    const char *const writers[] = { "to_url", "percent_encode" };
+    const Loop writes[] = { std_to_url, rust_to_url };
+    check_alike(some_words(), text, writers, writes);
+
+    const char *const readers[] = { "from_url", "percent_decode", "Uri.percentDecodeBackwards" };
+    const Loop reads[] = { std_from_url, rust_from_url, zig_from_url };
+    check_alike(text, some_words(), readers, reads);
+}

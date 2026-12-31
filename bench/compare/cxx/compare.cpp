@@ -38,6 +38,7 @@
 
 #include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_map.h"
+#include "absl/strings/escaping.h"
 #include "absl/strings/str_cat.h"
 
 // {fmt} header-only, so that it is compiled with the run's flags like the other header contenders.
@@ -1371,6 +1372,49 @@ extern "C" void cxx_random_shuffle(Inputs *in, size_t n) {
     }
 
     in->result = (uint64_t)in->random_ints[in->random_count - 1];
+}
+
+/** absl::BytesToHexString of in->text, which returns a new std::string, n times; the last text in in->encoded. */
+extern "C" void cxx_to_hex(Inputs *in, size_t n) {
+    std::string text;
+
+    for (size_t i = 0; i < n; i++) {
+        keep(in->text);
+        text = absl::BytesToHexString(absl::string_view(in->text, in->text_len));
+        keep(text.data());
+    }
+
+    in->result = text.copy(in->encoded, text.size());
+}
+
+/** absl::Base64Escape of in->text into one std::string, as cxx_to_hex. */
+extern "C" void cxx_to_base64(Inputs *in, size_t n) {
+    std::string text;
+
+    for (size_t i = 0; i < n; i++) {
+        keep(in->text);
+        absl::Base64Escape(absl::string_view(in->text, in->text_len), &text);
+        keep(text.data());
+    }
+
+    in->result = text.copy(in->encoded, text.size());
+}
+
+/** absl::Base64Unescape of in->text into one std::string, as cxx_to_hex; 0 bytes when it does not decode. */
+extern "C" void cxx_from_base64(Inputs *in, size_t n) {
+    std::string bytes;
+
+    for (size_t i = 0; i < n; i++) {
+        keep(in->text);
+
+        if (!absl::Base64Unescape(absl::string_view(in->text, in->text_len), &bytes)) {
+            bytes.clear();
+        }
+
+        keep(bytes.data());
+    }
+
+    in->result = bytes.copy(in->encoded, bytes.size());
 }
 
 /** The size of Inputs, which must be the Cove side's. */

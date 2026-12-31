@@ -194,6 +194,9 @@ static double random_fractions[RANDOM_COUNT];
 /** Where a shuffle loop copies and shuffles the first RANDOM_COUNT ints. */
 static int random_ints[RANDOM_COUNT];
 
+/** Where an encoding loop writes: each of the BYTE_COUNT bytes may become a URL escape of three. */
+static char encoded[3 * BYTE_COUNT];
+
 /** Random code points from U+0020 to U+007E, one byte each. */
 char ascii[TEXT_SIZE];
 
@@ -476,7 +479,7 @@ void prepare() {
         .angles_d = angles_d, .packed_points_d = packed_points_d[0], .math_count = MATH_COUNT,
         .math_out = (float *)math_out, .math_out_d = (double *)math_out_d,
         .random_words = random_words, .random_fractions = random_fractions, .random_ints = random_ints,
-        .random_count = RANDOM_COUNT,
+        .random_count = RANDOM_COUNT, .encoded = encoded,
     };
 
     make_diagnostics();
@@ -484,8 +487,8 @@ void prepare() {
 
 /**
  * Runs loop with n on inputs for a same-answer test, after clearing every answer a loop writes: UNSET in result, zeros
- * in out, out_len, sorted, popped, math_out, math_out_d and the random works' outputs, so a loop that writes no answer
- * fails rather than pass with an earlier loop's.
+ * in out, out_len, sorted, popped, math_out, math_out_d, the random works' outputs and encoded, so a loop that writes no
+ * answer fails rather than pass with an earlier loop's.
  */
 void run(Loop loop, size_t n) {
     inputs.result = UNSET;
@@ -498,6 +501,7 @@ void run(Loop loop, size_t n) {
     memset(random_words, 0, sizeof(random_words));
     memset(random_fractions, 0, sizeof(random_fractions));
     memset(random_ints, 0, sizeof(random_ints));
+    memset(encoded, 0, sizeof(encoded));
     loop(&inputs, n);
 }
 
