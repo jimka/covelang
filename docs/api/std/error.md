@@ -157,7 +157,7 @@ a failure whose reason is not known, such as one that left errno at 0
 INVALID_ENCODING = 4
 ```
 
-malformed UTF-8, UTF-16 or UTF-32; std::json, std::csv and [`std::text::simdutf`](text/simdutf.md) give it
+malformed UTF-8, UTF-16 or UTF-32; std's parsers and [`std::text::simdutf`](text/simdutf.md) give it
 
 [lib/std/error.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L81)
 
@@ -237,7 +237,7 @@ a network address or host name std::net cannot read; std::net gives it
 INVALID_TIME = 12
 ```
 
-a text that is not RFC 3339, or fields that name no date and time; std::time gives it
+a damaged date or time, or one that does not exist; std::time and std::toml give it
 
 [lib/std/error.cove:89](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L89)
 
@@ -267,7 +267,7 @@ a text that is not pairs of hexadecimal digits; [`std::encoding`](encoding.md) g
 INVALID_ESCAPE = 15
 ```
 
-an escape that does not exist or is damaged; std::json and [`std::encoding`](encoding.md) give it
+an unknown or damaged escape; std::json, std::toml and [`std::encoding`](encoding.md) give it
 
 [lib/std/error.cove:92](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L92)
 
@@ -277,7 +277,7 @@ an escape that does not exist or is damaged; std::json and [`std::encoding`](enc
 INVALID_SYNTAX = 16
 ```
 
-a byte that the grammar does not allow in its place; std::json and std::csv give it
+a byte the grammar does not allow there; std::json, std::csv and std::toml give it
 
 [lib/std/error.cove:93](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L93)
 
@@ -287,7 +287,7 @@ a byte that the grammar does not allow in its place; std::json and std::csv give
 UNEXPECTED_END = 17
 ```
 
-a text that ends inside a value; std::json and std::csv give it
+a text that ends inside a value; std::json, std::csv and std::toml give it
 
 [lib/std/error.cove:94](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L94)
 
@@ -297,7 +297,7 @@ a text that ends inside a value; std::json and std::csv give it
 TOO_DEEP = 18
 ```
 
-more levels of nesting than the reader or writer allows; std::json gives it
+more levels of nesting than the reader or writer allows; std::json and std::toml give it
 
 [lib/std/error.cove:95](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L95)
 
@@ -307,7 +307,7 @@ more levels of nesting than the reader or writer allows; std::json gives it
 DUPLICATE_KEY = 19
 ```
 
-an object that has a key twice, or a header a name; std::json and std::csv give it
+a key, table or column that is there twice; std::json, std::csv and std::toml give it
 
 [lib/std/error.cove:96](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L96)
 
@@ -317,7 +317,7 @@ an object that has a key twice, or a header a name; std::json and std::csv give 
 WRONG_TYPE = 20
 ```
 
-a value that is not of the type asked for; std::json gives it
+a value that is not of the type asked for; std::json and std::toml give it
 
 [lib/std/error.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L97)
 

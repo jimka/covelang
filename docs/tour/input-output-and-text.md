@@ -65,6 +65,17 @@ csv::Error e = r.finish();
 
 `csv::Reader::from(file, buffer, fields)` reads a file of any size through a buffer. [The guide](../std/csv.md) has the details.
 
+- **TOML:** `import std::toml { Document, Value };` reads a configuration into a tree. Each value knows its place in the text, for a message with the line:
+
+```cove
+Document doc, toml::Error e = Document::parse(text);
+defer doc.free();
+
+const Value *port = doc.root()?.find("server.port");    // null when it is missing, or when parse failed
+```
+
+`port.as_int()` gives the number, then an `Error` when it is of another type ([std::toml](../std/toml.md)).
+
 - **Command-line arguments:** `import std::cli { Args, Arg };` gives `Args`, a walk over `main`'s arguments: `Args args = Args::make(argc, argv); Arg arg; while (args.next(&arg))` gives each one, `arg.is_option` tells `-v` or `--release` from a file name, and `Str value, bool given = args.value();` takes an option's value. `std::cli::parser` reads a command line you declare instead: an array of items, such as `Item::option("-n --times", &times)`. Its `Parser` stores the values, words the messages and prints the help. [The reference](../std/cli.md) has the details.
 
 Next: [Memory, containers and algorithms](memory-containers-and-algorithms.md)
