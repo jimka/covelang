@@ -327,3 +327,13 @@ All of these are tested by `tests/diagnostics`. `n` is a `size_t`, `i` an `int`,
 [^scanf]: Leaving `scanf` out would take a line of code and would leave a class of undefined behaviour silent. Clang's findings for it have the same texts and ranges.
 
 [^search]: The search counted conversions with a regular expression and was read by hand where the numbers differed. Those lines were functions of the tests' own that are named like a format function, two fragments in `docs/std/fmt.md` that show a format alone, and calls whose arguments hold a `<A, B>` that the script split. It does not see types, and it skipped formats with `PRI…` macros or `$`.
+
+## Implementation Notes
+
+- **Size.** `src/` grows by 255 lines of code net, 378 with comments and blank lines, against the budget of 230 and 340. The first working version had 282 and 407 and was simplified. The lines the plan did not foresee are the ones below.
+- **`__FILE__`, `__LINE__`, `__func__` and `__DATE__`.** Cove has no type for a name that only the C compiler knows, so by the plan every `printf("%s:%d", __FILE__, __LINE__)` would have got a "cannot tell" warning. Such a name is written into the question as `__typeof__(name)`, so clang judges it, and the message takes clang's name of its type, the `aka` one where clang gives it.
+- **`nullptr`.** `c_declaration` spelled the type of `nullptr` as `int`, which made `%p` with `nullptr` a false error. It is `__typeof__(nullptr)` now, for every question.
+- **`FormatCall`** holds the C of the callee up to the format (`callee`) in place of the attribute's `kind`: `note_format` knows how the call is written, so nothing later asks what kind of callee it was. The callee is a function pointer with the attribute, since clang merges the attributes of two block-scope declarations of one name.
+- **`-Wformat`** is turned on by a pragma after the headers, not in `WARNING_FLAGS`, so that no pragma of a header turns it off.
+- **Spec and tests.** `Type::method(&x, ...)` of the plan's grid is `Trait::method(&x, ...)`, the only such form Cove has. A named argument can name the format only when nothing follows it, so its row has a missing argument in place of a wrong type and an unused one. A call that leaves a default for one of the format's arguments, which only a function without `...` can have, is left to the C compiler.
+- **Messages** name a struct as `describe_type` does everywhere, `'struct Str'`, where the plan writes `'Str'`.
