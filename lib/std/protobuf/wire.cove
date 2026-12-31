@@ -1,0 +1,209 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * The numbers of Protocol Buffers' binary format. A varint holds 7 bits a byte, lowest first, and the top bit is set in
+ * every byte but the last. `read_varint` and `write_varint` read and write one, and `zigzag` makes a negative number
+ * short. They are for code that knows its schema; other programs use `std::protobuf`.
+ *
+ * Example:
+ * ```cove
+ * import std::protobuf::wire;
+ * import std::types { size_t, uint64_t };
+ *
+ * // The bytes of a varint field: its tag, whose wire type 0 is that of varints, and its value.
+ * size_t field_size(uint64_t number, uint64_t value) {
+ *     return wire::varint_size(number << 3) + wire::varint_size(value);
+ * }
+ * ```
+ *
+ * See: [the std::protobuf guide](https://covelang.org/std/protobuf/),
+ * [std::protobuf::wire](https://covelang.org/api/std/protobuf/wire/).
+ */
+import std::types { size_t, int64_t, uint32_t, uint64_t };
+
+// Importers get the types of the API.
+export { size_t, int64_t, uint64_t };
+
+enum : size_t {
+    MAX_VARINT = 10,    // the bytes of the longest varint: 64 bits, 7 a byte
+};
+
+/**
+ * Reads a varint. One that is longer than it need be is right, as `80 00` for 0 is.
+ *
+ * Parameters:
+ * - `p`: its first byte, at most `end`.
+ * - `end`: the end of the bytes that may be read.
+ *
+ * Returns:
+ * - `const char *`: the byte after it; null when `end` comes first, or when it has more than 10 bytes or 64 bits.
+ * - `uint64_t`: the number; 0 beside a null.
+ *
+ * Cost:
+ * Two compares and a load for a number below 128; for each further byte, a load, a shift, an or and three compares.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::protobuf::wire;
+ * import std::string { Str };
+ * import std::types { uint64_t };
+ *
+ * Str bytes = "\x96\x01";
+ * const char *after, uint64_t value = wire::read_varint(bytes.data, bytes.data + bytes.len);
+ * assert(after == bytes.data + 2 && value == 150);
+ *
+ * const char *cut, uint64_t none = wire::read_varint(bytes.data, bytes.data + 1);
+ * assert(cut == nullptr && none == 0);
+ * ```
+ */
+[[gnu::always_inline]] inline (const char *, uint64_t) read_varint(const char *p, const char *end) {
+    // Always inlined, since clang declines it on `inline` alone and reading is then 1.4 times slower. A caller cannot
+    // force it with [[inline]] in the condition of a `while`. The first byte has a path of its own before the loop, as
+    // most tags, lengths and numbers have one. Unrolled forms, and one that reads 8 bytes at a time, were slower on
+    // real messages.
+    if (__builtin_expect(p < end && (unsigned char)*p < 0x80, 1)) {
+        return p + 1, (uint64_t)*p;
+    }
+
+    if (p >= end) {
+        return nullptr, 0;
+    }
+
+    uint64_t value = *p & 0x7F;
+    p++;
+
+    for (uint32_t shift = 7; p < end && shift < 7 * MAX_VARINT; shift += 7) {    // 7: the bits of a byte
+        uint64_t byte = (unsigned char)*p;
+        p++;
+        value |= (byte & 0x7F) << shift;
+
+        if (byte < 0x80) {
+            if (shift == 63 && byte > 1) {    // the tenth byte holds only the 64th bit
+                break;
+            }
+
+            return p, value;
+        }
+    }
+
+    return nullptr, 0;
+}
+
+/**
+ * How many bytes `write_varint` writes for a number.
+ *
+ * Parameters:
+ * - `value`: the number.
+ *
+ * Returns:
+ * - `size_t`: 1 to `MAX_VARINT`.
+ *
+ * Cost:
+ * A count of leading zeros, a multiply, two adds and a shift, and no branch.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::protobuf::wire;
+ *
+ * assert(wire::varint_size(127) == 1);
+ * assert(wire::varint_size(128) == 2);
+ * ```
+ */
+inline size_t varint_size(uint64_t value) {
+    size_t top = 63 - (size_t)__builtin_clzll(value | 1);    // the place of the highest bit, 0 to 63
+
+    return (top * 9 + 73) / 64;    // top / 7 + 1 for every top of a 64-bit number, without a division
+}
+
+/**
+ * Writes a number as a varint, in its shortest form.
+ *
+ * Parameters:
+ * - `out`: where it goes, with room for `varint_size(value)` bytes; `MAX_VARINT` is always enough. It is not checked,
+ *   since a caller makes room for a whole field or message at once.
+ * - `value`: the number.
+ *
+ * Returns:
+ * - `char *`: the byte after it.
+ *
+ * Cost:
+ * A compare, a store and a shift for each byte.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::protobuf::wire;
+ *
+ * char bytes[wire::MAX_VARINT];
+ * char *end = wire::write_varint(bytes, 150);
+ *
+ * assert(end == bytes + 2);
+ * assert(bytes[0] == '\x96' && bytes[1] == '\x01');
+ * ```
+ */
+inline char *write_varint(char *out, uint64_t value) {
+    while (value >= 0x80) {    // more than the 7 bits of one byte
+        *out = (char)(value | 0x80);
+        out++;
+        value >>= 7;
+    }
+
+    *out = (char)value;
+
+    return out + 1;
+}
+
+/**
+ * Codes a signed number so that one near 0 is small: 0, -1, 1, -2 become 0, 1, 2, 3. The `.proto` types `sint32` and
+ * `sint64` are written so. A plain `int32` below 0 takes 10 bytes.
+ *
+ * Parameters:
+ * - `value`: the number.
+ *
+ * Returns:
+ * - `uint64_t`: the coded number, which `unzigzag` turns back; below 2^32 for a `value` that fits an `int32_t`.
+ *
+ * Cost:
+ * Two shifts and an exclusive or.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::protobuf::wire;
+ *
+ * assert(wire::zigzag(-3) == 5);
+ * assert(wire::varint_size(wire::zigzag(-3)) == 1);
+ * ```
+ */
+inline uint64_t zigzag(int64_t value) {
+    return (uint64_t)value << 1 ^ (uint64_t)(value >> 63);    // 63: the sign in every bit
+}
+
+/**
+ * Undoes `zigzag`.
+ *
+ * Parameters:
+ * - `value`: the coded number.
+ *
+ * Returns:
+ * - `int64_t`: the signed number.
+ *
+ * Cost:
+ * A shift, an and, a negation and an exclusive or.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::protobuf::wire;
+ *
+ * assert(wire::unzigzag(5) == -3);
+ * assert(wire::unzigzag(wire::zigzag(-3)) == -3);
+ * ```
+ */
+inline int64_t unzigzag(uint64_t value) {
+    return (int64_t)(value >> 1 ^ -(value & 1));
+}

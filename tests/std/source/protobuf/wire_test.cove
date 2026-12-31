@@ -1,0 +1,80 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::protobuf::wire: varints of every length, those that are wrong, and zigzag.
+import std::protobuf::wire;
+import std::string { Str };
+import std::test;
+import std::types;
+
+/** Checks that `value` is written in `size` bytes, and that they give it back, but not one byte fewer. */
+static void check_round_trip(uint64_t value, size_t size) {
+    char bytes[wire::MAX_VARINT];
+    const char *end = wire::write_varint(bytes, value);
+    test::checkf(end == bytes + size, "%lx takes %zu bytes, not %zu", value, (size_t)(end - bytes), size);
+    test::equal(wire::varint_size(value), size);
+
+    const char *after, uint64_t back = wire::read_varint(bytes, end);
+    test::checkf(after == end && back == value, "%lx reads back as %lx", value, back);
+
+    after, back = wire::read_varint(bytes, bytes + sizeof(bytes));    // what comes after it does not matter
+    test::check(after == end && back == value);
+
+    for (size_t len = 0; len < size; len++) {
+        after, back = wire::read_varint(bytes, bytes + len);
+        test::checkf(after == nullptr && back == 0, "%lx cut to %zu bytes", value, len);
+    }
+}
+
+[[test]] void varints_of_every_length_read_back() {
+    check_round_trip(0, 1);
+    check_round_trip(UINT64_MAX, 10);
+
+    for (size_t size = 1; size < wire::MAX_VARINT; size++) {
+        uint64_t next = (uint64_t)1 << 7 * size;    // the first number of size + 1 bytes
+        check_round_trip(next - 1, size);
+        check_round_trip(next, size + 1);
+        check_round_trip(next + 1, size + 1);
+    }
+}
+
+[[test]] void a_varint_is_read_as_the_format_says() {
+    static const struct {
+        Str bytes;
+        size_t len;    // the bytes read, 0 for a wrong or cut varint
+        uint64_t value;
+    } ROWS[] = {
+        { "\x96\x01", 2, 150 },
+        { "\x80\x00", 2, 0 },    // longer than it need be
+        { "\x81\x80\x80\x00", 4, 1 },
+        { "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01", 10, UINT64_MAX },
+        { "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x02", 0, 0 },    // a 65th bit
+        { "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x7F", 0, 0 },
+        { "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x81\x01", 0, 0 },    // an eleventh byte
+        { "\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x00", 0, 0 },
+        { "", 0, 0 },
+    };
+
+    for (size_t i = 0; i < sizeof(ROWS) / sizeof(ROWS[0]); i++) {
+        Str bytes = ROWS[i].bytes;
+        const char *after, uint64_t value = wire::read_varint(bytes.data, bytes.data + bytes.len);
+        test::checkf(after == (ROWS[i].len == 0 ? nullptr : bytes.data + ROWS[i].len), "row %zu", i);
+        test::equal(value, ROWS[i].value);
+    }
+}
+
+[[test]] void zigzag_puts_small_numbers_first() {
+    static const struct {
+        int64_t value;
+        uint64_t coded;
+    } ROWS[] = {
+        { 0, 0 }, { -1, 1 }, { 1, 2 }, { -2, 3 }, { INT32_MAX, 0xFFFFFFFE }, { INT32_MIN, 0xFFFFFFFF },
+        { INT64_MAX, UINT64_MAX - 1 }, { INT64_MIN, UINT64_MAX },
+    };
+
+    for (size_t i = 0; i < sizeof(ROWS) / sizeof(ROWS[0]); i++) {
+        test::equal(wire::zigzag(ROWS[i].value), ROWS[i].coded);
+        test::equal(wire::unzigzag(ROWS[i].coded), ROWS[i].value);
+    }
+}
