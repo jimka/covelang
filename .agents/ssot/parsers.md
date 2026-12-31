@@ -60,6 +60,7 @@ Departures from the convention in plan `std-json` (2026-12-31), not the user's a
 | The tree is built over the reader | Built directly, over shared scanning code | Measured 1.2 to 1.7 times as fast |
 | `enter(kind)` | `enter_object()` and `enter_array()` | Only two kinds can be entered |
 | The program skips what it does not want | `key()` and `item()` skip it | A forgotten `skip()` would misread the document |
+| `key()` and `item()` | `key(level)` and `item(level)`, with the level that `enter_object()` or `enter_array()` gave | A loop that is left early would else go on inside the nested value (plan `json-loop-levels`; that the level is required is the user's decision) |
 | `finish()` checks that nothing is left | It reads the rest | Unread values are not an error of the document |
 | A number's value is a field | `as_int()`, `as_uint()`, `as_double()` convert on request | Up to 1.27 times as fast on canada.json |
 | `position()` on the reader | `Str::line_and_column(offset)`, for every parser | A tree and the other parsers need the same |
@@ -79,7 +80,7 @@ Speed rules that hold for the other parsers:
 
 Other findings:
 
-- A program that leaves the loop of a nested value early goes on inside it. A reader with nested values must say so, and show how to read the rest first.
+- A program that leaves the loop of a nested value early would go on inside it. So a reader of nested values takes the level in a loop's call, and reads the rest of the deeper values first (plan `json-loop-levels`). Mark the function that reads the rest `gnu::cold`, and keep its test to one compare.
 - A writer that measures a text and then writes it must say what holds when the text lies in its output's memory.
 - Error codes for the grammar are shared: `INVALID_SYNTAX`, `INVALID_ESCAPE`, `UNEXPECTED_END`, `TOO_DEEP`, `DUPLICATE_KEY`, `WRONG_TYPE` ([Errors](errors.md)).
 - A chain of `?.` cannot end in a method with several results, so a tree's typed reads need a test for null before them.
