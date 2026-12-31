@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 /**
- * UTF-8 over byte strings, with `Utf8` as the checked type: `validate` makes one, `count` counts its code points, and
- * `decode` and `encode` convert one code point. Valid means Unicode's well-formed byte sequences (Unicode 15.0,
- * Table 3-7).
+ * UTF-8 over byte strings, with `Utf8` as the checked type: `validate` makes one, and `is_valid` only says whether it
+ * could. `count` counts the code points of one, and `decode` and `encode` convert one code point. Valid means Unicode's
+ * well-formed byte sequences (Unicode 15.0, Table 3-7).
  *
  * Example:
  * ```cove
@@ -25,7 +25,8 @@
 
 // Its thin functions are `inline` (spec 7.5).
 import std::libc::stddef { size_t };
-import std::libc::stdint { uint32_t };
+import std::libc::stdint { uint32_t, uint64_t };
+import std::libc::string as cstring { memcpy };    // `as`, since std::string binds `string`
 import std::ops;
 import std::string { Str, AsStr };
 import std::slice { Slice };
@@ -245,6 +246,51 @@ inline (uint32_t, size_t) decode(Str s) {
     }
 
     return (Utf8){ .bytes = s }, true;
+}
+
+/**
+ * Whether a text is valid UTF-8, for a caller that needs no `Utf8` and no place. It is fastest for the short texts that
+ * are only ASCII, as most names and values in a document are.
+ *
+ * Parameters:
+ * - `text`: the bytes to check; may be empty.
+ *
+ * Returns:
+ * - `bool`: whether all of them are valid.
+ *
+ * Cost:
+ * O(n) in `text`'s bytes: a load and an or per 8, and a `validate` for a text with a byte outside ASCII.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::text::utf8;
+ *
+ * assert(utf8::is_valid("Zoë"));
+ * assert(!utf8::is_valid("Zo\xeb"));    // `ë` in Latin-1, not in UTF-8
+ * ```
+ */
+inline bool is_valid(Str text) {
+    uint64_t seen = 0;
+    size_t i = 0;
+
+    for (; text.len - i >= sizeof(seen); i += sizeof(seen)) {
+        uint64_t word;
+        memcpy(&word, text.data + i, sizeof(word));
+        seen |= word;
+    }
+
+    for (; i < text.len; i++) {
+        seen |= (unsigned char)text.data[i];
+    }
+
+    if ((seen & 0x8080808080808080) == 0) {    // the top bit of each byte: only ASCII
+        return true;
+    }
+
+    _, bool valid = validate(text);
+
+    return valid;
 }
 
 /**

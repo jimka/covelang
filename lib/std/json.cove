@@ -1783,39 +1783,6 @@ static inline char *write_quoted(char *out, Str text) {
 }
 
 /**
- * Whether a text is UTF-8.
- *
- * Parameters:
- * - `text`: the text.
- *
- * Returns:
- * - `bool`: whether it is.
- *
- * Cost:
- * O(n) in `text`'s bytes: a load and an or per 8, and a `utf8::validate` for a text with a byte outside ASCII.
- */
-static inline bool is_utf8(Str text) {
-    uint64_t seen = 0;
-    size_t i = 0;
-
-    for (; text.len - i >= 8; i += 8) {    // 8: the bytes _read_eight reads
-        seen |= fmt::_read_eight(text.data + i);
-    }
-
-    for (; i < text.len; i++) {
-        seen |= (unsigned char)text.data[i];
-    }
-
-    if ((seen & 0x8080808080808080) == 0) {    // the top bit of each byte: only ASCII
-        return true;
-    }
-
-    _, bool valid = utf8::validate(text);
-
-    return valid;
-}
-
-/**
  * A writer of one JSON document into a `string::Builder`. It writes the commas, colons, quotes and line breaks, and
  * escapes texts. Each object and array is opened by a `begin_` function and closed by the `end_` function of its kind,
  * and in an object each value follows a `key`. A call in a wrong order is a mistake and fails an `assert`.
@@ -2275,7 +2242,7 @@ impl Writer {
      * ```
      */
     void key(Str name) {
-        if (!is_utf8(name)) {
+        if (!utf8::is_valid(name)) {
             self._out.fail(error::from_std(error::INVALID_ENCODING));
         }
 
@@ -2322,7 +2289,7 @@ impl Writer {
      * ```
      */
     void write_str(Str text) {
-        if (!is_utf8(text)) {
+        if (!utf8::is_valid(text)) {
             self._out.fail(error::from_std(error::INVALID_ENCODING));
         }
 
