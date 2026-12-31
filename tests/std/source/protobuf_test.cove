@@ -2,14 +2,14 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::protobuf's API (docs/std/protobuf.md): Reader and cut_delimited. The messages are copied into blocks of
+// std::protobuf's API (docs/std/protobuf.md): Reader, cut_delimited and Writer. The messages are copied into blocks of
 // their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
 import std::error {
     Error, INVALID_ENCODING, INVALID_SYNTAX, OUT_OF_MEMORY, OUT_OF_RANGE, STD, TOO_DEEP, UNEXPECTED_END, WRONG_TYPE
 };
 import std::list { List };
 import std::mem;
-import std::protobuf { Reader, WireType, EGROUP, I32, I64, LEN, MAX_DEPTH, MAX_NUMBER, SGROUP, VARINT };
+import std::protobuf { Reader, Writer, WireType, EGROUP, I32, I64, LEN, MAX_DEPTH, MAX_NUMBER, SGROUP, VARINT };
 import std::protobuf::wire;
 import std::string { Str, Builder };
 import std::test;
@@ -655,4 +655,607 @@ static void check_nested_messages(size_t depth) {
 
     Str message, Str rest, Error e = protobuf::cut_delimited((Str){});
     test::check(message == "" && rest == "" && e.is(UNEXPECTED_END, STD));
+}
+
+/** Checks that a writer wrote `expected`, and without a failure. */
+static void check_written(Writer *w, const Builder *out, Str expected) {
+    Error e = w.finish();
+    test::checkf(!e.failed(), "%s", e.message());
+    test::check(out.as_str() == expected);
+}
+
+/** Checks one integer through every function that writes one, and the bits of a float and a double, for `number`. */
+static void check_number(uint32_t number, uint64_t value) {
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    float narrow;
+    double wide;
+    memcpy(&narrow, &value, sizeof(narrow));
+    memcpy(&wide, &value, sizeof(wide));
+    w.write_int32(number, (int32_t)value);
+    w.write_int64(number, (int64_t)value);
+    w.write_uint32(number, (uint32_t)value);
+    w.write_uint64(number, value);
+    w.write_sint32(number, (int32_t)value);
+    w.write_sint64(number, (int64_t)value);
+    w.write_bool(number, value != 0);
+    w.write_fixed32(number, (uint32_t)value);
+    w.write_fixed64(number, value);
+    w.write_sfixed32(number, (int32_t)value);
+    w.write_sfixed64(number, (int64_t)value);
+    w.write_float(number, narrow);
+    w.write_double(number, wide);
+    test::succeeded(w.finish());
+
+    Reader r = Reader::over(out.as_str());
+    test::check(r.field(0) && r.take_int32() == (int32_t)value && r.take_int64() == (int32_t)value);
+    test::check(r.field(0) && r.take_int64() == (int64_t)value);
+    test::check(r.field(0) && r.take_uint32() == (uint32_t)value && r.take_uint64() == (uint32_t)value);
+    test::check(r.field(0) && r.take_uint64() == value);
+    test::check(r.field(0) && r.take_sint32() == (int32_t)value);
+    test::check(r.field(0) && r.take_sint64() == (int64_t)value);
+    test::check(r.field(0) && r.take_bool() == (value != 0));
+    test::check(r.field(0) && r.take_fixed32() == (uint32_t)value);
+    test::check(r.field(0) && r.take_fixed64() == value);
+    test::check(r.field(0) && r.take_sfixed32() == (int32_t)value);
+    test::check(r.field(0) && r.take_sfixed64() == (int64_t)value);
+    test::check(r.field(0));
+    float narrow_back = r.take_float();
+    test::check(memcmp(&narrow_back, &narrow, sizeof(narrow)) == 0);
+    test::check(r.field(0) && r.number == number);
+    double wide_back = r.take_double();
+    test::check(memcmp(&wide_back, &wide, sizeof(wide)) == 0);
+    check_end(&r, 0, out.len(), "numbers");
+}
+
+[[test]] void every_number_reads_back() {
+    static const uint64_t VALUES[] = { 0, 1, UINT64_MAX, INT32_MAX, (uint64_t)INT32_MIN, UINT32_MAX, INT64_MAX,
+                                       (uint64_t)INT64_MIN };
+    static const uint32_t NUMBERS[] = { 1, 15, 16, MAX_NUMBER };
+
+    for (size_t i = 0; i < sizeof(VALUES) / sizeof(VALUES[0]); i++) {
+        for (size_t k = 0; k < sizeof(NUMBERS) / sizeof(NUMBERS[0]); k++) {
+            check_number(NUMBERS[k], VALUES[i]);
+        }
+    }
+
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    w.write_int32(1, 150);
+    w.write_int32(MAX_NUMBER, 0);    // a 0 is written like any other
+    check_written(&w, &out, "\x08\x96\x01\xF8\xFF\xFF\xFF\x0F\x00");
+}
+
+/** Writes `depth` messages in each other, the innermost with `size` bytes in it, and reads them back. */
+static void check_bodies(size_t depth, size_t size) {
+    static char bytes[(1 << 21) + 8];    // the longest body below
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    out.append("kept");    // what the builder holds already stays
+
+    for (size_t i = 0; i < depth; i++) {
+        w.begin_message(1);
+    }
+
+    w.write_raw((Str){ bytes, size });
+    size_t len = size;
+
+    for (size_t i = 0; i < depth; i++) {
+        w.end_message();
+        len += 1 + wire::varint_size(len);
+    }
+
+    w.write_bool(2, true);
+    test::succeeded(w.finish());
+    test::equal(out.len(), 4 + len + 2);    // so each length has its shortest form
+    test::check(out.as_str().starts_with("kept"));
+
+    Reader r = Reader::over(out.as_str()[4:]);
+    Str inside = "";
+
+    for (size_t i = 0; i < depth; i++) {
+        test::check(r.field(i) && r.number == 1);
+        inside = r.take_bytes();
+        test::equal(r.enter(), i + 1);
+    }
+
+    test::check(inside.len == size && inside == (Str){ bytes, size });
+    r = Reader::over(out.as_str()[4:]);
+    test::check(r.field(0) && r.field(0) && r.number == 2 && r.take_bool());
+    check_end(&r, 0, len + 2, "bodies");
+}
+
+[[test]] void bodies_of_every_length_read_back() {
+    for (size_t depth = 1; depth <= 3; depth += 2) {
+        for (size_t size = 0; size <= 300; size++) {
+            check_bodies(depth, size);
+        }
+
+        for (size_t size = (1 << 14) - 8; size <= (1 << 14) + 2; size++) {    // from where a length takes 3 bytes
+            check_bodies(depth, size);
+        }
+
+        for (size_t size = (1 << 21) - 2; size <= (1 << 21) + 2; size++) {    // and 4
+            check_bodies(depth, size);
+        }
+    }
+}
+
+[[test]] void packed_runs_read_back() {
+    static const size_t COUNTS[] = { 0, 1, 1000 };
+
+    for (size_t i = 0; i < sizeof(COUNTS) / sizeof(COUNTS[0]); i++) {
+        int32_t count = (int32_t)COUNTS[i];
+        Builder out = {};
+        defer out.free();
+        Writer w = Writer::over(&out);
+        w.begin_packed(1);
+
+        for (int32_t k = 0; k < count; k++) {
+            w.write_sint32(1, k * 7 - 100);    // of one and two bytes
+        }
+
+        w.end_packed();
+        w.begin_packed(2);
+
+        for (int32_t k = 0; k < count; k++) {
+            w.write_double(2, k * 0.5);
+        }
+
+        w.end_packed();
+        w.begin_packed(3);
+
+        for (int32_t k = 0; k < count; k++) {
+            w.write_fixed32(3, (uint32_t)k);
+        }
+
+        w.end_packed();
+        test::succeeded(w.finish());
+        test::check(count != 0 || out.as_str() == "\x0A\x00\x12\x00\x1A\x00");
+
+        Reader r = Reader::over(out.as_str());
+        int32_t seen[4] = {};
+
+        while (r.field(0)) {
+            uint32_t number = r.number;
+
+            while (r.item(number == 1 ? VARINT : number == 2 ? I64 : I32)) {
+                int32_t k = seen[number]++;
+                test::check(number == 1 ? r.take_sint32() == k * 7 - 100
+                            : number == 2 ? r.take_double() == k * 0.5
+                                          : r.take_fixed32() == (uint32_t)k);
+            }
+        }
+
+        check_end(&r, 0, out.len(), "packed runs");
+        test::check(seen[1] == count && seen[2] == count && seen[3] == count);
+    }
+}
+
+[[test]] void groups_and_messages_nest_in_each_other() {
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    w.begin_group(100);
+    w.begin_message(1);
+    w.begin_group(2);
+    w.write_int32(3, 4);
+    w.end_group();
+    w.end_message();
+    w.begin_group(MAX_NUMBER);
+    w.end_group();
+    w.end_group();
+    check_written(&w, &out, "\xA3\x06\x0A\x04\x13\x18\x04\x14\xFB\xFF\xFF\xFF\x0F\xFC\xFF\xFF\xFF\x0F\xA4\x06");
+    check_every_way(out.as_str(), 0, out.len());
+}
+
+[[test]] void the_sample_is_copied_field_by_field() {
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    Reader r = Reader::over(SAMPLE);
+
+    while (r.field(0)) {
+        w.write_raw(r.skip());
+    }
+
+    check_end(&r, 0, SAMPLE.len, "copied");
+    check_written(&w, &out, SAMPLE);
+}
+
+[[test]] void arrays_of_fixed_numbers_are_written_as_bytes() {
+    double prices[] = { 1.5, 0, -2 };
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    w.write_bytes(4, string::bytes_of(prices));
+    w.write_bytes(5, (Str){});
+    test::succeeded(w.finish());
+    Reader r = Reader::over(out.as_str());
+    r.field(0);
+
+    for (size_t i = 0; i < 3; i++) {
+        test::check(r.item(I64) && r.take_double() == prices[i]);
+    }
+
+    test::check(!r.item(I64) && r.field(0) && r.take_bytes().len == 0);
+    check_end(&r, 0, out.len(), "an array");
+}
+
+/** Writes a message of 41 bytes with every kind of field, and one whose length takes two bytes when `text` is long. */
+static void write_small_message(Writer *w, Str text) {
+    w.write_int32(1, 150);
+    w.begin_message(2);
+    w.write_string(1, "pear");
+    w.write_double(2, 2.5);
+    w.begin_packed(3);
+    w.write_uint32(3, 300);
+    w.write_uint32(3, 7);
+    w.end_packed();
+    w.begin_group(4);
+    w.write_fixed32(5, 1);
+    w.end_group();
+    w.end_message();
+    w.write_bytes(6, text);
+}
+
+[[test]] void a_fixed_buffer_is_filled_to_its_last_byte() {
+    Builder whole = {};
+    defer whole.free();
+    Writer w = Writer::over(&whole);
+    write_small_message(&w, "0123456789");
+    test::succeeded(w.finish());
+    test::check(whole.len() > 32 && whole.len() < 64);
+
+    for (size_t capacity = 0; capacity <= 64; capacity++) {
+        char *block = malloc(capacity + 1);    // its exact size, for ASan; a builder keeps a byte for a terminator
+        defer free(block);
+        Builder out = Builder::over((Slice<char>){ block, capacity + 1 }, &mem::failing);
+        w = Writer::over(&out);
+        write_small_message(&w, "0123456789");
+        Error e = w.finish();
+
+        if (capacity >= whole.len()) {
+            check_written(&w, &out, whole.as_str());
+        } else {
+            test::checkf(e.is(OUT_OF_MEMORY, STD), "capacity %zu: %s", capacity, e.message());
+            test::check(out.len() <= capacity);
+        }
+    }
+}
+
+[[test]] void the_end_of_a_long_message_needs_room_for_its_length() {
+    char block[131];    // room for a tag, a length of one byte and 128 bytes, and the terminator
+    char body[128];
+    memset(body, 'x', sizeof(body));
+    Builder out = Builder::over(block, &mem::failing);
+    Writer w = Writer::over(&out);
+    w.begin_message(1);
+    w.write_raw((Str){ body, sizeof(body) });
+    test::check(!out.error().failed() && out.len() == 130);
+    w.end_message();    // whose length takes two bytes
+    test::check(w.finish().is(OUT_OF_MEMORY, STD) && out.len() == 130);
+    test::check(out.as_str()[2:] == (Str){ body, sizeof(body) });    // not moved
+
+    w.begin_message(1);    // after a failure nothing is written
+    w.write_int32(1, 1);
+    w.end_message();
+    w.begin_group(1);
+    w.end_group();
+    test::check(out.len() == 130);
+}
+
+/** Checks what one call of the writer makes the builder fail with, and that nothing is written after it. */
+static void check_refused(int which, int32_t code) {
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+
+    switch (which) {
+    case 0:
+        w.write_int32(0, 1);
+        break;
+    case 1:
+        w.write_int32(MAX_NUMBER + 1, 1);
+        break;
+    case 2:
+        w.write_bytes(0, "x");
+        break;
+    case 3:
+        w.begin_message(0);
+        w.end_message();
+        break;
+    case 4:
+        w.begin_group(MAX_NUMBER + 1);
+        w.end_group();
+        break;
+    case 5:
+        w.write_string(1, "a\xFF");
+        break;
+    case 6:
+        w.write_bytes(1, (Str){ "x", (size_t)1 << 31 });    // refused before a byte is read
+        break;
+    case 7:
+        for (size_t i = 0; i <= MAX_DEPTH; i++) {
+            w.begin_message(1);
+        }
+
+        for (size_t i = 0; i <= MAX_DEPTH; i++) {
+            w.end_message();
+        }
+
+        break;
+    case 8:
+        for (size_t i = 0; i <= MAX_DEPTH; i++) {
+            w.begin_group(1);
+        }
+
+        for (size_t i = 0; i <= MAX_DEPTH; i++) {
+            w.end_group();
+        }
+
+        break;
+    }
+
+    size_t len = out.len();
+    w.write_int32(1, 1);
+    Error e = w.finish();
+    test::checkf(e.is(code, STD), "call %d: %s", which, e.message());
+    test::equal(out.len(), len);
+}
+
+[[test]] void what_the_format_cannot_hold_is_refused() {
+    static const int32_t CODES[] = { INVALID_SYNTAX, INVALID_SYNTAX, INVALID_SYNTAX, INVALID_SYNTAX, INVALID_SYNTAX,
+                                     INVALID_ENCODING, OUT_OF_RANGE, TOO_DEEP, TOO_DEEP };
+
+    for (int i = 0; i < (int)(sizeof(CODES) / sizeof(CODES[0])); i++) {
+        check_refused(i, CODES[i]);
+    }
+}
+
+[[test]] void messages_are_written_100_deep() {
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+
+    for (size_t i = 0; i < MAX_DEPTH; i++) {
+        w.begin_message(1);
+    }
+
+    for (size_t i = 0; i < MAX_DEPTH; i++) {
+        w.end_message();
+    }
+
+    test::succeeded(w.finish());
+    Reader r = Reader::over(out.as_str());
+
+    for (size_t i = 0; i < MAX_DEPTH; i++) {
+        test::check(r.field(i) && r.enter() == i + 1);
+    }
+
+    check_end(&r, 0, out.len(), "100 messages");
+}
+
+[[test]] void begin_delimited_writes_what_cut_delimited_reads() {
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    w.begin_delimited();
+    w.write_int32(1, 1);
+    w.end_message();
+    w.begin_delimited();
+    w.write_bytes(1, SAMPLE);
+    w.write_bytes(2, SAMPLE);    // so that the length takes two bytes
+    w.end_message();
+    test::succeeded(w.finish());
+
+    Str message, Str rest, Error e = protobuf::cut_delimited(out.as_str());
+    test::succeeded(e);
+    test::check(message == "\x08\x01");
+    message, rest, e = protobuf::cut_delimited(rest);
+    test::succeeded(e);
+    test::check(message.len == 2 * (SAMPLE.len + 2) && rest == "");
+}
+
+/** Makes one of the mistakes that debug builds assert. */
+static void make_mistake(int which, Writer *w, Builder *out) {
+    switch (which) {
+    case 0:
+        w.end_message();
+        break;
+    case 1:
+        w.begin_group(1);
+        w.end_message();
+        break;
+    case 2:
+        w.begin_message(1);
+        w.write_string(1, "gone");
+        out.clear();
+        w.end_message();
+        break;
+    case 3:
+        w.end_packed();
+        break;
+    case 4:
+        w.begin_message(1);
+        w.end_group();
+        break;
+    case 5:
+        w.begin_packed(1);
+        w.write_string(1, "x");
+        break;
+    case 6:
+        w.begin_packed(1);
+        w.begin_message(1);
+        break;
+    case 7:
+        w.begin_packed(1);
+        w.begin_group(1);
+        break;
+    case 8:
+        w.begin_packed(1);
+        w.end_message();
+        break;
+    case 9:
+        w.begin_message(1);
+        w.begin_delimited();
+        break;
+    case 10:
+        w.begin_message(1);
+        (void)w.finish();    // aborts
+        break;
+    case 11:
+        w.write_bytes(1, "0123456789");
+        w.write_bytes(2, out.as_str());
+        break;
+    case 12:
+        w.write_bytes(1, "0123456789");
+        w.write_raw(out.as_str());
+        break;
+    case 13:
+        w.begin_packed(1);
+        w.write_raw("\x08\x01");
+        break;
+    case 14:
+        w.begin_packed(1);
+        w.begin_packed(1);
+        break;
+    case 15:
+        w.begin_message(1);
+        w.end_packed();
+        break;
+    case 16:
+        w.begin_group(1);
+        w.end_packed();
+        break;
+    case 17:
+        w.begin_packed(1);
+        w.end_group();
+        break;
+    case 18:
+        w.end_group();
+        break;
+    }
+}
+
+/** What a mistake's assert says. */
+static const Str MISTAKES[] = {
+    "no message, group or packed run is open",
+    "end_message() closes a message",
+    "the builder is not cleared inside one",
+    "no packed run is open",
+    "end_group() closes a group",
+    "a packed run holds only numbers",
+    "a packed run holds only numbers",
+    "a packed run holds only numbers",
+    "a packed run is ended by end_packed()",
+    "a message of a stream is inside no other",
+    "a message, group or packed run is still open",
+    "the bytes lie in the builder's memory",
+    "the bytes lie in the builder's memory",
+    "a packed run holds only numbers",
+    "a packed run holds only numbers",
+    "no packed run is open",
+    "no packed run is open",
+    "end_group() closes a group",
+    "no message, group or packed run is open",
+};
+
+/** Makes a mistake, which must fail its assert, or without asserts the builder, but for bytes of the builder's own. */
+static void check_mistake(int which) {
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+
+    if (test::debug_checks()) {
+        test::expect_abort(MISTAKES[which]);
+        make_mistake(which, &w, &out);
+
+        return;
+    }
+
+    if (which != 11 && which != 12) {
+        make_mistake(which, &w, &out);
+        test::checkf(out.error().is(INVALID_SYNTAX, STD), "mistake %d", which);    // before finish(), which finds more
+        test::check(w.finish().is(INVALID_SYNTAX, STD));
+    }
+}
+
+[[test]] void ending_no_message_is_a_mistake() {
+    check_mistake(0);
+}
+
+[[test]] void ending_a_group_as_a_message_is_a_mistake() {
+    check_mistake(1);
+}
+
+[[test]] void clearing_the_builder_inside_a_message_is_a_mistake() {
+    check_mistake(2);
+}
+
+[[test]] void ending_no_run_is_a_mistake() {
+    check_mistake(3);
+}
+
+[[test]] void ending_a_message_as_a_group_is_a_mistake() {
+    check_mistake(4);
+}
+
+[[test]] void a_text_in_a_run_is_a_mistake() {
+    check_mistake(5);
+}
+
+[[test]] void a_message_in_a_run_is_a_mistake() {
+    check_mistake(6);
+}
+
+[[test]] void a_group_in_a_run_is_a_mistake() {
+    check_mistake(7);
+}
+
+[[test]] void ending_a_run_as_a_message_is_a_mistake() {
+    check_mistake(8);
+}
+
+[[test]] void a_delimited_message_in_a_message_is_a_mistake() {
+    check_mistake(9);
+}
+
+[[test]] void finishing_an_open_message_is_a_mistake() {
+    check_mistake(10);
+}
+
+[[test]] void bytes_of_the_builders_own_are_a_mistake() {
+    check_mistake(11);
+}
+
+[[test]] void fields_of_the_builders_own_are_a_mistake() {
+    check_mistake(12);
+}
+
+[[test]] void fields_in_a_run_are_a_mistake() {
+    check_mistake(13);
+}
+
+[[test]] void a_run_in_a_run_is_a_mistake() {
+    check_mistake(14);
+}
+
+[[test]] void ending_a_message_as_a_run_is_a_mistake() {
+    check_mistake(15);
+}
+
+[[test]] void ending_a_group_as_a_run_is_a_mistake() {
+    check_mistake(16);
+}
+
+[[test]] void ending_a_run_as_a_group_is_a_mistake() {
+    check_mistake(17);
+}
+
+[[test]] void ending_no_group_is_a_mistake() {
+    check_mistake(18);
 }
