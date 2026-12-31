@@ -1,0 +1,11 @@
+import std::string { AsStr, Str };
+
+struct Name {
+    Str text;
+}
+
+impl AsStr for Name {
+    Str as_str() const {
+        return self.text;
+    }
+}

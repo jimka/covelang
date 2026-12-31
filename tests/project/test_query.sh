@@ -1408,16 +1408,18 @@ cd ..
 rm -r ordered
 
 # The calls Cove makes where no name is written, an operator of std::ops, a view's or a list's `s[i]` or `x[a:b]`, a string
-# type's view or a lookup's key form: callers and callees count them as calls, on a line of their own after the spelled
-# uses, by place, worded so that a reader opening the line does not look for the name; one on a `T` or a `K` calls
-# through the trait; refs lists them after the names as written, saying so before the line. Each row is a subject, a
-# kind and the answer's lines that start with `made.cove:` or two blanks, std's places written `std/<file>`.
+# type's view, under a `%s` too where a copy has one there, or a lookup's key form: callers and callees count them as
+# calls, on a line of their own after the spelled uses, by place, worded so that a reader opening the line does not look
+# for the name; one on a `T` or a `K` calls through the trait; refs lists them after the names as written, saying so
+# before the line. Each row is a subject, a kind and the answer's lines that start with `made.cove:` or two blanks,
+# std's places written `std/<file>`.
 cat >made.cove <<'COVE'
 import std::string { Str, String };
 import std::map { Map };
 import std::list { List, Slice };
 import std::ops;
 import std::hash;
+import std::io;
 
 struct Money {
     int cents;
@@ -1501,66 +1503,96 @@ int lists(const List<int> *constant) {
 int total(Slice<const int> items) {
     return (int)items.len;
 }
+
+void shown(const String *name, Str text) {
+    io::printf("%s %.3s %s\n", *name, *name, text);
+}
+
+void each<T>(T x) {
+    io::printf("%s\n", x);
+}
+
+void number<T>(T x) {
+    io::printf("%d\n", x);
+}
+
+void plain<T>(T x) {
+    io::printf("%s\n", x);
+}
+
+void copies(const String *name) {
+    each(*name);
+    number(1);
+    plain<const char *>("text");
+    view<Str>("text");
+}
+
+/** Never copied for a string type other than `Str`, whose text calls nothing. */
+void view<T>(T x) {
+    io::printf("%s\n", x);
+}
 COVE
 w='where no name is written (an operator, a subscript or a conversion)'
 made_rows=(
-    "String::AsStr::as_str|callers|made.cove:41:5: function strings: calls on lines 42, 43 $w"
-    "Str::Eq::equals|callers|made.cove:37:5: function same: calls through trait 'Eq' on line 38, which may call another impl
-made.cove:41:5: function strings: calls on line 43 $w"
-    "String::Key::key|callers|made.cove:33:6: function has: calls through trait 'Key' on line 34, which may call another impl
-made.cove:41:5: function strings: calls on line 45 $w"
-    "Slice::at|callers|made.cove:50:5: function slices: calls on line 56 $w"
-    "Slice::slice|callers|made.cove:50:5: function slices: calls on line 53 $w"
-    "Slice::slice_from|callers|made.cove:50:5: function slices: calls on line 54 $w
-made.cove:79:5: function lists: calls on line 81 $w"
-    "Str::at|callers|made.cove:72:5: function views: calls on line 76 $w"
-    "List::at_mut|callers|made.cove:79:5: function lists: calls on line 83 $w"
-    "List::at|callers|made.cove:79:5: function lists: calls on line 83 $w"
-    "List::AsSliceMut::as_slice_mut|callers|made.cove:79:5: function lists: calls on line 81 $w"
-    "List::AsSlice::as_slice|callers|made.cove:79:5: function lists: calls on line 83 $w"
-    "Money::Add::add|callers|made.cove:59:5: function money: calls on line 61 $w"
-    "Money::Ord::compare|callers|made.cove:59:5: function money: calls on line 63 $w"
-    "Money::Eq::equals|callers|made.cove:59:5: function money: calls on line 63
-made.cove:37:5: function same: calls through trait 'Eq' on line 38, which may call another impl
-made.cove:59:5: function money: calls on line 63 $w"
-    "strings|callees|made.cove:41:5: function strings: int strings(const String *name)
-  made.cove:29:8: function count: size_t count(Str s)
+    "String::AsStr::as_str|callers|made.cove:42:5: function strings: calls on lines 43, 44 $w
+made.cove:91:6: function shown: calls on line 92 $w
+made.cove:95:6: function each: calls through trait 'AsStr' on line 96, which may call another impl"
+    "Str::Eq::equals|callers|made.cove:38:5: function same: calls through trait 'Eq' on line 39, which may call another impl
+made.cove:42:5: function strings: calls on line 44 $w"
+    "String::Key::key|callers|made.cove:34:6: function has: calls through trait 'Key' on line 35, which may call another impl
+made.cove:42:5: function strings: calls on line 46 $w"
+    "Slice::at|callers|made.cove:51:5: function slices: calls on line 57 $w"
+    "Slice::slice|callers|made.cove:51:5: function slices: calls on line 54 $w"
+    "Slice::slice_from|callers|made.cove:51:5: function slices: calls on line 55 $w
+made.cove:80:5: function lists: calls on line 82 $w"
+    "Str::at|callers|made.cove:73:5: function views: calls on line 77 $w"
+    "List::at_mut|callers|made.cove:80:5: function lists: calls on line 84 $w"
+    "List::at|callers|made.cove:80:5: function lists: calls on line 84 $w"
+    "List::AsSliceMut::as_slice_mut|callers|made.cove:80:5: function lists: calls on line 82 $w"
+    "List::AsSlice::as_slice|callers|made.cove:80:5: function lists: calls on line 84 $w"
+    "Money::Add::add|callers|made.cove:60:5: function money: calls on line 62 $w"
+    "Money::Ord::compare|callers|made.cove:60:5: function money: calls on line 64 $w"
+    "Money::Eq::equals|callers|made.cove:60:5: function money: calls on line 64
+made.cove:38:5: function same: calls through trait 'Eq' on line 39, which may call another impl
+made.cove:60:5: function money: calls on line 64 $w"
+    "strings|callees|made.cove:42:5: function strings: int strings(const String *name)
+  made.cove:30:8: function count: size_t count(Str s)
   std/map: method Map::get: inline const V *get(L key) const
-  made.cove:33:6: function has: bool has<K: hash::Hash + ops::Eq + ops::Key<Str>>(const Map<K, int> *m, const K *k)
-  std/string: method String::AsStr::as_str: calls on lines 42, 43 $w
-  std/string: method Str::Eq::equals: calls on line 43 $w
-  std/string: method String::Key::key: calls on line 45 $w"
-    "has|callees|made.cove:33:6: function has: bool has<K: hash::Hash + ops::Eq + ops::Key<Str>>(const Map<K, int> *m, const K *k)
+  made.cove:34:6: function has: bool has<K: hash::Hash + ops::Eq + ops::Key<Str>>(const Map<K, int> *m, const K *k)
+  std/string: method String::AsStr::as_str: calls on lines 43, 44 $w
+  std/string: method Str::Eq::equals: calls on line 44 $w
+  std/string: method String::Key::key: calls on line 46 $w"
+    "has|callees|made.cove:34:6: function has: bool has<K: hash::Hash + ops::Eq + ops::Key<Str>>(const Map<K, int> *m, const K *k)
   std/map: method Map::get: inline const V *get(L key) const
-  std/ops: method Key::key: calls on line 34 $w"
-    "slices|callees|made.cove:50:5: function slices: int slices()
-  std/slice: method Slice::slice: calls on line 53 $w
-  std/slice: method Slice::slice_from: calls on line 54 $w
-  std/slice: method Slice::at: calls on line 56 $w"
-    "views|callees|made.cove:72:5: function views: int views(Str s)
-  std/string: method Str::slice: calls on line 73 $w
-  std/string: method Str::slice_from: calls on line 74 $w
-  std/string: method Str::at: calls on line 76 $w"
-    "lists|callees|made.cove:79:5: function lists: int lists(const List<int> *constant)
-  made.cove:86:5: function total: int total(Slice<const int> items)
-  std/list: method List::AsSliceMut::as_slice_mut: calls on line 81 $w
-  std/slice: method Slice::slice_from: calls on line 81 $w
-  std/list: method List::at_mut: calls on line 83 $w
-  std/list: method List::at: calls on line 83 $w
-  std/list: method List::AsSlice::as_slice: calls on line 83 $w"
-    "money|callees|made.cove:59:5: function money: int money()
-  made.cove:12:10: method Money::Eq::equals: bool equals(const Money *other) const
-  made.cove:37:5: function same: int same<T: ops::Eq>(const T *a, const T *b)
-  made.cove:24:11: method Money::Add::add: calls on line 61 $w
-  made.cove:12:10: method Money::Eq::equals: calls on line 63 $w
-  made.cove:18:9: method Money::Ord::compare: calls on line 63 $w"
-    "same|callees|made.cove:37:5: function same: int same<T: ops::Eq>(const T *a, const T *b)
-  std/ops: method Eq::equals: calls on line 38 $w"
-    "Money::Eq::equals|refs|made.cove:63:35: in money: return (x == y) + (x < y) + x.equals(&y) + same(&x, &y);
-made.cove:38:15: in same: called $w: return *a == *b;
-made.cove:43:20: in strings: called $w: int eq = *name == \"x\";
-made.cove:63:15: in money: called $w: return (x == y) + (x < y) + x.equals(&y) + same(&x, &y);"
-    "Slice::at|refs|made.cove:56:13: in slices: called $w: return s[0] + (int)part.len + (int)rest.len;"
+  std/ops: method Key::key: calls on line 35 $w"
+    "slices|callees|made.cove:51:5: function slices: int slices()
+  std/slice: method Slice::slice: calls on line 54 $w
+  std/slice: method Slice::slice_from: calls on line 55 $w
+  std/slice: method Slice::at: calls on line 57 $w"
+    "views|callees|made.cove:73:5: function views: int views(Str s)
+  std/string: method Str::slice: calls on line 74 $w
+  std/string: method Str::slice_from: calls on line 75 $w
+  std/string: method Str::at: calls on line 77 $w"
+    "lists|callees|made.cove:80:5: function lists: int lists(const List<int> *constant)
+  made.cove:87:5: function total: int total(Slice<const int> items)
+  std/list: method List::AsSliceMut::as_slice_mut: calls on line 82 $w
+  std/slice: method Slice::slice_from: calls on line 82 $w
+  std/list: method List::at_mut: calls on line 84 $w
+  std/list: method List::at: calls on line 84 $w
+  std/list: method List::AsSlice::as_slice: calls on line 84 $w"
+    "money|callees|made.cove:60:5: function money: int money()
+  made.cove:13:10: method Money::Eq::equals: bool equals(const Money *other) const
+  made.cove:38:5: function same: int same<T: ops::Eq>(const T *a, const T *b)
+  made.cove:25:11: method Money::Add::add: calls on line 62 $w
+  made.cove:13:10: method Money::Eq::equals: calls on line 64 $w
+  made.cove:19:9: method Money::Ord::compare: calls on line 64 $w"
+    "same|callees|made.cove:38:5: function same: int same<T: ops::Eq>(const T *a, const T *b)
+  std/ops: method Eq::equals: calls on line 39 $w"
+    "Money::Eq::equals|refs|made.cove:64:35: in money: return (x == y) + (x < y) + x.equals(&y) + same(&x, &y);
+made.cove:39:15: in same: called $w: return *a == *b;
+made.cove:44:20: in strings: called $w: int eq = *name == \"x\";
+made.cove:64:15: in money: called $w: return (x == y) + (x < y) + x.equals(&y) + same(&x, &y);"
+    "Slice::at|refs|made.cove:57:13: in slices: called $w: return s[0] + (int)part.len + (int)rest.len;"
 )
 # made_answer KIND SUBJECT: the answer's lines in made.cove and under a callee, std's places written `std/<file>`.
 made_answer() {

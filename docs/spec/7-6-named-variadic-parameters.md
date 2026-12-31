@@ -69,7 +69,7 @@ A call whose callee takes a `printf` or `scanf` format is checked against it. Th
 
 A call through a function pointer or by any other function-like macro is the C compiler's to check. So is a call that leaves the format, or an argument the format describes, to a default (7.15), and one of a C function that takes a struct or union by value before its format. For any other call, each of these is an error, at the argument or the conversion it is about:
 
-- an argument of a type that its conversion does not take, as clang's `-Wformat` judges it, the `int` of a `*` for a width or a precision included. `%d` does not take a `size_t`. `%s` takes a `char *`, or a `Str` as below;
+- an argument of a type that its conversion does not take, as clang's `-Wformat` judges it, the `int` of a `*` for a width or a precision included. `%d` does not take a `size_t`. `%s` takes a `char *`, or a value of a string type as below;
 - a conversion without an argument;
 - an argument that no conversion uses, which C evaluates and ignores (C23 7.23.6.1);
 - a conversion that clang does not know or calls undefined.
@@ -89,20 +89,28 @@ io::printf("%d\n", 1, 2);                         // error: no conversion uses t
 
 ### A `Str` under `%s`
 
-In a known format of `printf`'s kind, `%s` takes a `Str` of `std::string`. `Str` arguments are evaluated first, from left to right, each once, and then the others. The conversion then prints the text's bytes as `%.*s` does, so C's functions stop at a zero byte inside the text.
+In a known format of `printf`'s kind, `%s` takes a `Str` of `std::string` and a value of any other string type (8.8), such as a `String`, a `std::text::utf8::Utf8` or a type of your own that implements `AsStr`. The value goes as its `Str` view, as it does to a parameter declared `Str` (7.7).
+
+These arguments are evaluated first, from left to right, each once, and then the others. The conversion then prints the text's bytes as `%.*s` does, so C's functions stop at a zero byte inside the text.
 
 | In the format | In the C | |
 | --- | --- | --- |
 | `%s` | `%.*s` | |
 | `%-10s`, `%*s` | `%-10.*s`, `%*.*s` | flags and a width stay |
+| `%.3s`, `%-8.3s` | `%.*s`, `%-8.*s` | at most three bytes of the text |
+| `%.s` | `%.*s` | no bytes, as in C |
 | `c ? "%s\n" : "[%5s]\n"` | `c ? "%.*s\n" : "[%5.*s]\n"` | each branch is rewritten |
-| `%.3s`, `%.*s`, `%1$s` | | an error: no precision and no argument number |
+| `c ? "%.2s\n" : "%s\n"` | | an error: one length goes to both branches, so they must cut alike |
+| `%.*s`, `%1$s` | | an error: no `*` as the precision and no argument number |
 | `%ls`, `%d` | | an error: they take a `wchar_t *` and an `int` |
 
-- **Where:** the `Str` is one of the arguments of the callee's `...`, and the call is in a function body. Anywhere else it is an error, as it is under a `scanf` format and under a format that is not known. A call that Cove does not check, as one through a function pointer or of a function without `gnu::format`, passes a `Str` as the struct it is, which `%s` prints wrongly.
-- **The conversion stands whole in one literal,** and is itself written without an escape: `"%-10" "s"` and `"\x25s"` with a `Str` are errors.
-- **Only `Str`:** a `String` or another string type is an error; write `name.as_str()`.
-- **Type parameters:** in a generic function, each copy passes the argument by its own type: `io::printf("%s\n", x)` takes a `Str` in one copy and a `const char *` in another.
+- **A precision** is the most bytes to print, as for a C string, and may cut a UTF-8 character in two. One that does not fit an `int` cuts nothing.
+- **Where:** the value is one of the arguments of the callee's `...`, and the call is in a function body. Anywhere else it is an error, as it is under a `scanf` format and under a format that is not known. A call that Cove does not check, as one through a function pointer or of a function without `gnu::format`, passes the struct as it is, which `%s` prints wrongly.
+- **The conversion stands whole in one literal,** and is itself written without an escape: `"%-10" "s"` and `"\x25s"` with a `Str` or a `String` are errors.
+- **Other string types:** the value becomes `x.as_str()`, a call of the `as_str` of its impl of `AsStr`. The impl must be in scope as a method's (3.5), or the argument is the error it is for a `Str` parameter.
+- **Numbers and pointers** keep their C meaning under every conversion, also where their type implements `AsStr`: `%s` prints a `const char *` as a C string and is an error for a `long`. A pointer to a string type is an error; write `*p`.
+- **Nothing is freed.** A `String` that a call returns prints, but its memory leaks unless you keep the value in a variable and free it. An argument that changes or frees a `String` printed by the same call leaves its view invalid.
+- **Type parameters:** in a generic function, each copy passes the argument by its own type: `io::printf("%s\n", x)` takes a `Str` in one copy, a `String` in the next and a `const char *` in another. An impl of `AsStr` for a type that a type parameter decides need not be in scope in the generic's module, as for a bound's method (8.7).
 
 `io::printf("%s: %d\n", name, count)` with a `Str name` lowers to
 
@@ -111,6 +119,11 @@ In a known format of `printf`'s kind, `%s` takes a `Str` of `std::string`. `Str`
 (cove_n8_15_1__ = name, std__io__printf("%.*s: %d\n", (int)(cove_n8_15_1__.len < __INT_MAX__ ? cove_n8_15_1__.len : __INT_MAX__), cove_n8_15_1__.data, count));
 ```
 
-The temporary is declared as those of 7.4 are, and its last number is the argument's index in the call. A text longer than `INT_MAX` is cut to that length.
+The temporary is declared as those of 7.4 are, and its last number is the argument's index in the call. A text longer than `INT_MAX` is cut to that length. With a precision, its number takes the place of `__INT_MAX__`. Another string type's value is assigned as its view, so `io::printf("%.3s\n", s)` with a `String s` lowers to
+
+```c
+[[maybe_unused]] struct std__string__Str cove_n9_15_1__;
+(cove_n9_15_1__ = std__string__String__std__string__AsStr__as_str__inline__(&s), std__io__printf("%.*s\n", (int)(cove_n9_15_1__.len < 3 ? cove_n9_15_1__.len : 3), cove_n9_15_1__.data));
+```
 
 Why the lowering is C23-equivalent: the comma operator evaluates the assignments before the call (C23 6.5.18), and C leaves the order of a call's arguments open (C23 6.5.3.3), so this order is one it allows. `%.*s` takes an `int` and a pointer to characters, and writes at most that many bytes, so the text needs no zero byte at its end (C23 7.23.6.1). Each expression is evaluated once, by the assignment, so another argument that changes the variable does not change the text.

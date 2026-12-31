@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <climits>
 #include <ranges>
 #include <span>
 #include <utility>
@@ -662,17 +663,22 @@ std::string three_way_text(const Expr *call) {
            expr_text(call->args.front()) + " }), " + a + " < " + b + " ? -1 : " + a + " > " + b + ")";
 }
 
-/** Whether `arg` goes to its `%s` as a length and data in the copy being printed: a `Str` there (spec 7.6). */
-bool passes_text(const Expr *arg) {
-    return arg->under_s && is_std_str(active_instances().substituted(arg->sem));
+/** The expression whose `Str` goes to the `%s` of `arg` in the copy being printed (spec 7.6); null for none. */
+const Expr *passed_text(const Expr *arg) {
+    const ExprDetails &details = *arg->rare;
+    const SemType *type = details.text_types.empty() ? nullptr : active_instances().substituted(arg->sem);
+
+    return !details.text_types.contains(type) ? nullptr : is_std_str(type) ? arg : details.text_view;
 }
 
-/** The text of `literal`, `.*` before the `s` of each `%s` whose argument goes as a length and data (spec 7.6). */
+/** The text of `literal`, `.*` as the precision of each `%s` whose argument goes as a length and data (spec 7.6). */
 std::string format_text(const Expr &literal) {
     std::string text = literal_text(literal);
 
     for (const auto &[at, arg] : literal.rare->text_conversions | std::views::reverse) {
-        text.insert(at, passes_text(arg) ? ".*" : "");
+        if (passed_text(arg) != nullptr) {
+            text.replace(at, text.find('s', at) - at, ".*");
+        }
     }
 
     return text;
@@ -704,19 +710,22 @@ std::string call_body_text(const Expr *expr) {
     bool outer = std::exchange(active_instances().in_macro_argument, macro);
     out += receiver;
 
-    std::string held;  // the assignments to the temporaries of its `Str`s under `%s`
+    std::string held;  // the assignments to the temporaries of its texts under `%s`
     size_t written = 0;
     size_t count = expr->called->filled.empty() ? expr->args.size() : expr->called->filled.size();
 
     for (size_t i = 0; i < count; i++) {
         const Param *filled = expr->called->filled.empty() ? nullptr : expr->called->filled[i];
         const Expr *arg = filled != nullptr ? filled->default_arg : expr->args[written++];
-        std::string text = expr->rare->in_function != nullptr ? assert_condition_text(*expr) : expr_text(arg);
+        const Expr *passed = passed_text(arg);
+        std::string text = expr->rare->in_function != nullptr ? assert_condition_text(*expr)
+                                                              : expr_text(passed != nullptr ? passed : arg);
 
-        if (passes_text(arg)) {
+        if (passed != nullptr) {
             std::string name = temporary_name(expr, static_cast<int>(written) - 1);
+            std::string cut = arg->rare->text_limit == INT_MAX ? "__INT_MAX__" : std::to_string(arg->rare->text_limit);
             held += name + " = " + text + ", ";
-            text = "(int)(" + name + ".len < __INT_MAX__ ? " + name + ".len : __INT_MAX__), " + name + ".data";
+            text = "(int)(" + name + ".len < " + cut + " ? " + name + ".len : " + cut + "), " + name + ".data";
         }
 
         // A default prints away from its place, so it carries no line mark (spec 7.15).
@@ -1451,7 +1460,9 @@ std::string temporary_declarations(const std::vector<const Expr *> &exprs) {
     for (const Expr *expr : exprs) {
         // A vector operation's, each declared with its type spelled (spec 7.11).
         for (size_t level = 0; level < expr->rare->temporary_types.size(); level++) {
-            const SemType *type = expr->rare->temporary_types[level];
+            // In the copy being printed, that of an argument's text is a `Str` (spec 7.6).
+            const Expr *text = level < expr->args.size() ? passed_text(expr->args[level]) : nullptr;
+            const SemType *type = text != nullptr ? text->sem : expr->rare->temporary_types[level];
 
             if (type != nullptr) {
                 std::string name = temporary_name(expr, static_cast<int>(level));

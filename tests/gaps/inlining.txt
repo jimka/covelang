@@ -17,6 +17,19 @@ $ cove emit main.cove && grep -hB2 'add__always_inline__(int' cove-out/*.[ch]
 #line 1 "main.cove"
 [[gnu::always_inline, maybe_unused]] [[gnu::noinline]] static inline int main__add__always_inline__(int a, int b) {
 
+== inline-operator-of-c
+-- main.cove
+import std::ops;
+
+T sum<T: ops::Add>(T a, T b) {
+    [[inline]] return a + b;
+}
+
+int main() {
+    return sum(1, -1);
+}
+$ cove check main.cove
+
 == misplaced-inline
 -- main.cove
 struct S {

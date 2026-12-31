@@ -1,6 +1,9 @@
 // A method called on its receiver prints by its [[export]] name, which a local in scope would capture (spec 2.5), also
-// for an operator, `Tr::m(p)` and a bound's method in a copy; a local out of scope, `extern` or in no call's way does not.
+// for an operator, `Tr::m(p)`, a bound's method in a copy and the `as_str` of a text under `%s`; a local out of scope,
+// `extern` or in no call's way does not.
+import c "stdio.h";
 import std::ops;
+import std::string { AsStr, Str };
 
 struct Vec {
     int n;
@@ -80,6 +83,28 @@ int deferred(Vec v) {
     return sum + vec_get;
 }
 
+struct Tag {
+    Str text;
+}
+
+impl AsStr for Tag {
+    [[export("tag_text")]] Str as_str() const {
+        return self.text;
+    }
+}
+
+int in_format(Tag t) {
+    defer (void)printf("%s\n", t);
+    int tag_text = 1;
+    return printf("%s\n", t) + tag_text;
+}
+
+void never_called(Tag t) {
+    defer (void)printf("%d\n", t);
+    int tag_text = 1;
+    (void)tag_text;
+}
+
 int fine(Vec v) {
     int sum = v.get();
 
@@ -122,5 +147,5 @@ int fine(Vec v) {
 int main() {
     Vec v = { 1 };
     int sum = called(v) + parameter(v, 1) + in_own_initializer(v) + operators(v) + through_trait(v) + of_bound(&v);
-    return sum + deferred(v) + fine(v);
+    return sum + deferred(v) + in_format((Tag){}) + fine(v);
 }

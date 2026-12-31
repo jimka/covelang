@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <climits>
 
 #include "sema/check_internal.h"
 #include "sema/names.h"
@@ -49,8 +50,28 @@ bool is_known_format(const Expr *format) {
            (e->kind == ExprKind::Conditional && is_known_format(e->lhs) && is_known_format(e->rhs));
 }
 
-/** Pass `arg` of `noted` as a length and data in each copy where it is a `Str`, for the `s` at `at` of `literal`. */
-void pass_as_text(const FormatCall &noted, Expr *arg, Expr *literal, size_t at) {
+/**
+ * The most bytes a `%s` prints with `precision`, its text from the `.` to the `s`: INT_MAX without one, or where the
+ * number does not fit an `int`, and 0 for a lone `.` (C23 7.23.6.1); none for one that is no number.
+ */
+std::optional<int> precision_limit(std::string_view precision) {
+    if (precision.empty()) {
+        return INT_MAX;
+    }
+
+    int limit = 0;
+    const char *last = precision.data() + precision.size();
+    auto [end, status] = std::from_chars(precision.data() + 1, last, limit);
+    limit = status == std::errc::result_out_of_range ? INT_MAX : limit;
+
+    return end == last ? std::optional(limit) : std::nullopt;
+}
+
+/**
+ * Pass `arg` of `noted` as a length of at most `limit` and data where its type is `type`, for the conversion of
+ * `literal` whose precision, or else `s`, is at `at`.
+ */
+void pass_as_text(const FormatCall &noted, Expr *arg, const SemType *type, int limit, Expr *literal, size_t at) {
     std::vector<const SemType *> &types = noted.call->rare.edit().temporary_types;
 
     // First, as the `typeof` of a `??` that holds the call names its temporaries.
@@ -61,7 +82,8 @@ void pass_as_text(const FormatCall &noted, Expr *arg, Expr *literal, size_t at) 
 
     types.resize(noted.call->args.size());
     types[static_cast<size_t>(std::ranges::find(noted.call->args, arg) - noted.call->args.begin())] = arg->sem;
-    arg->under_s = true;
+    arg->rare.edit().text_types.insert(type);
+    arg->rare.edit().text_limit = limit;
     literal->rare.edit().text_conversions[at] = arg;
 }
 
@@ -121,7 +143,7 @@ std::string Checker::format_type(const SemType *type) {
  * Record `call`, whose arguments fit `function`, the callee's type after `skipped` parameters, if it has a format: that
  * of the `gnu::format` of its `declaration`, or for a C function with `...` its last parameter where that points to
  * `char`, as libclang knows whether that is one. Where a type parameter decides an argument's type, each copy is
- * judged.
+ * judged. An argument that a `%s` may take as a text gets its `text_view`.
  */
 void Checker::note_format(Expr *call, const SemType &function, size_t skipped, const Decl *declaration) {
     const Attribute *own = declaration != nullptr ? format_attribute(declaration->attrs) : nullptr;
@@ -155,6 +177,7 @@ void Checker::note_format(Expr *call, const SemType &function, size_t skipped, c
 
     // Only an argument of `...` may become two.
     noted.statement = function.variadic && first == function.params.size() + 1 ? _at.statement : nullptr;
+    noted.place = call_place();
 
     auto depends = [](const Expr *arg) { return arg->sem != nullptr && holds_param(arg->sem); };
 
@@ -163,7 +186,16 @@ void Checker::note_format(Expr *call, const SemType &function, size_t skipped, c
         return;
     }
 
+    // Made now, as a copy is judged only after the uses of its body are listed (find_copies).
+    for (Expr *arg : call->args | std::views::drop(noted.statement != nullptr ? noted.first : call->args.size())) {
+        if (depends(arg) || (!is_std_str(arg->sem) && format_type(arg->sem) == RECORD)) {
+            Expr *view = arg->rare.edit().text_view = made_expr(ExprKind::Call, arg->loc);
+            view->lhs = made_member(arg, "as_str", call->loc);
+        }
+    }
+
     if (std::ranges::any_of(call->args.get() | std::views::drop(noted.first), depends)) {
+        _judged.emplace(noted.place.inlined, false);
         add_copy_need({.loc = call->loc, .format = noted});
     } else {
         _format_calls[_at.module].push_back(noted);
@@ -230,7 +262,7 @@ void Checker::add_format_call(const FormatCall &noted, FormatQuestion &question)
  * The place and the message of `found`, clang 20's finding about a format of `question`, by its fixed text and its
  * ranges, the last of which is the conversion's. One about an argument stands there, but one about a width or a
  * precision at its `*`, with the argument's range first. None for an argument whose type Cove cannot tell,
- * and for a `Str` under a `%s` that takes it, which is recorded for the printer (pass_as_text).
+ * and for a value of a string type under a `%s` that takes it, which is recorded for the printer (pass_as_text).
  */
 std::optional<std::pair<Loc, std::string>> Checker::format_finding(const MacroAnswer::Error &found,
                                                                    const FormatQuestion &question) {
@@ -266,21 +298,38 @@ std::optional<std::pair<Loc, std::string>> Checker::format_finding(const MacroAn
         }
 
         // clang's first range is the conversion for a struct under `printf`'s, but the argument for one under `scanf`'s.
-        bool text_wanted = is_std_str(type) && takes == "char *" && at.call->statement != nullptr &&
+        const SemType *own = _types.without_quals(type);
+        const TraitFunctions *view = find_std_functions(functions_of(_impls, own), "std::string", "AsStr");
+        bool is_text = view != nullptr && satisfies(_impls, _types, own, *view->impl->trait, {}, module_bound_impls());
+        bool text_wanted = is_text && takes == "char *" && at.call->statement != nullptr &&
                            question.lines.at(found.ranges.front().line - 1).literal != nullptr;
-        // In one piece, where `.*` goes before the `s`, and without an escape, which may spell any part.
+        // In one piece, where `.*` takes the place of the precision, and without an escape, which may spell any part.
         bool whole = conversion.ends_with("s'") && conversion.find('\\') == std::string::npos;
         std::string advice = "; write '%.*s' and pass its length as an 'int', then its data";
 
-        if (text_wanted && whole && conversion.find_first_of(".$") == std::string::npos) {
-            pass_as_text(*at.call, arg, piece.literal, piece.start + range.end_col - 2);  // end_col is after the `s`
-
-            return std::nullopt;
-        }
-
         if (text_wanted && whole) {
-            advice = "; a 'Str' goes under a '%s' without a precision or an argument number";
-        } else if (!text_wanted && (piece.literal != nullptr || !is_std_str(type))) {
+            size_t s = conversion.size() - 2;  // before the closing quote
+            size_t precision = std::min(conversion.find('.'), s);
+            std::optional<int> limit = precision_limit(std::string_view(conversion).substr(precision, s - precision));
+
+            if (limit.has_value() && conversion.find('$') == std::string::npos) {
+                if (!arg->rare->text_types.empty() && *limit != arg->rare->text_limit) {
+                    return {{arg->loc, conversion + " prints another length of this argument than another branch of " +
+                                           "the format does; write a call for each (spec 7.6)"}};
+                }
+
+                if (!is_std_str(type)) {
+                    call_text_view(arg, *view, at.call->place);
+                }
+
+                // The conversion starts after its quote, and columns at 1.
+                pass_as_text(*at.call, arg, type, *limit, piece.literal, piece.start + range.col - 2 + precision);
+
+                return std::nullopt;
+            }
+
+            advice = "; write '%s' to print its text, or '%.3s', with the number in the format, for at most 3 bytes";
+        } else if (!text_wanted && (piece.literal != nullptr || !is_text)) {
             advice = "";
         }
 

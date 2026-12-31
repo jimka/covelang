@@ -12,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -1080,12 +1081,25 @@ struct ExprDetails {
 
     /**
      * Type checking: the type of each temporary a vector operation or a bound's `compare` stores a value in, by
-     * VectorTemporary level, or a call with a format an `under_s` argument, by its index in `args`; null for a level it
-     * does not use (spec 7.6, 7.11, 8.8).
+     * VectorTemporary level, or a call with a format an argument with `text_types`, by its index in `args`; null for a
+     * level it does not use (spec 7.6, 7.11, 8.8).
      */
     std::vector<const SemType *> temporary_types;
 
-    /** Type checking: for a format, the place in literal_text of the `s` of each `%s` that an `under_s` argument has. */
+    /**
+     * Type checking: for an argument under a `%s`, the types that it goes as length and data in, one or those of its
+     * copies, and the most bytes the conversion prints, INT_MAX without a precision (spec 7.6).
+     */
+    std::set<const SemType *> text_types;
+    int text_limit = 0;
+
+    /**
+     * Type checking: for an argument of a format that may be of a string type other than `Str`, the call of `as_str` on
+     * it, which calls nothing until the argument is found under a `%s` (Checker::call_text_view).
+     */
+    Expr *text_view = nullptr;
+
+    /** Type checking: for a format, the place in literal_text of the precision, or else the `s`, of each such `%s`. */
     std::map<size_t, const Expr *> text_conversions;
 };
 
@@ -1136,9 +1150,6 @@ struct Expr {
 
     /** Parser: a call whose arguments the parser split as the C preprocessor does (parse_macro_arguments). */
     bool preprocessor_split : 1 = false;
-
-    /** Type checking: an argument under a `%s`, passed as length and data in each copy where it is a `Str` (spec 7.6). */
-    bool under_s : 1 = false;
 
     /** Type checking: a macro call whose value C can take the address of, an lvalue receiver (spec 3.4 step 6). */
     bool addressable = false;

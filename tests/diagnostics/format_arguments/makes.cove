@@ -1,0 +1,6 @@
+// Its importers get a Name, but not the impl of names.
+import names;
+
+names::Name make_name() {
+    return (names::Name){ "made" };
+}

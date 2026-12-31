@@ -157,33 +157,38 @@ void Checker::reject_inline_attribute(const DeclGroup &group) {
     }
 }
 
+/** Where an expression checked now stands. */
+CallPlace Checker::call_place() {
+    CallPlace place{.module = _at.module, .function = _at.function, .inlined = _at.inline_statement};
+
+    for (const JumpScope &scope : _program.exported_methods.empty() ? std::span<JumpScope>() : _jump_scopes) {
+        place.deferred_in.insert(place.deferred_in.end(), scope.stmt->kind == StmtKind::Defer ? 1 : 0, scope.stmt);
+    }
+
+    return place;
+}
+
 /**
- * Mark `expr` where, in an `[[inline]]` statement, it is a call or an operator that calls a Cove function, or a bound's,
- * which calls one in a copy whose type argument has it in an impl; record it where it names the function. Record each
- * call of a method for check_method_names too.
+ * Mark `expr`, at `place`, where, in an `[[inline]]` statement, it is a call or an operator that calls a Cove function,
+ * or a bound's, which calls one in a copy whose type argument has it in an impl; record it where it names the function.
+ * Record each call of a method for check_method_names too.
  */
-void Checker::note_call(Expr *expr) {
+void Checker::note_call(Expr *expr, const CallPlace &place) {
     const Callee &callee = expr->called->callee;
 
     if (callee.has_receiver() && !_program.exported_methods.empty()) {
-        std::vector<const Stmt *> defers;
-
-        for (const JumpScope &scope : _jump_scopes) {
-            defers.insert(defers.end(), scope.stmt->kind == StmtKind::Defer ? 1 : 0, scope.stmt);
-        }
-
-        _method_calls.push_back({expr, _at.module, std::move(defers)});
+        _method_calls.emplace_back(expr, place);
     }
 
-    if (!_at.in_inline_statement || (callee.function() == nullptr && callee.kind != Callee::Kind::Bound)) {
+    if (place.inlined == nullptr || (callee.function() == nullptr && callee.kind != Callee::Kind::Bound)) {
         return;
     }
 
     expr->always_inline = true;
-    _forced_calls++;
+    _inlining.insert(place.inlined);
 
     if (callee.function() != nullptr) {
-        _inline_calls.push_back({.call = expr, .caller = _at.function});
+        _inline_calls.push_back({.call = expr, .caller = place.function});
     }
 }
 
@@ -283,6 +288,15 @@ void Checker::check_generic_function(const Decl &function) {
  * functions that get an always-inline copy; a generic's are copies of their own.
  */
 void Checker::check_inline_calls() {
+    bool complete = error_count() == 0;  // else some copy may not have been judged
+
+    for (const Stmt *stmt : _inline_statements) {
+        if (!_inlining.contains(stmt) && (!_judged.contains(stmt) || (complete && _judged[stmt]))) {
+            error(find_attribute(stmt->attrs, "inline")->loc,
+                  "'[[inline]]' statement calls no Cove function it can inline (spec 7.5)");
+        }
+    }
+
     for (InlineCall &call : _inline_calls) {
         call.callee = called_function(*call.call);
     }

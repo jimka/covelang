@@ -1,16 +1,21 @@
-// A std::string Str under the `%s` of a format known when compiling (spec 7.6): passed as its length and data and
-// evaluated once, however the call reaches the format and wherever it stands.
+// A std::string Str, or a value of another string type, under the `%s` of a format known when compiling (spec 7.6):
+// passed as its length, cut to a precision, and its data and evaluated once, however the call reaches the format and
+// wherever it stands.
 import c "assert.h";
 import c "hardened.h";
 import c "inttypes.h";
 import c "limits.h";
 import c "stdarg.h";
 import c "stdio.h";
+import names { Label, Name, labelled };
+import owned;
 import plain;
 import shown;
 import std::fmt;    // Builder::printf
 import std::io;
-import std::string { Builder, Str };
+import std::string { Builder, Str, String };
+import std::text::utf8 { Utf8 };
+import unimported;
 
 struct Log {
     int lines;
@@ -25,6 +30,10 @@ impl Adder for Log {
         self.lines += level;
         (void)vprintf(format, args);
     }
+}
+
+struct Named {
+    String name;
 }
 
 struct Box<T> {
@@ -114,6 +123,59 @@ void conversions(Str s, int i) {
     io::printf("%s %d\n", held, shorten(&held));
 }
 
+/** A String goes as its view, whatever expression gives it. */
+void owned_texts(String s, const String *p, const Named *w, int n) {
+    const String c = *p;
+    int calls = 0;
+    io::printf("%s|%s|%s|%s\n", s, c, *p, w.name);
+    io::printf("%s\n", (String){});
+    io::printf("%s\n", n > 0 ? s : c);
+    io::printf("%s %d\n", owned::make_owned(&calls), 1);
+    io::printf("calls %d\n", calls);
+    unimported::show_unimported(&calls);
+    io::printf("calls %d\n", calls);
+}
+
+/** Every string type goes as a `Str` parameter takes it, in a format and in each copy of a generic. */
+void string_types(String s) {
+    Utf8 u, _ = utf8::validate("utf8");
+    Name n = { "name" };
+    Label<int> b = { 1, "label" };
+    float<4> v = { 1.0f };
+    io::printf("%s %s %s %s\n", u, n, b, v);
+    io::printf("%.1s %.1s %.1s %.1s\n", u, n, b, v);
+    io::printf("%s\n", labelled(2.0, "rvalue"));
+    shown::show(u);
+    shown::show(n);
+    shown::show(b);
+    shown::show(v);
+    shown::show_two(b, s);
+    shown::show_two<const char *, Utf8>("text", u);
+    shown::show_label(n, b);
+    shown::show_label(s, b);
+    shown::show_label<const char *>("text", b);
+    [[inline]] shown::show(b);
+    [[inline]] (void)printf("%s\n", n);
+    shown::show_forced(n);
+    shown::show_forced<const char *>("text");
+}
+
+/** A precision is the most bytes to print. */
+void precisions(String s, Str t, int n) {
+    io::printf("%.3s|%.3s\n", s, t);
+    io::printf("%-8.3s|%*.0s|%.s|\n", t, 4, t, t);
+    io::printf("%.99s|%.99999999999s\n", t, t);
+    io::printf("%.2s %.2s\n", "xyz", t);
+    io::printf("%.2s %%.3s "
+               "%.3s\n",
+               t, s);
+
+    for (int i = n; i >= 0; i -= n) {
+        io::printf(i > 0 ? "<%.2s>\n" : "%.2s\n", t);
+        io::printf(i > 0 ? "%.2s\n" : "none\n", s);
+    }
+}
+
 io::Error returned(int *calls) {
     return io::printf("return %s\n", next(calls));
 }
@@ -190,6 +252,41 @@ void callees(Str s, Log *log, Builder *text) {
     other.print_all(2);
 }
 
+/** Each way to a format, with a String and a cut text. */
+void owned_callees(String s, Log *log, Builder *text, char *q) {
+    stdout.printf("stdout %s %.2s\n", s, s);
+    text.clear();
+    text.printf("builder %s %.2s", s, s);
+    io::printf("%s\n", text.as_str());
+    log.add(1, "method %s %.2s\n", s, s);
+    Adder::add(log, 1, "trait %s %.2s\n", s, s);
+    (void)printf("printf %s %.2s\n", s, s);
+    char buffer[12];
+    (void)snprintf(buffer, sizeof buffer, "%s %.2s", s, s);
+    io::printf("%s\n", buffer);
+    (void)hardened("hardened %s %.2s\n", s, s);
+    (void)stdout?.printf("null-safe %s %.2s\n", s, s);
+    defer io::printf("defer %s %.2s\n", s, s);
+    int n = 0;
+
+    while (n < 2 && printf("while %s %.2s\n", s, s) > 0) {
+        n++;
+    }
+
+    assert(printf("assert %s %.2s\n", s, s) > 0);
+    char *p = make("%.1s", s) ?? q;
+    io::printf("%s\n", p);
+    io::printf("%s %.2s\n", make("nested %s", s), s);
+    shown::show_inline_owned(&s);
+    [[inline]] shown::show_inline_owned(&s);
+    shown::show(s);
+    shown::show<const String>(s);
+    shown::show_two(s.as_str(), s);
+    shown::show_two(s, s.as_str());
+    Box<String> box = { s };
+    box.print();
+}
+
 int main() {
     Str s = "ab";
     char q[] = "q";
@@ -204,8 +301,16 @@ int main() {
     defer text.free();
     callees(s, &log, &text);
 
+    String owned, _ = String::from("abcdef");
+    Named named = { owned };
+    owned_texts(owned, &owned, &named, 1);
+    string_types(owned);
+    precisions(owned, "abcdef", 1);
+    owned_callees(owned, &log, &text, q);
+
     Str huge = { .data = s.data, .len = (size_t)INT_MAX + 1 };
     io::printf("%d %d %d\n", precision("%s", s), precision("%s", (Str){}), precision("%s", huge) == INT_MAX);
+    io::printf("%d %d %d\n", precision("%.3s", huge), precision("%.3s", s), precision("%.s", owned));
 
     return 0;
 }

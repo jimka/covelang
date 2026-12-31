@@ -6,12 +6,37 @@ import c "lanes.h";
 import c "stdio.h";
 import c "syslog.h";
 import c "unistd.h";
+import makes;
 import std::fmt;    // Builder::printf
 import std::io;
 import std::libc::stdint { int64_t, uint64_t };
-import std::string { Builder, Str, String };
+import std::ops;
+import std::string { AsStr, Builder, Str, String };
+import std::text::utf8 { Utf8 };
 
 enum Color { RED, GREEN };
+
+struct Bare {
+    int value;
+}
+
+struct Label<T> {
+    T value;
+}
+
+/** Of a Label of a type with `==` only. */
+impl<T: ops::Eq> AsStr for Label<T> {
+    Str as_str() const {
+        return "label";
+    }
+}
+
+/** A number under `%s` stays one, as no conversion but `%s` is about a text. */
+impl AsStr for long {
+    Str as_str() const {
+        return "long";
+    }
+}
 
 struct Log {
     int lines;
@@ -79,9 +104,9 @@ void mismatches(size_t n, int i, Str s, char *v, const char *f, float<4> lanes, 
     (void)scan("%d", i);
 }
 
-/** What a Str under a `%s` does not take, and where nothing takes a Str. */
-void texts(Str s, String owned, int i, const char *f) {
-    io::printf("%.3s", s);
+/** What a value of a string type under a `%s` does not take, and where nothing takes one. */
+void texts(Str s, String owned, Utf8 u, int i, const char *f) {
+    io::printf("%.3hs", s);
     io::printf("%.*s", 1, s);
     io::printf("%1$s", s);
     io::printf("%\0563s", s);
@@ -89,7 +114,9 @@ void texts(Str s, String owned, int i, const char *f) {
     io::printf("%" "s\n", s);
     io::printf("%ls", s);
     io::printf("%c %p", s, s);
-    io::printf("%s", owned);
+    io::printf("%d", u);
+    io::printf("%.*s", 1, u);
+    io::printf(f, u);
     io::printf("%s %d", s);
     io::printf("%s", s, s);
     io::printf(i ? "%s" : "%d", s);
@@ -97,6 +124,29 @@ void texts(Str s, String owned, int i, const char *f) {
     (void)scan("%s", s);
     (void)scanf("%s", s);
     named("%s", s);
+    io::printf("%.*s", 1, owned);
+    io::printf("%1$s", owned);
+    io::printf("%1$.2s", owned);
+    io::printf(i ? "%.2s" : "%.3s", s);
+    io::printf(i ? "%.2s" : "%s", owned);
+    io::printf("%.3" "s", owned);
+    io::printf("%\0563s", owned);
+    io::printf("%s", &owned);
+    io::printf("%d", owned);
+    io::printf("%ls", owned);
+    io::printf(f, owned);
+    io::printf("%.-3s", s);
+    (void)scan("%s", owned);
+}
+
+/** Values that no impl in scope makes a text. */
+void no_texts(int i, long number, Label<int> named, Label<Bare> bare) {
+    io::printf("%s", makes::make_name());
+    io::printf(i ? "%s" : "<%s>", makes::make_name());
+    io::printf("%d", makes::make_name());
+    io::printf("%s", bare);
+    io::printf("%s", number);
+    io::printf("%ld %s", number, named);
 }
 
 /** A call outside a function body has no statement to hold a temporary. */
@@ -108,7 +158,7 @@ int outside = printf("%s", (Str){ "a", 1 });
 }
 
 /** What each takes, and what is not judged. */
-void correct(size_t n, int i, Str s, char *v, const char *f, float x, struct bits *b) {
+void correct(size_t n, int i, Str s, String owned, Utf8 u, char *v, const char *f, float x, struct bits *b) {
     char array[4] = "abc";
     int read;
     io::printf("%d %c %hhd", i, i, i);
@@ -118,6 +168,9 @@ void correct(size_t n, int i, Str s, char *v, const char *f, float x, struct bit
     io::printf("%.*s", (int)s.len, s.data);
     io::printf("%s %-5s %*s", s, s, i, s);
     io::printf(i ? "%s" : "none", s);
+    io::printf("%s %.3s %.3s", owned, owned, s);
+    io::printf("%s %.3s", u, u);
+    io::printf(i ? "%.2s" : "<%.2s>", owned);
     io::printf("%%");
     io::printf("");
     io::printf(f, i);

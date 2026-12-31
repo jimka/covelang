@@ -1085,4 +1085,30 @@ const SemType *Checker::record_operator(Expr *expr, const OperatorTrait &entry, 
     return entry.compares ? _types.builtin(BuiltinKind::Int) : type;
 }
 
+/**
+ * Have the `text_view` of `arg`, found under a `%s`, call the `as_str` of `found`, its type's (spec 7.6), or where a
+ * type parameter decides that type, of what each copy finds, whose scope is not asked, as for a bound's (spec 8.7).
+ */
+void Checker::call_text_view(const Expr *arg, const TraitFunctions &found, const CallPlace &place) {
+    Expr *view = arg->rare->text_view;
+    bool in_copies = holds_param(arg->sem);
+
+    if (view->sem != nullptr) {
+        return;  // for another branch of the format or another copy
+    }
+
+    if (!in_copies) {
+        check_view_scope(arg, found, "as_str", "Str");
+    }
+
+    const Symbol &trait = *found.impl->trait;
+    view->called.edit().callee = {.kind = in_copies ? Callee::Kind::Bound : Callee::Kind::Method,
+                                  .sym = in_copies ? &trait : found.find("as_str"),
+                                  .declaration = find_trait_function(*trait.trait_def, "as_str"),
+                                  .receiver_type = _types.without_quals(arg->sem)};
+    view->receiver = receiver_kind(view->lhs);
+    view->sem = decl_type(view->called->callee.declaration)->base;
+    note_call(view, place);
+}
+
 } // namespace cove

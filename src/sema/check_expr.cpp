@@ -214,7 +214,7 @@ const SemType *Checker::check_expr(Expr *expr) {
         expr->rare.edit().in_function = _at.function;
     }
 
-    note_call(expr);
+    note_call(expr, call_place());
 
     if (!_program.c_tags_read_otherwise.empty()) {
         _mentions.push_back({expr, _at.module, _at.function});
@@ -2556,6 +2556,26 @@ bool Checker::view_as_key(Expr *&value, const SemType *form, const Symbol &key, 
     return make_view(value, found, "key", describe_type(wanted), place);
 }
 
+/** The made `object.method`, its `Member` at `place`, where no name is written. */
+Expr *Checker::made_member(Expr *object, const std::string &method, const Loc &place) {
+    Expr *member = made_expr(ExprKind::Member, place);
+    member->op = ".";
+    member->lhs = object;
+    member->access.edit().member = Ident{method, place};
+
+    return member;
+}
+
+/** Report at `value`, which becomes a `form` by `found`'s `method`, an impl out of scope as a method's (spec 3.5). */
+void Checker::check_view_scope(const Expr *value, const TraitFunctions &found, const std::string &method,
+                               const std::string &form) {
+    if (!impl_in_scope(*_at.module, *found.impl->module)) {
+        error_out_of_scope(*_at.module, value->loc, "'" + describe_type(_types.without_quals(value->sem)) +
+                                                     "' becomes a '" + form + "' here through its '" + method + "()'",
+                           method, {found.impl->module->name});
+    }
+}
+
 /**
  * Make `value` the call `value.method()` of `found`'s function, or with `found` null of the bound's or the container's
  * own that checking it finds, its `Member` at `place`, where no name is written, reporting at `value` an impl out of
@@ -2563,17 +2583,11 @@ bool Checker::view_as_key(Expr *&value, const SemType *form, const Symbol &key, 
  */
 bool Checker::make_view(Expr *&value, const TraitFunctions *found, const std::string &method, const std::string &form,
                         const Loc &place) {
-    // The view calls the impl's function, which must be in scope as a method's (spec 3.5).
-    if (found != nullptr && !impl_in_scope(*_at.module, *found->impl->module)) {
-        error_out_of_scope(*_at.module, value->loc, "'" + describe_type(_types.without_quals(value->sem)) +
-                                                     "' becomes a '" + form + "' here through its '" + method + "()'",
-                           method, {found->impl->module->name});
+    if (found != nullptr) {
+        check_view_scope(value, *found, method, form);
     }
 
-    Expr *member = made_expr(ExprKind::Member, place);
-    member->op = ".";
-    member->lhs = value;
-    member->access.edit().member = Ident{method, place};
+    Expr *member = made_member(value, method, place);
     value = made_expr(ExprKind::Call, member->lhs->loc);
     value->lhs = member;
 

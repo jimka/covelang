@@ -1,0 +1,21 @@
+// An import that only brings the impl by which a value goes under a `%s` as a text is used (spec 7.6): where the call
+// stands here, where a copy of another module's generic makes it, and where a bound of the impl of `AsStr` needs it.
+import c "stdlib.h";
+import equal;
+import label { Label };
+import lanes;
+import shown;
+import std::io;
+import triple;
+import unused;
+
+int main() {
+    float<4> lanes = { 1.0f };
+    shown::show(lanes);
+    float<3> triple = { 1.0f };
+    io::printf("%s\n", triple);
+    Label<div_t> label = {};
+    io::printf("%s\n", label);
+
+    return 0;
+}

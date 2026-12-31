@@ -92,7 +92,7 @@ impl TodoList {
     void print() const {
         for (size_t i = 0; i < self.tasks.len(); i++) {
             char mark = self.tasks[i].done ? 'x' : ' ';
-            io::printf("%zu [%c] %s\n", i + 1, mark, self.tasks[i].text.data());
+            io::printf("%zu [%c] %s\n", i + 1, mark, self.tasks[i].text);
         }
     }
 

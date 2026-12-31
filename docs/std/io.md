@@ -202,7 +202,7 @@ int main() {
   `Error` of `flush()` or `close()`. Either reports a failure of any write since the stream was opened or last
   cleared, though not always the reason.
 - The `printf`s return only an `Error`. `std::libc::io`'s `printf` and `fprintf` give the number of characters
-  written, and its `feof` and `ferror` read the stream's indicators. `%s` takes a `Str` as
+  written, and its `feof` and `ferror` read the stream's indicators. `%s` takes a `Str` or a `String` as
   well as a C string, and stops at a zero byte inside it, which `write` writes. Formatting many lines is faster through
   [`Builder::printf`](fmt.md#builders-and-writers) and a `FileWriter`'s `write(b.as_str())`, which in
   [How std compares](../performance/results.md) takes about half of `fprintf`'s time a line.

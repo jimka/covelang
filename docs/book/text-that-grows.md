@@ -36,7 +36,7 @@ int main() {
         }
     }
 
-    io::printf("Guests: %s\n", line.data());
+    io::printf("Guests: %s\n", line);
 
     return 0;
 }

@@ -1,0 +1,4 @@
+main.cove:21:7: error: '[[inline]]' statement calls no Cove function it can inline (spec 7.5)
+main.cove:31:7: error: '[[inline]]' statement calls no Cove function it can inline (spec 7.5)
+main.cove:49:7: error: '[[inline]]' statement calls no Cove function it can inline (spec 7.5)
+main.cove:50:7: error: '[[inline]]' statement calls no Cove function it can inline (spec 7.5)

@@ -57,7 +57,7 @@ int main() {
         return 1;
     }
 
-    io::printf("%s\n", object.data());    // build/obj/lib/x.o
+    io::printf("%s\n", object);    // build/obj/lib/x.o
 
     return 0;
 }
