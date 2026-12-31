@@ -1,6 +1,6 @@
 # Parsers
 
-The convention that std's format readers share (`std::json`, `std::csv`, `std::toml`, `std::xml`, `std::ini`, the schema-free reader of `std::protobuf`): shared rules, not a shared trait or token type. Its core is **settled** (user decision, 2026-12-31), and the rest is what the four parsers made of it, open to change. `std::json` ([JSON](json.md)), `std::csv` ([CSV](csv.md)), `std::toml` ([TOML](toml.md)), `std::xml` ([XML](xml.md)) and `std::ini` ([INI](ini.md)) are implemented. The study, with its measurements, is [research/parser-conventions.md](../../research/parser-conventions.md), kept as written; this file is the one to change.
+The convention that std's format readers share (`std::json`, `std::csv`, `std::toml`, `std::xml`, `std::ini`, the schema-free reader of `std::protobuf`): shared rules, not a shared trait or token type. Its core is **settled** (user decision, 2026-12-31), and the rest is what the four parsers made of it, open to change. `std::json` ([JSON](json.md)), `std::csv` ([CSV](csv.md)), `std::toml` ([TOML](toml.md)), `std::xml` ([XML](xml.md)), `std::ini` ([INI](ini.md)) and the reader and writer of `std::protobuf` ([Protocol Buffers](protobuf.md)) are implemented. The study, with its measurements, is [research/parser-conventions.md](../../research/parser-conventions.md), kept as written; this file is the one to change.
 
 ## Decisions
 
@@ -95,6 +95,22 @@ Where they differ:
 | Numbers | `as_int()` and `take_int()` with their like | `int_at(i)` and its like | `as_int()` and its like | none: XML has no numbers | `int_value()` and its like, and `bool_value()` |
 | Deepest nesting | 512 levels, a bit each | – | 512 | 256, 8 bytes each | – |
 
+`std::protobuf` (plan `std-protobuf-wire`, 2026-12-31) follows the settled core. It is the first format of bytes and not of text, and differs in these points:
+
+| Point | `std::protobuf` |
+| --- | --- |
+| Interface | reader, writer |
+| A step | `field(level)` gives a `bool`: a field is the only kind |
+| What a step read | `number` and `type`; the value through a `take_` function for each type of the `.proto` file, since the bytes do not name the type |
+| Nested values | `field(level)`, from `enter()`; `item(type)` gives repeated numbers and needs no level |
+| What is checked | not the inside of a length-delimited field that the program neither enters nor takes (user decision) |
+| UTF-8 | checked by `take_string()`, not by `take_bytes()` |
+| Repeated names | allowed: the protocol gives them a meaning |
+| Typed reads | 32-bit reads take the low 32 bits of a longer number, as the protocol requires |
+| After a wrong typed read | no current field |
+| Places | `offset()`, a byte of the outermost message |
+| Deepest nesting | 100 levels, 4 bytes each |
+
 A tree:
 
 - It is the only interface when only a tree can say whether a document is valid, as for TOML. It is an extra module when it only needs memory to be convenient, as for JSON. XML has none yet.
@@ -104,6 +120,7 @@ A tree:
 
 ## Shared code
 
+- `utf8::is_valid`: whether a text is UTF-8, with a test for ASCII in place, for the strings of JSON and Protocol Buffers.
 - `std::text::stop`: the first of 16 bytes that is one of four, or a control character. An SSE2 file and a portable one. Its test of a word, `_stops`, also serves the writers of `std::json` and `std::csv`.
 - `std::text::scan`: `find_stop`, the loop over it, for the strings of JSON, the texts and values of XML and the comments behind a value of INI.
 - `std::text::marks`: marks of 64 bytes, for `std::csv`, `std::ini` and `std::json`'s `skip_unchecked()`.
@@ -134,6 +151,7 @@ For the parser around it:
 - Few allocations matter more than vectors for short texts: a copy of the text, one array of nodes and decoding in place made TOML's tree 3 to 6 times as fast as tomlc17 with a byte-by-byte parser.
 - Check and decode a tree's text in one pass over its own copy. Checking first and decoding after was slower.
 - A tree that converts everything can be faster than stepping through the same document with the reader.
+- A small function that folds away where it is called may still look too large to clang, which then ignores `inline`. `gnu::always_inline` made `std::protobuf`'s reader 1.4 times as fast ([Inlining](inlining.md)).
 - Two builds of the same code differ by 2 to 4% from where the code lies in memory. Compare builds with `-falign-functions=64` before acting on such a difference.
 
 ## What goes wrong
@@ -148,11 +166,13 @@ For the parser around it:
 - A fast path accepts what the slow one would refuse. XML's prototype compared an end tag with all of the start tag, and took `</a b='1'>` for the end of `<a b='1'>`. Compare only the bytes that the rule is about.
 - What to pass for another program's files is a claim about that program. The plan of `std::ini` listed WireGuard's files as plain, but they have comments after any `#`. Check each in the program's source.
 - A reader of a descriptor must carry the line and also the column of what left its buffer.
+- A format of bytes has no way to see some mistakes, such as a number read as another type of the same size. The guide must say which.
 
 ## How to test one
 
 - A table of texts with their code and offset, each run through every way of reading: by steps, by helpers, by skipping, and by `finish()` alone.
 - Every truncation of a few samples that hold every construct.
 - Another parser as judge, on every change of one byte of the samples: JSON's tree against its reader, expat against `std::xml`. The two must agree on what is valid. One-byte changes do not find a fault that needs two, such as the end tag above.
+- Where no other parser is at hand, a second reader in the test, written straight from the grammar and sharing no code. That of `std::protobuf` takes some 60 lines.
 - A conformance suite, opt-in, since none is vendored. It misses common texts: toml-test has no float such as `1.5e-3`, which the plan's rule for dates misread. Test ordinary values of every kind beside it.
 - Every split of the input, for a reader of a descriptor, with a `SOCK_SEQPACKET` socket pair: each packet of one byte is one read, without a thread.
