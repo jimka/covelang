@@ -51,16 +51,16 @@ library in C, and the fastest that std was compared with.
 
 | Work, in microseconds | twitter.json | citm_catalog.json | canada.json | records |
 | --- | --- | --- | --- | --- |
-| `Document::parse`, repeated keys kept | 149 | 345 | 1,390 | 3,889 |
-| yyjson's parse | 147 | 386 | 1,255 | 3,445 |
-| `Document::parse` | 168 | 376 | 1,391 | 4,237 |
-| `Reader`, every step, numbers converted | 236 | 508 | 1,709 | 4,532 |
-| `Writer`, from the tree | 157 | 319 | 2,328 | 4,118 |
-| yyjson's writer | 97 | 157 | 1,889 | 3,112 |
+| `Document::parse`, repeated keys kept | 145 | 350 | 1,408 | 4,079 |
+| yyjson's parse | 147 | 393 | 1,252 | 3,456 |
+| `Document::parse` | 176 | 380 | 1,438 | 4,437 |
+| `Reader`, every step, numbers converted | 215 | 502 | 1,689 | 4,415 |
+| `Writer`, from the tree | 160 | 321 | 2,290 | 4,120 |
+| yyjson's writer | 97 | 161 | 1,845 | 3,057 |
 
 With repeated keys kept, as yyjson does, the tree is level with yyjson on twitter.json and faster on citm_catalog.json.
-It takes 11% longer on canada.json, which is numbers, and 13% longer on `records`. Rust's `serde_json` and Zig's
-`std.json` took 4 to 11 times as long as the tree. The check for repeated keys added at most 13%. The writer runs at 0.5
+It takes 13% longer on canada.json, which is numbers, and 18% longer on `records`. Rust's `serde_json` and Zig's
+`std.json` took 4 to 11 times as long as the tree. The check for repeated keys added at most 21%. The writer runs at 0.5
 to 0.8 of yyjson's speed.
 
 The speed comes from how the code meets the processor, more than from SIMD:

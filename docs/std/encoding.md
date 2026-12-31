@@ -161,7 +161,7 @@ So several texts give the same bytes. A program that compares or signs base64 mu
 ### When to use simdutf
 
 `std::text::simdutf` has the same base64 functions with SIMD code for each processor. For 4 KiB on a Ryzen 9 7900 they
-write about 18 times and read about 13 times as fast. They need the simdutf library
+write about 19 times and read about 13 times as fast. They need the simdutf library
 ([std::text](text.md#stdtextsimdutf)). Use them in a program that handles much base64.
 
 The two modules share the type `Base64` and give the same answers, so a program switches by its import line. Three
