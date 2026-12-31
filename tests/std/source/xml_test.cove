@@ -2,13 +2,14 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::xml's API (docs/std/xml.md): Reader, by its steps and by its helpers. The texts are copied into blocks of
-// their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
+// std::xml's API (docs/std/xml.md): Reader, by its steps and by its helpers, and Writer. The texts are copied into
+// blocks of their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
 import std::error {
-    Error, DUPLICATE_KEY, INVALID_ENCODING, INVALID_SYNTAX, STD, TOO_DEEP, TOO_MANY, UNEXPECTED_END,
-    WRONG_TYPE
+    Error, DUPLICATE_KEY, INVALID_ENCODING, INVALID_SYNTAX, OUT_OF_MEMORY, STD, TOO_DEEP,
+    TOO_MANY, UNEXPECTED_END, WRONG_TYPE
 };
 import std::fmt;
+import std::mem;
 import std::mem::arena { Arena };
 import std::string { Str, Builder };
 import std::test;
@@ -16,7 +17,7 @@ import std::text::ascii;
 import std::text::utf8 { Utf8 };
 import std::types;
 import std::xml {
-    Kind, Reader, ATTRIBUTE, COMMENT, DOCTYPE, ELEMENT, ELEMENT_END, END, INSTRUCTION, MAX_ATTRIBUTES,
+    Kind, Reader, Writer, ATTRIBUTE, COMMENT, DOCTYPE, ELEMENT, ELEMENT_END, END, INSTRUCTION, MAX_ATTRIBUTES,
     MAX_DEPTH, TEXT
 };
 import std::libc::stdlib { free, malloc };
@@ -572,4 +573,207 @@ static void check_namespace(const Reader *r, Str local, Str uri) {
     test::check(!r.child(1));
     check_namespace(&r, "a", "u");
     test::succeeded(r.finish());
+}
+
+/** Writes the document that the writer's tests share: an element that holds elements, and one that holds a text. */
+static void write_sample(Writer *w) {
+    w.begin_element("g");
+    w.attribute("b", "x\"<>&\n\t'");
+    w.begin_element("e");
+    w.write_text("");
+    w.end_element();
+    w.begin_element("t");
+    w.write_text("a<b>&\r\"\n");
+    w.begin_element("i");
+    w.begin_element("j");
+    w.end_element();
+    w.end_element();
+    w.end_element();
+    w.begin_element("k");
+    w.begin_element("l");
+    w.end_element();
+    w.end_element();
+    w.end_element();
+}
+
+[[test]] void writes_and_escapes() {
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    write_sample(&w);
+    test::succeeded(w.finish());
+    test::equal_text(out.as_str(), "<g b=\"x&quot;&lt;>&amp;&#10;&#9;'\"><e/><t>a&lt;b&gt;&amp;&#13;\"\n<i><j/></i></t><k><l/>"
+                                   "</k></g>");
+}
+
+[[test]] void indents_only_where_no_text_is() {
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out, .indent = 2);
+    write_sample(&w);
+    test::succeeded(w.finish());
+    test::equal_text(out.as_str(), "<g b=\"x&quot;&lt;>&amp;&#10;&#9;'\">\n  <e/>\n  <t>a&lt;b&gt;&amp;&#13;\"\n<i><j/></i>"
+                                   "</t>\n  <k>\n    <l/>\n  </k>\n</g>");
+}
+
+[[test]] void raw_xml_counts_as_text() {
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out, .indent = 2);
+    w.write_raw("<?xml version=\"1.0\"?>\n");
+    w.begin_element("a");
+    w.write_raw("<!-- c -->");
+    w.begin_element("b");
+    w.end_element();
+    w.end_element();
+    test::succeeded(w.finish());
+    test::equal_text(out.as_str(), "<?xml version=\"1.0\"?>\n<a><!-- c --><b/></a>");
+}
+
+/** Writes a text into an element or an attribute, and checks that it reads back, or the error of writing it. */
+static void check_reads_back(Str text, int32_t code) {
+    Arena arena = make_arena();
+    defer arena.release();
+
+    for (int value = 0; value < 2; value++) {
+        Builder out = {};
+        defer out.free();
+        Writer w = Writer::over(&out);
+        w.begin_element("a");
+
+        if (value != 0) {
+            w.attribute("b", text);
+        } else {
+            w.write_text(text);
+        }
+
+        w.end_element();
+        Error e = w.finish();
+        test::checkf(e.is(code, code == 0 ? 0 : STD), "%.*s: %s", (int)text.len, text.data, e.message());
+
+        if (code != 0) {
+            continue;
+        }
+
+        Reader r = Reader::over(out.as_str());
+        r.next();
+        Str got = "";
+
+        if (value != 0) {
+            test::check(r.attribute());
+            got = r.text(&arena);
+        } else {
+            got = r.take_text(&arena);
+        }
+
+        test::equal_text(got, text);
+        test::succeeded(r.finish());
+    }
+}
+
+[[test]] void every_character_reads_back() {
+    for (int c = 1; c < 128; c++) {
+        char text[3] = { 'a', (char)c, 'b' };
+        bool allowed = c >= ' ' || c == '\t' || c == '\n' || c == '\r';
+        check_reads_back((Str){ text, 3 }, allowed ? 0 : INVALID_SYNTAX);
+    }
+
+    check_reads_back("é 🍐", 0);
+    check_reads_back("\r\n \r \n ]]>", 0);
+    check_reads_back("&amp;", 0);
+    check_reads_back("\xEF\xBF\xBE", INVALID_SYNTAX);
+    check_reads_back("\xEF\xBF\xBF", INVALID_SYNTAX);
+    check_reads_back("a\xFF", INVALID_ENCODING);
+}
+
+[[test]] void a_special_character_at_each_place_reads_back() {
+    char text[WIDEST];
+
+    for (size_t len = 1; len <= WIDEST; len++) {
+        for (size_t at = 0; at < len; at++) {
+            for (size_t i = 0; i < len; i++) {
+                text[i] = i == at ? "<&>\"\r\n\t"[at % 7] : 'a';
+            }
+
+            check_reads_back((Str){ text, len }, 0);
+        }
+    }
+}
+
+[[test]] void wrong_names_fail_the_builder() {
+    static const Str NAMES[] = { "", " ", "a b", "1", "-a", "a>", "a=", "\xFF", "a\xC3" };
+
+    for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
+        for (int attribute = 0; attribute < 2; attribute++) {
+            Builder out = {};
+            defer out.free();
+            Writer w = Writer::over(&out);
+            w.begin_element(attribute != 0 ? "a" : NAMES[i]);
+
+            if (attribute != 0) {
+                w.attribute(NAMES[i], "v");
+            }
+
+            size_t len = out.len();
+            w.begin_element("b");
+            w.attribute("c", "d");
+            w.write_text("e");
+            w.write_raw("f");
+            w.end_element();
+            w.end_element();
+            Error e = w.finish();
+            test::check(e.is(INVALID_SYNTAX, STD) && out.len() == len);    // and nothing more was written
+        }
+    }
+
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    w.begin_element("é:名前-1");
+    w.end_element();
+    test::succeeded(w.finish());
+}
+
+[[test]] void the_writer_nests_as_deep_as_the_reader() {
+    for (size_t depth = MAX_DEPTH; depth <= MAX_DEPTH + 2; depth++) {
+        Builder out = {};
+        defer out.free();
+        Writer w = Writer::over(&out, .indent = 1);
+
+        for (size_t i = 0; i < depth; i++) {
+            w.begin_element("a");
+        }
+
+        for (size_t i = 0; i < depth; i++) {
+            w.end_element();
+        }
+
+        Error e = w.finish();
+
+        if (depth > MAX_DEPTH) {
+            test::check(e.is(TOO_DEEP, STD));
+        } else {
+            test::succeeded(e);
+            check_text(out.as_str(), 0, out.len());
+        }
+    }
+}
+
+[[test]] void a_full_buffer_keeps_out_of_memory() {
+    char buffer[256];
+    Builder out = Builder::over(buffer);
+    Writer w = Writer::over(&out, .indent = 2);
+    write_sample(&w);
+    test::succeeded(w.finish());
+    size_t needed = out.len() + 1;    // 1: the terminator
+
+    for (size_t size = 1; size <= needed; size++) {
+        char *block = malloc(size);    // of the exact size, for a run under ASan
+        defer free(block);
+        Builder small = Builder::over((Slice<char>){ block, size }, &mem::failing);
+        w = Writer::over(&small, .indent = 2);
+        write_sample(&w);
+        Error e = w.finish();
+        test::check(size == needed ? !e.failed() : e.is(OUT_OF_MEMORY, STD));
+    }
 }

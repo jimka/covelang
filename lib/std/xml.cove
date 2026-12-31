@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 /**
- * XML 1.0, read in one pass. `Reader` steps through a text and allocates nothing. It keeps its first error, and finds
- * every mistake except inside a document type declaration (`<!DOCTYPE …>`), which it steps over. So it knows only the
- * five predefined entities, such as `&lt;`.
+ * XML 1.0, read and written in one pass. `Reader` steps through a text and allocates nothing, and `Writer` writes into
+ * a `string::Builder`. Both keep their first error. The reader finds every mistake except inside a document type
+ * declaration (`<!DOCTYPE …>`), which it steps over. So it knows only the five predefined entities, such as `&lt;`.
  *
  * Example:
  * ```cove
@@ -27,19 +27,20 @@
  */
 
 import std::error { Error };
+import std::libc::assert;
 import std::libc::string as cstring { memchr, memcmp, memcpy, memset };    // `as`, since std::string binds `string`
 import std::mem::arena { Arena };
 import std::string { Str, Builder, NOT_FOUND };
 import std::text::ascii;
 import std::text::utf8 { Utf8 };
-import std::types { size_t, int32_t, uint8_t, uint32_t, uint64_t };
+import std::types { size_t, int32_t, uint8_t, uint32_t, uint64_t, uintptr_t };
 import std::xml::scan;
 
 // Importers get the types of the API: Error, those of texts and where they are decoded, and the number types.
 export { Str, Utf8, Error, Arena, Builder, size_t, uint32_t };
 
 enum : size_t {
-    MAX_DEPTH = 256,         // the levels of elements that a `Reader` takes
+    MAX_DEPTH = 256,         // the levels of elements that a `Reader` and a `Writer` take
     MAX_ATTRIBUTES = 256,    // the attributes of one tag that a `Reader` takes, which bounds what a hostile tag costs
 };
 
@@ -1296,7 +1297,7 @@ impl Reader {
 
     /**
      * Reads the rest of the innermost open element, checked, and gives the whole element as it stands in the text.
-     * After an `ELEMENT` that is the element just found.
+     * After an `ELEMENT` that is the element just found. `Writer::write_raw` can write it elsewhere.
      *
      * Returns:
      * - `Str`: the element from its `<` to its last `>`, a view into the text; empty when no element is open, and after
@@ -1730,5 +1731,500 @@ impl Reader {
         while (self.next() != END) {}
 
         return self._error;
+    }
+}
+
+/**
+ * A writer of one XML document into a `string::Builder`. It writes the tags, quotes and line breaks, and escapes texts
+ * and values. Each element is opened by `begin_element` and closed by `end_element`, and its attributes come right
+ * after `begin_element`. A call in a wrong order is a mistake and fails an `assert`.
+ *
+ * It writes nothing after a failure, which the builder keeps and `finish()` returns. The writer holds no memory and no
+ * place in the builder, so between two calls a program may write the builder's text to a file and `clear()` it. That
+ * forgets a failure too, so test the builder's `error()` first. The writer keeps the names of the open elements as
+ * views, so a name must live until its element ends. No text that a call is given may lie in the builder's own memory.
+ * The writer takes 4.2 KB, so keep one rather than copy it.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::string { Builder };
+ * import std::xml { Writer };
+ *
+ * Builder text = {};
+ * defer text.free();
+ * Writer w = Writer::over(&text);
+ * w.begin_element("server");
+ * w.attribute("name", "R&D");
+ * w.begin_element("port");
+ * w.write_text("8080");
+ * w.end_element();
+ * w.end_element();
+ * xml::Error e = w.finish();
+ *
+ * assert(!e.failed());
+ * assert(text.as_str() == "<server name=\"R&amp;D\"><port>8080</port></server>");
+ * ```
+ */
+struct Writer {
+    Builder *_out;                      // where the text goes
+    uint32_t _indent;                   // the spaces per level, 0 for no line breaks
+    bool _in_tag;                       // whether the last start tag is still open, without its `>`
+    bool _after_element;                // whether an element's end was written last
+    size_t _depth;                      // the open elements
+    uint64_t _mixed[MAX_DEPTH / 64];    // a bit per open element: whether it or one around it has text
+    Str _names[MAX_DEPTH];              // the open elements' names
+}
+
+impl Writer {
+    /**
+     * A writer into a builder, which the program keeps and frees. It writes no XML declaration, which a document in
+     * UTF-8 does not need. `write_raw` can write one first.
+     *
+     * Parameters:
+     * - `out`: the builder, whose text the writer appends to; it must outlive the writer.
+     * - `indent`: the spaces per level, for a line of its own for each element, except inside an element that has text
+     *   already, where a line break would change it; 0, the default, for no line breaks.
+     *
+     * Returns:
+     * - `Self`: a writer with nothing written.
+     *
+     * Cost:
+     * Clearing the writer's 4.2 KB.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Builder };
+     * import std::xml { Writer };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text, .indent = 2);
+     * w.begin_element("list");
+     * w.begin_element("item");
+     * w.write_text("pear");
+     * w.end_element();
+     * w.end_element();
+     *
+     * assert(text.as_str() == "<list>\n  <item>pear</item>\n</list>");
+     * ```
+     */
+    static inline Self over(Builder *out, uint32_t indent = 0) {
+        return (Self){ ._out = out, ._indent = indent };
+    }
+
+    /**
+     * Whether a text lies outside the builder's memory, for the asserts.
+     *
+     * Parameters:
+     * - `text`: the text.
+     *
+     * Returns:
+     * - `bool`: whether it does, or is empty.
+     *
+     * Cost:
+     * Four loads, a subtraction and two compares.
+     */
+    bool _is_outside(Str text) const {
+        // A text before the builder's memory wraps to a distance past the capacity.
+        return text.len == 0 || (uintptr_t)text.data - (uintptr_t)self._out.as_str().data >= self._out.capacity();
+    }
+
+    /**
+     * Whether spaces would change the innermost open element.
+     *
+     * Returns:
+     * - `bool`: whether it or an element around it has text; false when none is open.
+     *
+     * Cost:
+     * A compare, a load and two shifts.
+     */
+    bool _is_mixed() const {
+        size_t i = self._depth - 1;
+
+        return self._depth > 0 && (self._mixed[i / 64] >> i % 64 & 1) != 0;    // 64: the bits of a word
+    }
+
+    /**
+     * Starts the content of the innermost open element: ends its start tag, when that is still open.
+     *
+     * Parameters:
+     * - `mixed`: whether the content is text, so that the element gets no line breaks from now on.
+     *
+     * Cost:
+     * Two tests, and at most a `Builder::append_byte` and a few bit operations.
+     */
+    void _begin_content(bool mixed) {
+        if (self._in_tag) {
+            self._out.append_byte('>');
+            self._in_tag = false;
+        }
+
+        if (mixed && self._depth > 0) {
+            size_t i = self._depth - 1;
+            self._mixed[i / 64] |= (uint64_t)1 << i % 64;    // 64: the bits of a word
+        }
+    }
+
+    /**
+     * Starts a line with its indent, when lines are asked for.
+     *
+     * Cost:
+     * A compare; for a line, a `Builder::spare` and a `memset`.
+     */
+    void _break_line() {
+        if (self._indent == 0) {
+            return;
+        }
+
+        size_t size = 1 + self._depth * self._indent;
+        char *out = self._out.spare(size);
+
+        if (out != nullptr) {
+            memset(out, ' ', size);
+            out[0] = '\n';
+            self._out.commit(size);
+        }
+    }
+
+    /**
+     * Writes a text with its escapes, or on a failure nothing of it.
+     *
+     * Parameters:
+     * - `text`: the text.
+     * - `value`: whether it is an attribute's value.
+     *
+     * Cost:
+     * O(n) in `text`'s bytes: a `utf8::validate`, a `scan::legal_prefix`, and for each plain run a search, 16 bytes a
+     * step, and a `Builder::append`; for each escape another one.
+     */
+    void _escape(Str text, bool value) {
+        assert(self._is_outside(text) && "the text lies in the builder's memory, which this write changes");
+        _, bool ok = utf8::validate(text);
+
+        if (!ok || scan::legal_prefix(text) != text.len) {
+            self._out.fail(error::from_std(ok ? error::INVALID_SYNTAX : error::INVALID_ENCODING));
+        }
+
+        if (self._out.error().failed()) {
+            return;
+        }
+
+        const char *p = text.data;
+        const char *end = p + text.len;
+
+        while (p < end) {
+            const char *q = value ? scan::value_end(p, end, '"') : scan::text_end(p, end);
+            self._out.append((Str){ p, (size_t)(q - p) });
+
+            if (q < end) {
+                self._out.append(Self::_escape_of(*q));
+                q++;
+            }
+
+            p = q;
+        }
+    }
+
+    /**
+     * What stands for a byte that a text or a value cannot hold as it is.
+     *
+     * Parameters:
+     * - `c`: the byte.
+     *
+     * Returns:
+     * - `Str`: its reference.
+     *
+     * Cost:
+     * A jump.
+     */
+    static Str _escape_of(char c) {
+        switch (c) {
+        case '&':
+            return "&amp;";
+        case '<':
+            return "&lt;";
+        case '>':
+            return "&gt;";
+        case '"':
+            return "&quot;";
+        case '\t':
+            return "&#9;";
+        case '\n':
+            return "&#10;";
+        default:    // a carriage return, which a reader would take for a line feed
+            return "&#13;";
+        }
+    }
+
+    /**
+     * Writes a name, or fails the builder with `INVALID_SYNTAX` for a text that is none.
+     *
+     * Parameters:
+     * - `name`: the name.
+     *
+     * Cost:
+     * O(n) in `name`'s bytes: a `utf8::validate` and a `scan::name_end`, then a `Builder::append`.
+     */
+    void _write_name(Str name) {
+        assert(self._is_outside(name) && "the name lies in the builder's memory, which this write changes");
+        _, bool ok = utf8::validate(name);
+        const char *end = name.data + name.len;
+
+        if (!ok || name.len == 0 || scan::name_end(name.data, end) != end) {
+            self._out.fail(error::from_std(error::INVALID_SYNTAX));
+        }
+
+        self._out.append(name);
+    }
+
+    /**
+     * Starts an element. Its attributes follow, then its content, then `end_element`. A document has one root, which
+     * debug builds assert.
+     *
+     * Parameters:
+     * - `name`: its name, which must live until the element ends. One that is no XML name fails the builder with
+     *   `INVALID_SYNTAX`, and an element past `MAX_DEPTH` levels with `TOO_DEEP`.
+     *
+     * Cost:
+     * O(n) in `name`'s bytes to check them, and at most five appends to the builder.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Builder };
+     * import std::xml { Writer };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.begin_element("br");
+     * w.end_element();
+     *
+     * assert(text.as_str() == "<br/>");
+     * ```
+     */
+    void begin_element(Str name) {
+        assert((self._depth > 0 || !self._after_element) && "a document has one root element");
+        self._begin_content(false);
+
+        if (self._depth == MAX_DEPTH) {
+            self._out.fail(error::from_std(error::TOO_DEEP));
+        }
+
+        if (self._depth > 0 && !self._is_mixed()) {
+            self._break_line();
+        }
+
+        self._out.append_byte('<');
+        self._write_name(name);
+
+        if (self._out.error().failed()) {
+            return;    // also since a level past MAX_DEPTH has no place in the arrays
+        }
+
+        uint64_t bit = (uint64_t)1 << self._depth % 64;    // 64: the bits of a word
+        uint64_t word = self._mixed[self._depth / 64];
+        self._mixed[self._depth / 64] = self._is_mixed() ? word | bit : word & ~bit;    // as the element around it
+        self._names[self._depth] = name;
+        self._depth++;
+        self._in_tag = true;
+        self._after_element = false;
+    }
+
+    /**
+     * Writes an attribute of the element that was just started, before any of its content, which debug builds assert.
+     * The same name twice in an element is not found, and makes the document invalid.
+     *
+     * Parameters:
+     * - `name`: its name; one that is no XML name fails the builder with `INVALID_SYNTAX`.
+     * - `value`: its value, which is escaped so that it reads back as it is. One that is not UTF-8 fails the builder
+     *   with `INVALID_ENCODING`, and one with a character that XML forbids, such as `\x01`, with `INVALID_SYNTAX`.
+     *
+     * Cost:
+     * O(n) in the bytes of `name` and `value`: both are checked, and the value searched for bytes to escape, 16 a step;
+     * four appends to the builder, one for each plain run of the value and one for each escape.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Builder };
+     * import std::xml { Writer };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.begin_element("a");
+     * w.attribute("href", "/find?a=1&b=2");
+     * w.end_element();
+     *
+     * assert(text.as_str() == "<a href=\"/find?a=1&amp;b=2\"/>");
+     * ```
+     */
+    void attribute(Str name, Str value) {
+        assert((self._in_tag || self._out.error().failed()) && "an attribute comes right after begin_element()");
+        self._out.append_byte(' ');
+        self._write_name(name);
+        self._out.append("=\"");
+        self._escape(value, true);
+        self._out.append_byte('"');
+    }
+
+    /**
+     * Writes text inside an element, which debug builds assert. An empty text writes nothing.
+     *
+     * Parameters:
+     * - `text`: the text, which is escaped so that it reads back as it is. One that is not UTF-8 fails the builder with
+     *   `INVALID_ENCODING`, and one with a character that XML forbids, such as `\x01`, with `INVALID_SYNTAX`.
+     *
+     * Cost:
+     * O(n) in `text`'s bytes: it is checked and searched for bytes to escape, 16 a step; an append to the builder for
+     * each plain run and each escape.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Builder };
+     * import std::xml { Writer };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.begin_element("p");
+     * w.write_text("1 < 2");
+     * w.end_element();
+     *
+     * assert(text.as_str() == "<p>1 &lt; 2</p>");
+     * ```
+     */
+    void write_text(Str text) {
+        assert((self._depth > 0 || self._out.error().failed()) && "text stands only inside an element");
+
+        if (text.len > 0) {
+            self._begin_content(true);
+            self._escape(text, false);
+        }
+    }
+
+    /**
+     * Writes something that is XML already, as it is: an element that `Reader::skip` gave, a comment, a CDATA section,
+     * or before the root an XML declaration or a document type. It counts as text for the line breaks.
+     *
+     * Parameters:
+     * - `xml`: the XML, which is not checked: a mistake in it makes the document invalid.
+     *
+     * Cost:
+     * A `Builder::append`, and at most one more append to the builder.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Builder };
+     * import std::xml { Writer };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.write_raw("<?xml version=\"1.0\"?>\n");
+     * w.begin_element("note");
+     * w.end_element();
+     *
+     * assert(text.as_str() == "<?xml version=\"1.0\"?>\n<note/>");
+     * ```
+     */
+    void write_raw(Str xml) {
+        assert(self._is_outside(xml) && "the text lies in the builder's memory, which this write changes");
+        self._begin_content(true);
+        self._out.append(xml);
+    }
+
+    /**
+     * Ends the element that was started last and is still open. Debug builds assert that there is one, and others then
+     * do nothing. An element without content is written as `<a/>`.
+     *
+     * Cost:
+     * At most four appends to the builder.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Builder };
+     * import std::xml { Writer };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.begin_element("ul");
+     * w.begin_element("li");
+     * w.end_element();
+     * w.end_element();
+     *
+     * assert(text.as_str() == "<ul><li/></ul>");
+     * ```
+     */
+    void end_element() {
+        if (self._out.error().failed()) {
+            return;    // begin_element() may not have opened it
+        }
+
+        assert(self._depth > 0 && "no element is open");
+
+        if (self._depth == 0) {    // without the assert, so that no name is read before the array
+            return;
+        }
+
+        bool mixed = self._is_mixed();
+        self._depth--;
+
+        if (self._in_tag) {
+            self._out.append("/>");
+            self._in_tag = false;
+        } else {
+            if (!mixed) {    // it holds only elements, each on a line
+                self._break_line();
+            }
+
+            self._out.append("</");
+            self._out.append(self._names[self._depth]);
+            self._out.append_byte('>');
+        }
+
+        self._after_element = true;
+    }
+
+    /**
+     * Ends the document, and gives the builder's first failure. Debug builds assert that a root was written and that
+     * no element is left open.
+     *
+     * Returns:
+     * - `Error`: `INVALID_SYNTAX`, `INVALID_ENCODING` or `TOO_DEEP` for what XML cannot hold, `OUT_OF_MEMORY` when the
+     *   builder could not grow, any failure that the builder kept before, or success.
+     *
+     * Cost:
+     * A load, and an `assert`.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::string { Builder };
+     * import std::xml { Writer };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.begin_element("first name");    // a name holds no space
+     * w.end_element();
+     * xml::Error e = w.finish();
+     *
+     * assert(e.is(error::INVALID_SYNTAX, error::STD));
+     * ```
+     */
+    Error finish() {
+        assert(((self._depth == 0 && self._after_element) || self._out.error().failed()) &&
+               "a document has a root element, and every element an end");
+
+        return self._out.error();
     }
 }
