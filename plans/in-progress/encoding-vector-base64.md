@@ -470,3 +470,20 @@ $REPO/build/release/cove test --bench --release --cflag -march=x86-64-v3
 [^room]: Let `len` be the text's length and `D` the number of its digits. The function writes at most `D * 3 / 4` bytes, rounded down. The room is `len * 3 / 4`, rounded down, and `D` is at most `len`. Only a text whose length is a multiple of four and that ends in `=` has less: one byte less for one `=`, two for two. There `D` is at most `len - 1` or `len - 2`, and `D * 3 / 4` rounded down is at most `len * 3 / 4 - 1` or `- 2`. So the bytes always fit.
 
 [^short]: Best times in ns with default flags, today against the prototype. Encoding 3, 8, 12, 16, 20, 32, 48 and 100 bytes: 8.3 and 11.7, 10.2 and 13.2, 16.0 and 11.9, 16.4 and 14.2, 12.3 and 14.3, 16.8 and 14.8, 24.2 and 15.7, 43.2 and 28.1. Decoding the texts of as many bytes: 7.9 and 14.3, 11.0 and 15.3, 14.0 and 9.7, 15.9 and 17.1, 14.4 and 17.4, 18.7 and 19.4, 27.3 and 18.8, 46.5 and 37.5.
+
+---
+
+## Implementation Notes
+
+- **`docs/performance/results.md` is unchanged.** The full `make bench-compare` run and the full `make test` are the coordinator's, as this run's rules say. The guide's figures for simdutf come from the base64 benchmarks of `bench/compare` alone, built with clang 20.
+- **The speed targets are met.** Each figure is a share of the old library's time, from two runs of the speed test with old and new in turn:
+
+    | Work, 4 KiB | Default flags | `-march=x86-64-v3` |
+    |---|---|---|
+    | `to_base64` | 0.71, 0.69 | 0.46, 0.54 |
+    | `from_base64` | 0.70, 0.67 | 0.44, 0.42 |
+    | `from_base64`, lines of 76 | 0.89, 0.89 | 0.62, 0.62 |
+
+- **Size:** `lib/std/encoding.cove` went from 413 to 385 lines of code.
+- **One comment more than the plan lists changed.** `base64_has_four_alphabets` spoke of "eight-digit steps", which no longer exist.
+- **simdutf's prefix was the main checkout's,** through `PKG_CONFIG_PATH`, so `make simdutf` was not run in the worktree.
