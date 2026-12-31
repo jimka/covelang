@@ -1,0 +1,614 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::json's API (docs/std/json.md): Reader, by its steps and by its helpers. The texts are
+// copied into blocks of their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
+import std::error {
+    Error, INVALID_ENCODING, INVALID_SYNTAX, OUT_OF_RANGE, STD, TOO_DEEP, UNEXPECTED_END, WRONG_TYPE
+};
+import std::json {
+    Kind, Reader, END, KEY, OBJECT, OBJECT_END, ARRAY, ARRAY_END, STRING, NUMBER, BOOLEAN, NULL_VALUE
+};
+import std::mem::arena { Arena };
+import std::string { Str, Builder };
+import std::test;
+import std::text::utf8;
+import std::types;
+import std::libc::math { signbit };
+import std::libc::stdlib { free, malloc, strtod };
+import std::libc::string as cstring { memcpy };    // `as`, since std::string binds `string`
+import json::cases { Case, Slice };
+
+enum : size_t {
+    WIDEST = 40,    // the longest string and tail that reads_strings_near_the_end tries: past two 16-byte steps
+};
+
+/** A copy of `text` in a block of its exact size, which the caller frees. */
+static Str exact_copy(Str text) {
+    char *block = malloc(text.len);
+
+    if (text.len > 0) {
+        memcpy(block, text.data, text.len);
+    }
+
+    return (Str){ block, text.len };
+}
+
+/** Frees what exact_copy gave. */
+static void drop(Str copy) {
+    free((void *)(uintptr_t)copy.data);    // through a uintptr_t, since a Str's bytes are const
+}
+
+/** Checks a reader's last error and its place. */
+static void check_end(const Reader *r, Error e, int32_t code, size_t offset, Str text) {
+    test::checkf(e.is(code, code == 0 ? 0 : STD), "%.*s: got %s", (int)text.len, text.data, e.message());
+    test::checkf(r.offset() == offset, "%.*s: ended at %zu, not %zu", (int)text.len, text.data, r.offset(), offset);
+}
+
+[[test]] void every_case_by_steps() {
+    Slice<const Case> all = cases::all();
+
+    for (size_t i = 0; i < all.len; i++) {
+        Str text = exact_copy(all[i].text);
+        defer drop(text);
+        Reader r = Reader::over(text);
+
+        while (r.next() != END) {}
+
+        check_end(&r, r.error(), all[i].code, all[i].offset, all[i].text);
+        test::check(r.next() == END && r.kind == END && r.raw == "");    // the end stays the end
+        check_end(&r, r.finish(), all[i].code, all[i].offset, all[i].text);
+    }
+}
+
+[[test]] void every_case_by_skip() {
+    Slice<const Case> all = cases::all();
+
+    for (size_t i = 0; i < all.len; i++) {
+        Str text = exact_copy(all[i].text);
+        defer drop(text);
+        Reader r = Reader::over(text);
+        r.skip();
+        check_end(&r, r.finish(), all[i].code, all[i].offset, all[i].text);
+    }
+}
+
+[[test]] void every_case_by_finish_alone() {
+    Slice<const Case> all = cases::all();
+
+    for (size_t i = 0; i < all.len; i++) {
+        Str text = exact_copy(all[i].text);
+        defer drop(text);
+        Reader r = Reader::over(text);
+        check_end(&r, r.finish(), all[i].code, all[i].offset, all[i].text);
+    }
+}
+
+[[test]] void a_step_says_what_it_read() {
+    Reader r = Reader::over("{\"a\" : [1, \"x\\ty\", true], \"b\": {}, \"c\": null, \"d\": false}");
+
+    const struct {
+        Kind kind;
+        Str raw;    // checked for a kind that has a text
+    } steps[] = {
+        { OBJECT, "" }, { KEY, "a" }, { ARRAY, "" }, { NUMBER, "1" }, { STRING, "x\\ty" }, { BOOLEAN, "true" },
+        { ARRAY_END, "" }, { KEY, "b" }, { OBJECT, "" }, { OBJECT_END, "" }, { KEY, "c" }, { NULL_VALUE, "null" },
+        { KEY, "d" }, { BOOLEAN, "false" }, { OBJECT_END, "" }, { END, "" },
+    };
+
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+        Kind k = r.next();
+        test::checkf(k == steps[i].kind, "step %zu gave kind %d", i, k);
+        test::check(r.kind == k);
+        test::check(steps[i].raw == "" || r.raw == steps[i].raw);
+        test::check(r.escaped == (k == STRING));
+    }
+
+    test::succeeded(r.finish());
+}
+
+[[test]] void nesting_stops_at_the_limit() {
+    char text[2 * json::MAX_DEPTH + 2];
+
+    for (size_t i = 0; i < json::MAX_DEPTH; i++) {
+        text[i] = '[';
+        text[json::MAX_DEPTH + i] = ']';
+    }
+
+    Str deepest = { text, 2 * json::MAX_DEPTH };
+    Reader r = Reader::over(deepest);
+    check_end(&r, r.finish(), 0, deepest.len, "512 levels");
+
+    text[json::MAX_DEPTH] = '[';
+    r = Reader::over(deepest);
+    check_end(&r, r.finish(), TOO_DEEP, 512, "513 levels");
+}
+
+// Objects and arrays in turn, so that a wrong bit of a level shows as a wrong bracket.
+[[test]] void each_level_knows_its_kind() {
+    Builder text = {};
+    defer text.free();
+
+    for (size_t i = 0; i < json::MAX_DEPTH; i++) {
+        text.append(i % 3 == 0 ? "{\"k\":" : "[");    // 3: a period that no word of 64 bits repeats
+    }
+
+    text.append("0");
+
+    for (size_t i = json::MAX_DEPTH; i-- > 0;) {
+        text.append(i % 3 == 0 ? "}" : "]");
+    }
+
+    Reader r = Reader::over(text.as_str());
+    check_end(&r, r.finish(), 0, text.len(), "alternating levels");
+}
+
+[[test]] void reads_strings_near_the_end() {
+    char text[2 * WIDEST + 4];
+
+    for (size_t len = 0; len <= WIDEST; len++) {
+        for (size_t tail = 0; tail <= WIDEST; tail++) {
+            size_t size = 0;
+            text[size++] = '"';
+
+            for (size_t i = 0; i < len; i++) {
+                text[size++] = (char)('a' + i % 26);    // 26: the letters
+            }
+
+            text[size++] = '"';
+
+            for (size_t i = 0; i < tail; i++) {
+                text[size++] = ' ';
+            }
+
+            Str copy = exact_copy((Str){ text, size });
+            defer drop(copy);
+            Reader r = Reader::over(copy);
+            test::check(r.next() == STRING && !r.escaped);
+            test::equal_text(r.raw, (Str){ text + 1, len });
+            test::succeeded(r.finish());
+
+            // The same, cut before its closing quote.
+            Str open = exact_copy((Str){ text, len + 1 });
+            defer drop(open);
+            r = Reader::over(open);
+            check_end(&r, r.finish(), UNEXPECTED_END, len + 1, open);
+        }
+    }
+}
+
+/** Checks what a string's raw text decodes to, by each of the three ways, and that a reader finds it equal to that. */
+static void check_text(Str quoted, Str decoded) {
+    Arena arena, Error e = Arena::reserve(1 << 20);    // 1 MiB: far more than a test's text
+    defer arena.release();
+    test::succeeded(e);
+    Str copy = exact_copy(quoted);
+    defer drop(copy);
+    Reader r = Reader::over(copy);
+    test::check(r.next() == STRING);
+    test::check(r.is(decoded));
+    test::equal_text(r.text(&arena), decoded);
+    Builder out = {};
+    defer out.free();
+    out.append("<");
+    r.append_to(&out);
+    test::equal_text(out.as_str().slice_from(1), decoded);
+    Builder longer = {};
+    defer longer.free();
+    longer.append(decoded);
+    longer.append("a");
+    test::check(!r.is(longer.as_str()));
+    test::check(decoded.len == 0 || !r.is(decoded.slice(0, decoded.len - 1)));
+    r = Reader::over(copy);
+    test::equal_text(r.take_text(&arena), decoded);
+    test::succeeded(r.finish());
+}
+
+[[test]] void decodes_texts() {
+    check_text("\"\"", "");
+    check_text("\"plain\"", "plain");
+    check_text("\"a\\\"b\"", "a\"b");
+    check_text("\"a\\u0022b\"", "a\"b");
+    check_text("\"\\\"\\\\\\/\\b\\f\\n\\r\\t\"", "\"\\/\b\f\n\r\t");
+    check_text("\"\\u0000\"", "\0");
+    check_text("\"\\u007f\\u0080\\u07FF\\u0800\\uffff\"", "\177\302\200\337\277\340\240\200\357\277\277");
+    check_text("\"\\ud83d\\ude00 \\uD800\\uDC00\\udbff\\udfff\"", "😀 \360\220\200\200\364\217\277\277");
+
+    check_text("\"\\nlong runs between the escapes, past sixteen bytes\\n, and once more to the end\"",
+               "\nlong runs between the escapes, past sixteen bytes\n, and once more to the end");
+
+    check_text("\"caf\\u00e9 é\"", "café é");
+}
+
+[[test]] void text_without_escapes_is_the_input() {
+    Str text = "\"as it stands\"";
+    Reader r = Reader::over(text);
+    test::check(r.next() == STRING);
+    test::check(r.text(nullptr).data == text.data + 1);    // no memory, so no arena is touched
+}
+
+[[test]] void decoding_keeps_only_what_it_needs_of_an_arena() {
+    Arena arena, Error e = Arena::reserve(1 << 20);    // 1 MiB: far more than the text
+    defer arena.release();
+    test::succeeded(e);
+    Reader r = Reader::over("\"\\u0041\\u0042\\u0043\\u0044\"");
+    char *start = arena.mark();
+    test::equal_text(r.take_text(&arena), "ABCD");
+    test::equal<size_t>((size_t)(arena.mark() - start), arena::ALIGNMENT);    // 4 bytes, rounded up; not 24
+}
+
+/** Reads the members of an object, taking the values of those that `wanted` names, and appends each key to `keys`. */
+static int64_t read_some(Str text, Str wanted, Builder *keys) {
+    Reader r = Reader::over(text);
+    int64_t sum = 0;
+    r.enter_object();
+
+    while (r.key()) {
+        r.append_to(keys);
+
+        if (wanted.contains(r.raw)) {
+            sum += r.take_int();
+        }
+    }
+
+    test::succeeded(r.finish());
+
+    return sum;
+}
+
+[[test]] void key_skips_what_was_not_read() {
+    const struct {
+        Str wanted;
+        int64_t sum;
+    } rows[] = { { "", 0 }, { "a", 1 }, { "c", 2 }, { "f", 4 }, { "acf", 7 } };
+
+    Str text = "{\"a\": 1, \"b\": {\"a\": 9, \"x\": [{}]}, \"c\": 2, \"d\": [[8], \"]\"], \"e\": \"}\", \"f\": 4}";
+
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        Builder keys = {};
+        defer keys.free();
+        test::equal<int64_t>(read_some(text, rows[i].wanted, &keys), rows[i].sum);
+        test::equal_text(keys.as_str(), "abcdef");
+    }
+}
+
+/** The items that `item()` counts in an array without reading them. */
+static size_t count_items(Str text) {
+    Reader r = Reader::over(text);
+    size_t items = 0;
+    r.enter_array();
+
+    while (r.item()) {
+        items++;
+    }
+
+    test::succeeded(r.finish());
+
+    return items;
+}
+
+[[test]] void item_skips_what_was_not_read() {
+    test::equal<size_t>(count_items("[]"), 0);
+    test::equal<size_t>(count_items(" [ ] "), 0);
+    test::equal<size_t>(count_items("[1]"), 1);
+    test::equal<size_t>(count_items("[[],{}]"), 2);
+    test::equal<size_t>(count_items("[ \"]\" , [1,2] , 3 ]"), 3);
+}
+
+[[test]] void the_rest_of_a_loop_is_read_before_it_is_left() {
+    Reader r = Reader::over("[{\"a\": [1, 2, 3], \"b\": 1}, {\"a\": [4, 5], \"b\": 2}]");
+    int64_t firsts = 0;
+    size_t objects = 0;
+    r.enter_array();
+
+    while (r.item()) {
+        objects++;
+        r.enter_object();
+
+        while (r.key()) {
+            r.enter_array();
+            test::check(r.item());
+            firsts += r.take_int();
+
+            while (r.item()) {}
+
+            while (r.key()) {}
+
+            break;
+        }
+    }
+
+    test::succeeded(r.finish());
+    test::check(objects == 2 && firsts == 5);
+}
+
+// The outer loop goes on inside the inner object, and item() can tell, since an object is open.
+[[test]] void item_inside_an_object_is_refused() {
+    Reader r = Reader::over("[{\"a\": 1, \"b\": 2}, 3]");
+    r.enter_array();
+    test::check(r.item());
+    r.enter_object();
+    test::check(r.key());
+
+    if (test::debug_checks()) {
+        test::expect_abort("key() is for a member of an object, and item() for an item of an array");
+    }
+
+    test::check(!r.item());
+    test::check(r.finish().is(WRONG_TYPE, STD));
+}
+
+[[test]] void key_outside_an_object_is_refused() {
+    Reader r = Reader::over("[{\"a\": 1}]");
+    r.enter_array();
+    test::check(r.item());
+
+    if (test::debug_checks()) {
+        test::expect_abort("key() is for a member of an object, and item() for an item of an array");
+    }
+
+    test::check(!r.key());
+    test::check(r.finish().is(WRONG_TYPE, STD));
+}
+
+[[test]] void take_null_reads_only_a_null() {
+    Reader r = Reader::over("{\"a\": null, \"b\": 1, \"c\": [null, 2, nul]}");
+    r.enter_object();
+    test::check(r.key() && r.take_null());
+    test::check(r.key() && !r.take_null());
+    test::equal<int64_t>(r.take_int(), 1);
+    test::check(r.key() && r.enter_array());
+    test::check(r.item() && r.take_null());
+    test::check(r.item() && !r.take_null() && r.take_int() == 2);
+    test::check(r.item() && !r.take_null());    // a wrong word is an error, not a value of another type
+    check_end(&r, r.finish(), INVALID_SYNTAX, 35, "nul");
+}
+
+/** Checks both ways to skip `value` in an array, and the step after it. */
+static void check_skip(Str value) {
+    Builder text = {};
+    defer text.free();
+    text.append("[0, ");
+    text.append(value);
+    text.append(" , 7]");
+
+    for (int checked = 0; checked < 2; checked++) {
+        Str copy = exact_copy(text.as_str());
+        defer drop(copy);
+        Reader r = Reader::over(copy);
+        r.enter_array();
+        test::check(r.item() && r.take_int() == 0 && r.item());
+        test::equal_text(checked == 1 ? r.skip() : r.skip_unchecked(), value);
+        test::check(r.item());
+        test::equal<int64_t>(r.take_int(), 7);
+        test::check(!r.item());
+        test::succeeded(r.finish());
+    }
+}
+
+[[test]] void skips_values_whole() {
+    check_skip("{\"a\":[1,\"]\"]}");
+    check_skip("\"a string\"");
+    check_skip("\"with \\\" and \\u00e9\"");
+    check_skip("-1.5e3");
+    check_skip("true");
+    check_skip("null");
+    check_skip("[]");
+    check_skip("{}");
+    check_skip("[[[[]]], {\"[\": \"{\"}, []]");
+}
+
+[[test]] void skips_past_quotes_and_backslashes_at_every_offset() {
+    Builder value = {};
+    defer value.free();
+
+    // The strings hold what would mislead a skip that lost its place: brackets, quotes and runs of backslashes, whose
+    // ends move over every place of a 64-byte block.
+    for (size_t before = 0; before <= 64; before++) {
+        for (size_t slashes = 0; slashes <= 4; slashes++) {
+            value.clear();
+            value.append("[\"");
+
+            for (size_t i = 0; i < before; i++) {
+                value.append_byte('x');
+            }
+
+            for (size_t i = 0; i < slashes; i++) {
+                value.append("\\\\");
+            }
+
+            value.append("\\\"]\\\\\", [\"}\\\\\\\\\"], {\"]\\\"\": \"\\\\\"}, \"");
+
+            for (size_t i = 0; i < before; i++) {
+                value.append("\\\\");
+            }
+
+            value.append("\"]");
+            check_skip(value.as_str());
+        }
+    }
+}
+
+[[test]] void skip_unchecked_checks_no_syntax() {
+    Reader r = Reader::over("[1 2]");
+    test::equal_text(r.skip_unchecked(), "[1 2]");
+    test::succeeded(r.finish());
+
+    r = Reader::over("[1 2]");
+    test::equal_text(r.skip(), "");
+    check_end(&r, r.finish(), INVALID_SYNTAX, 3, "[1 2]");
+
+    r = Reader::over("[1");
+    test::equal_text(r.skip_unchecked(), "");
+    check_end(&r, r.finish(), UNEXPECTED_END, 2, "[1");
+
+    r = Reader::over("[\"]");
+    test::equal_text(r.skip_unchecked(), "");
+    check_end(&r, r.finish(), UNEXPECTED_END, 3, "[\"]");
+}
+
+[[test]] void skipping_where_no_value_comes_is_refused() {
+    Reader r = Reader::over("[1]");
+    r.enter_array();
+    r.skip();
+    test::equal_text(r.skip(), "");
+    check_end(&r, r.finish(), WRONG_TYPE, 2, "[1]");
+
+    r = Reader::over("{\"a\":1}");
+    r.enter_object();
+    test::equal_text(r.skip_unchecked(), "");
+    check_end(&r, r.finish(), WRONG_TYPE, 1, "a key");
+
+    r = Reader::over("1");
+    r.skip();
+    r.skip();
+    check_end(&r, r.finish(), WRONG_TYPE, 1, "past the end");
+}
+
+[[test]] void the_first_error_is_kept() {
+    Reader r = Reader::over("[ \"x\", 1, {\"a\": 2}, tru]");
+    r.enter_array();
+    test::check(r.item());
+    test::equal<int64_t>(r.take_int(), 0);
+    test::check(!r.item() && !r.key() && !r.take_null() && r.next() == END);
+    test::check(!r.enter_array() && !r.enter_object() && !r.take_bool());
+    test::check(r.take_int() == 0 && r.take_uint() == 0 && r.take_double() == 0);
+    test::check(r.take_text(nullptr) == "" && r.skip() == "" && r.skip_unchecked() == "" && r.is(""));
+    check_end(&r, r.error(), WRONG_TYPE, 2, "a string for an integer");
+    check_end(&r, r.finish(), WRONG_TYPE, 2, "a string for an integer");
+}
+
+/** Checks that `text` read as another type fails at `offset`. `how` is the first letter of the `take_` function. */
+static void check_wrong_type(Str text, char how, size_t offset) {
+    Reader r = Reader::over(text);
+
+    switch (how) {
+    case 'i':
+        test::equal<int64_t>(r.take_int(), 0);
+        break;
+    case 'u':
+        test::equal<uint64_t>(r.take_uint(), 0);
+        break;
+    case 'd':
+        test::check(r.take_double() == 0);
+        break;
+    case 'b':
+        test::check(!r.take_bool());
+        break;
+    case 't':
+        test::equal_text(r.take_text(nullptr), "");
+        break;
+    case 'o':
+        test::check(!r.enter_object());
+        break;
+    default:
+        test::check(!r.enter_array());
+        break;
+    }
+
+    check_end(&r, r.finish(), WRONG_TYPE, offset, text);
+}
+
+[[test]] void a_value_of_another_type_fails_at_its_start() {
+    check_wrong_type("\"x\"", 'i', 0);
+    check_wrong_type(" \"\\n\"", 'd', 1);
+    check_wrong_type(" 1.0", 'i', 1);
+    check_wrong_type("1e3", 'u', 0);
+    check_wrong_type("  true", 'd', 2);
+    check_wrong_type(" 1", 'b', 1);
+    check_wrong_type(" null", 't', 1);
+    check_wrong_type(" 12", 't', 1);
+    check_wrong_type(" [1]", 'o', 1);
+    check_wrong_type(" {}", 'a', 1);
+    check_wrong_type(" {}", 'i', 1);
+}
+
+/** Checks a number as each of the three types; `real` is its double. A code is 0, WRONG_TYPE or OUT_OF_RANGE. */
+static void check_number(Str text, int64_t i, int32_t int_code, uint64_t u, int32_t uint_code, double real,
+                         int32_t double_code) {
+    Str copy = exact_copy(text);
+    defer drop(copy);
+    Reader r = Reader::over(copy);
+    test::check(r.next() == NUMBER);
+    test::equal_text(r.raw, text);
+    int64_t got_int, Error e = r.as_int();
+    uint64_t got_uint, Error e2 = r.as_uint();
+    double got, Error e3 = r.as_double();
+    test::checkf(got_int == i && e.code == int_code, "%.*s as int", (int)text.len, text.data);
+    test::checkf(got_uint == u && e2.code == uint_code, "%.*s as uint", (int)text.len, text.data);
+
+    test::checkf(got == real && signbit(got) == signbit(real) && e3.code == double_code, "%.*s as double",
+                 (int)text.len, text.data);
+
+    r = Reader::over(copy);
+    test::check(r.take_int() == i && r.error().code == int_code);
+    r = Reader::over(copy);
+    test::check(r.take_uint() == u && r.error().code == uint_code);
+    r = Reader::over(copy);
+    test::check(r.take_double() == (double_code == 0 ? real : 0) && r.error().code == double_code);
+}
+
+[[test]] void numbers_as_each_type() {
+    static constexpr int32_t WRONG = WRONG_TYPE;
+    static constexpr int32_t RANGE = OUT_OF_RANGE;
+    check_number("80", 80, 0, 80, 0, 80.0, 0);
+    check_number("0", 0, 0, 0, 0, 0.0, 0);
+    check_number("-0", 0, 0, 0, 0, -0.0, 0);
+    check_number("-5", -5, 0, 0, RANGE, -5.0, 0);
+    check_number("9223372036854775807", INT64_MAX, 0, INT64_MAX, 0, 9223372036854775807.0, 0);
+    check_number("9223372036854775808", 0, RANGE, 9223372036854775808u, 0, 9223372036854775808.0, 0);
+    check_number("-9223372036854775808", INT64_MIN, 0, 0, RANGE, -9223372036854775808.0, 0);
+    check_number("-9223372036854775809", 0, RANGE, 0, RANGE, -9223372036854775809.0, 0);
+    check_number("9999999999999999999", 0, RANGE, 9999999999999999999u, 0, 1e19, 0);
+    check_number("18446744073709551615", 0, RANGE, UINT64_MAX, 0, 18446744073709551615.0, 0);
+    check_number("18446744073709551616", 0, RANGE, 0, RANGE, 18446744073709551616.0, 0);
+    check_number("18446744073709551617", 0, RANGE, 0, RANGE, 18446744073709551616.0, 0);
+    check_number("20000000000000000000", 0, RANGE, 0, RANGE, 2e19, 0);
+    check_number("36893488147419103232", 0, RANGE, 0, RANGE, 36893488147419103232.0, 0);    // 2^65 wraps to 0
+    check_number("100000000000000000000", 0, RANGE, 0, RANGE, 1e20, 0);
+    check_number("1.0", 0, WRONG, 0, WRONG, 1.0, 0);
+    check_number("1e3", 0, WRONG, 0, WRONG, 1000.0, 0);
+    check_number("1e-999", 0, WRONG, 0, WRONG, 0.0, 0);
+    check_number("-1e-99999999999999999999", 0, WRONG, 0, WRONG, -0.0, 0);
+    check_number("1e999", 0, WRONG, 0, WRONG, __builtin_inf(), RANGE);
+    check_number("-1e99999999999999999999", 0, WRONG, 0, WRONG, -__builtin_inf(), RANGE);
+    check_number("0e99999", 0, WRONG, 0, WRONG, 0.0, 0);
+    check_number("0.1", 0, WRONG, 0, WRONG, 0.1, 0);
+    check_number("12345678901234567890.5", 0, WRONG, 0, WRONG, 12345678901234567890.5, 0);
+    check_number("0.0012345678901234567", 0, WRONG, 0, WRONG, 0.0012345678901234567, 0);
+}
+
+[[test]] void fractions_of_every_length() {
+    const char text[] = "-7.3141592653589793238462643383279502884197";
+    size_t digits = sizeof(text) - 4;    // those after `-7.`: past two steps of eight, past 19, and every rest
+
+    for (size_t n = 1; n <= digits; n++) {
+        char number[sizeof(text) + 16];    // 16: room for the exponent and spaces
+        memcpy(number, text, n + 3);
+        number[n + 3] = '\0';
+        double plain = strtod(number, nullptr);
+        Reader r = Reader::over((Str){ number, n + 3 });    // ends at the text's end
+        test::check(r.take_double() == plain);
+
+        memcpy(number + n + 3, "e-2 ", 5);
+        double scaled = strtod(number, nullptr);
+        r = Reader::over((Str){ number, n + 3 + 4 });
+        test::check(r.take_double() == scaled);
+        test::succeeded(r.finish());
+    }
+}
+
+[[test]] void a_text_that_is_not_utf8_fails_first() {
+    Reader r = Reader::over("[1,,\"\377\"]");
+    test::check(r.next() == END && !r.enter_array());
+    check_end(&r, r.finish(), INVALID_ENCODING, 5, "bad UTF-8 after bad syntax");
+}
+
+[[test]] void an_unset_text_is_empty() {
+    Reader r = Reader::over((Str){});
+    check_end(&r, r.finish(), UNEXPECTED_END, 0, "null");
+    utf8::Utf8 unset = {};
+    r = Reader::over_utf8(unset);
+    check_end(&r, r.finish(), UNEXPECTED_END, 0, "null");
+}
