@@ -30,3 +30,4 @@ Plan choices of plan `std-json` (2026-12-31), open to change ([JSON](json.md)):
 - serde_json is built with `float_roundtrip`. Without it, it does not round each number to the nearest `double`, and the answers differ.
 - `keep_freed_memory()` keeps glibc's `malloc` from giving memory back between parses. Page faults otherwise took much of each side's time.
 - yyjson is compiled at `-O2` with the run's flags, as std is.
+- JSON calls `fmt::parse_double` too, so in the whole benchmark clang no longer inlines it into its one timed caller, and the `parse_double` rows read about 10% slower (15.1 ns against 16.7, 2026-12-31). Without `json_test.cove` the time is as before, so the library is not slower. A new full run must say so beside those rows.

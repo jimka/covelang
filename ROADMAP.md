@@ -119,7 +119,7 @@ Recorded, not planned:
 
 | Module | Status | Contents | Build or bind |
 |---|---|---|---|
-| `std::json` | Done | A pull reader, a writer, and a tree in `std::json::tree` (`plans/implemented/std-json.md`) | Built. It parses at 0.89 to 1.12 of yyjson's speed, so yyjson is not bound ([.agents/ssot/json.md](.agents/ssot/json.md)) |
+| `std::json` | Done | A pull reader, a writer, and a tree in `std::json::tree` (`plans/implemented/std-json.md`) | Built. It parses at 0.80 to 1.12 of yyjson's speed, so yyjson is not bound ([.agents/ssot/json.md](.agents/ssot/json.md)) |
 | `std::csv` | Not started | RFC 4180 reading and writing | Build |
 | `std::toml` | Not started | TOML 1.0 | Build |
 | `std::ini` | Not started | A small INI reader | Build |
