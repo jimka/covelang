@@ -33,7 +33,7 @@
   machine and tools, and the crates base64 0.22.1, hex 0.4.3 and percent-encoding 2.3.2. Each benchmark ran in three
   passes, and each figure and ratio is from the pass with the middle ratio. The ratios of the three passes lay within
   10% of each other but for `to_hex` with x86-64-v3 and two rows of `from_base64` against simdutf.
-- The `csv`, `json`, `toml` and `xml` rows come from another run of three passes, on 2026-12-31 at commit a9982321e,
+- The `csv`, `json`, `toml` and `xml` rows come from another run of three passes, on 2026-12-31 at commit 715145f24,
   treated the same way, with the same machine and tools: yyjson 0.13.0, pugixml 1.15 and tomlc17 at 93f6a3ee (all three
   compiled by clang at -O2 with the run's flags), zsv at ad23296a (compiled by clang at -O3 with the run's flags),
   expat 2.6.1 (Ubuntu's library) and the crates csv 1.4.0, quick-xml 0.41.0, serde_json 1.0.151 and toml 1.1.5. The
