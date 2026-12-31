@@ -1579,6 +1579,29 @@ static void fill_and_empty(Counter *counter, String *s, Str text, size_t capacit
     test::check(failed.spare(1) == nullptr);
 }
 
+[[test]] void a_builders_as_slice_mut_is_its_text() {
+    Builder b = {};
+    defer b.free();
+    test::equal<size_t>(b.as_slice_mut().len, 0);
+    char local[16];
+    Builder fixed = Builder::over(local, &mem::failing);
+    test::equal<size_t>(fixed.as_slice_mut().len, 0);
+
+    Builder *both[] = { &b, &fixed };
+
+    for (size_t i = 0; i < 2; i++) {
+        both[i].append("a/b/c");
+        Slice<char> bytes = both[i].as_slice_mut();
+        test::check(bytes.data == both[i].as_str().data);
+        test::require(bytes.len == 5);    // without the room after the text, which both have
+        test::check(both[i].capacity() > 5);
+        bytes[1] = '-';
+        bytes[3] = '-';
+        both[i].append("!");
+        test::check(both[i].as_str() == "a-b-c!");
+    }
+}
+
 [[test]] void a_builders_data_is_terminated() {
     Builder b = {};
     test::equal_c_text(b.data(), "");

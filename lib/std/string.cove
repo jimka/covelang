@@ -2171,6 +2171,34 @@ impl Builder {
     }
 
     /**
+     * The text as a writable `Slice`: for changing its bytes in place. It leaves out the room after them.
+     *
+     * Returns:
+     * - `Slice<char>`: the bytes of text; valid as the view of `as_str()` is.
+     *
+     * Cost:
+     * Two reads.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::slice;
+     * import std::string { Builder };
+     *
+     * Builder list = {};
+     * defer list.free();
+     * list.append("?: a, b, c");
+     * assert(!list.error().failed());
+     *
+     * list.as_slice_mut()[0] = '3';    // the count, known only now; checked, as every index of a slice is
+     * assert(list.as_str() == "3: a, b, c");
+     * ```
+     */
+    inline Slice<char> as_slice_mut() {
+        return (Slice<char>){ self._ptr, self._len };
+    }
+
+    /**
      * The text, null-terminated: it writes the terminator, so the text goes to C as it is.
      *
      * Returns:
