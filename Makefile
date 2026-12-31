@@ -68,6 +68,8 @@ SIMDUTF_STAMP   := $(SIMDUTF_WORK)/installed-$(SIMDUTF_COMMIT)
 # TOML_SUMS.
 # pugixml, which std::xml is measured against, comes as yyjson does; expat, the other C parser, is the system's. The XML
 # documents are the registries of Vulkan and OpenGL, of two projects at a commit each, checked by XML_SUMS.
+# inih, which std::ini is measured against, comes as tomlc17 does; INIH_REPO may name a local clone. The INI files are
+# PHP's configuration and Vim's desktop entry, of two projects at a commit each, checked by INI_SUMS.
 CGLM_VERSION := v0.9.6
 CGLM_COMMIT  := 144d1e7c29b3b0c6dede7917a0476cc95248559c
 CGLM_REPO    ?= https://github.com/recp/cglm.git
@@ -104,6 +106,13 @@ XML_DATA_URL    ?= https://raw.githubusercontent.com
 XML_FILES       := KhronosGroup/Vulkan-Headers/$(VULKAN_COMMIT)/registry/vk.xml \
                    KhronosGroup/OpenGL-Registry/$(OPENGL_COMMIT)/xml/gl.xml
 XML_SUMS        := bench/compare/xml.sha256
+INIH_COMMIT  := 611ab51f8dd7ec583543815b0de693495045fbf8
+INIH_REPO    ?= https://github.com/benhoyt/inih.git
+PHP_COMMIT   := dd6e76cce27aaa0ed9f7520648ed1081dfb6af36
+VIM_COMMIT   := e7e21018fc0b60c153c8e668f696d95e574cc5a4
+INI_DATA_URL ?= https://raw.githubusercontent.com
+INI_FILES    := php/php-src/$(PHP_COMMIT)/php.ini-development vim/vim/$(VIM_COMMIT)/runtime/vim.desktop
+INI_SUMS     := bench/compare/ini.sha256
 BENCH_DEPS   ?= $(abspath $(ROOT_BUILDDIR)/bench-deps)
 CGLM_STAMP   := $(BENCH_DEPS)/cglm-installed-$(CGLM_COMMIT)
 GLM_STAMP    := $(BENCH_DEPS)/glm-fetched-$(GLM_COMMIT)
@@ -123,6 +132,10 @@ PUGIXML_DIR   := $(BENCH_DEPS)/pugixml-$(PUGIXML_COMMIT)
 PUGIXML_STAMP := $(PUGIXML_DIR)/fetched
 XML_DIR       := $(BENCH_DEPS)/xml-$(VULKAN_COMMIT)-$(OPENGL_COMMIT)
 XML_STAMP     := $(XML_DIR)/fetched
+INIH_DIR      := $(BENCH_DEPS)/inih-$(INIH_COMMIT)
+INIH_STAMP    := $(INIH_DIR)/fetched
+INI_DIR       := $(BENCH_DEPS)/ini-$(PHP_COMMIT)-$(VIM_COMMIT)
+INI_STAMP     := $(INI_DIR)/fetched
 
 # libclang reads the headers that `import c` names (architecture/6-c-headers.md). Set LLVM_CONFIG for another version.
 LLVM_CONFIG   ?= llvm-config-20
@@ -298,6 +311,7 @@ BENCH_ENV = LLVM22_CONFIG=$(LLVM22_CONFIG) ZIG=$(ZIG) YYJSON_DIR=$(YYJSON_DIR) J
 	ZSV_DIR=$(ZSV_DIR) CSV_DIR=$(CSV_DIR) \
 	TOMLC17_DIR=$(TOMLC17_DIR) TOML_DIR=$(TOML_DIR) \
 	PUGIXML_DIR=$(PUGIXML_DIR) XML_DIR=$(XML_DIR) \
+	INIH_DIR=$(INIH_DIR) INI_DIR=$(INI_DIR) \
 	PKG_CONFIG_PATH=$(if $(BENCH_PKG_DIRS),$(patsubst %:,%,$(BENCH_PKG_DIRS))$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH) \
 	CPLUS_INCLUDE_PATH=$(if $(wildcard $(GLM_STAMP)),$(BENCH_DEPS)/glm$${CPLUS_INCLUDE_PATH:+:$$CPLUS_INCLUDE_PATH},$$CPLUS_INCLUDE_PATH)
 
@@ -380,8 +394,24 @@ $(XML_STAMP):
 	cd $(XML_DIR) && sha256sum --check --quiet $(abspath $(XML_SUMS))
 	touch $@
 
+# inih is one C file with its header.
+$(INIH_STAMP):
+	git init --quiet $(INIH_DIR)
+	git -C $(INIH_DIR) fetch --quiet --depth 1 $(INIH_REPO) $(INIH_COMMIT)
+	git -C $(INIH_DIR) checkout --quiet --detach $(INIH_COMMIT)
+	touch $@
+
+$(INI_STAMP):
+	mkdir -p $(INI_DIR)
+	for file in $(INI_FILES); do \
+		curl --fail --silent --show-error --location -o $(INI_DIR)/$${file##*/} $(INI_DATA_URL)/$$file || exit 1; \
+	done
+	cd $(INI_DIR) && sha256sum --check --quiet $(abspath $(INI_SUMS))
+	touch $@
+
 bench-deps: $(CGLM_STAMP) $(GLM_STAMP) $(YYJSON_STAMP) $(JSON_STAMP) $(ZSV_STAMP) $(CSV_STAMP) $(TOMLC17_STAMP) $(TOML_STAMP) \
-            $(PUGIXML_STAMP) $(XML_STAMP)
+            $(PUGIXML_STAMP) $(XML_STAMP) \
+            $(INIH_STAMP) $(INI_STAMP)
 
 bench-compare: $(TARGET)
 	$(Q)command -v $(LLVM22_CONFIG) >/dev/null || { echo "bench-compare: $(LLVM22_CONFIG) not found; install clang 22 (apt.llvm.org's llvm.sh 22)" >&2; exit 1; }

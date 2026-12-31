@@ -25,7 +25,7 @@ The figures and the notes on them are on these pages. How to run the comparison 
 
 ```console
 $ make simdutf SIMDUTF_REPO=~/cpp/external_repos/simdutf    # once; a local clone needs no network
-$ make bench-deps    # once: cglm, glm, yyjson, zsv, tomlc17, pugixml and the test files, as the Makefile pins them
+$ make bench-deps    # once: cglm, glm, yyjson, zsv, tomlc17, pugixml, inih and the test files, as the Makefile pins them
 $ make PROFILE=release bench-compare ZIG=/opt/zig/build/stage3/bin/zig > results.md    # ZIG: a zig not on PATH
 ```
 
@@ -38,7 +38,9 @@ builds them into `build/bench-deps`; `CGLM_REPO` and `GLM_REPO` may name local c
 `JSON_DATA_URL` a `file://` directory), zsv and the CSV files `nfl.csv`, `worldcitiespop.csv` and
 `gtfs-mbta-stop-times.csv` (`make bench-deps` too, with `ZSV_REPO` and `CSV_DATA_URL`), tomlc17 at a pinned commit and
 the TOML files `uv.lock` and `Cargo.web-sys.toml` (the same, with `TOMLC17_REPO` and `TOML_DATA_URL`), pugixml
-1.15 and the XML files `vk.xml` and `gl.xml` (the same, with `PUGIXML_REPO` and `XML_DATA_URL`), simdutf 9.5 or later
+1.15 and the XML files `vk.xml` and `gl.xml` (the same, with `PUGIXML_REPO` and `XML_DATA_URL`), inih at a
+pinned commit and the INI files `php.ini-development` and `vim.desktop` (the same, with `INIH_REPO` and `INI_DATA_URL`),
+simdutf 9.5 or later
 (`make simdutf`) and Zig 0.17.1, exactly (`ZIG` names its `zig`; another release stops the run, since
 `zig/compare.zig` follows that release's standard library). It checks each before it builds anything and stops at the
 first one missing, with the fix. It builds a second cove, whose C compiler is clang 22, in `build/compare-clang22`, for

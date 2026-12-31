@@ -72,6 +72,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   memory of its own, and `Writer`.
 - [`std::toml`](toml.md), TOML 1.1, the format of configuration files: `Document`, a tree whose values know their places
   in the text.
+- [`std::ini`](ini.md), INI files that already exist: `Reader`, which steps through sections and entries without memory,
+  in the dialect that its arguments say.
 - [`std::xml`](xml.md), XML 1.0: `Reader`, which steps through a text without memory, and `Writer`.
 - [`std::test`](test.md), what unit tests call: checks that `cove test` reports with their file, line and text.
 - [`std::bench`](bench.md), measuring for `[[bench]]` functions, which `cove test --bench` runs: calibration, the median

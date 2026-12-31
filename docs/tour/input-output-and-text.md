@@ -76,6 +76,22 @@ const Value *port = doc.root()?.find("server.port");    // null when it is missi
 
 `port.as_int()` gives the number, then an `Error` when it is of another type ([std::toml](../std/toml.md)).
 
+- **INI:** `import std::ini;` gives `ini::Reader`, which steps through the entries of an INI file without memory:
+
+```cove
+ini::Reader r = ini::Reader::over(text);
+
+while (r.next() != ini::END) {
+    if (r.section == "server" && r.name == "port") {
+        port = r.uint_value();
+    }
+}
+
+ini::Error e = r.finish();
+```
+
+[The guide](../std/ini.md) shows the dialects that it reads.
+
 - **XML:** `import std::xml;` gives `xml::Reader`, which steps through a text without memory, and `xml::Writer`. `child(level)` finds the next element inside the open element at that level:
 
 ```cove

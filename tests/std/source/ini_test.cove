@@ -1,0 +1,820 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::ini's API (docs/std/ini.md): Reader with each of its arguments. The texts are copied into blocks of their exact
+// size, so that a run with `--cflag -fsanitize=address` finds a read past them.
+import std::error { Error, ERRNO, INVALID_ENCODING, INVALID_NUMBER, INVALID_SYNTAX, OUT_OF_RANGE, STD, WRONG_TYPE };
+import std::ini { Kind, Reader, CONTINUATION, END, ENTRY, SECTION };
+import std::libc::errno { EINVAL };
+import std::libc::math { isinf, isnan };
+import std::libc::stdlib { free, malloc };
+import std::libc::string as cstring { memcpy, memset };    // `as`, since std::string binds `string`
+import std::random { Rng };
+import std::string { Str, Builder };
+import std::test;
+import std::text::ascii;
+import std::text::utf8;
+import std::types;
+
+/** The arguments of Reader::over, a bit each; 0 has its defaults. */
+enum : unsigned int {
+    SEMICOLONS = 1,                    // a `;` in `inline_comments`
+    HASHES = 2,                        // a `#` in it
+    COMMENTS = SEMICOLONS | HASHES,    // both
+    QUOTES = 4,                        // `quotes`
+    COLONS = 8,                        // `colons`
+    BARE_NAMES = 16,                   // `bare_names`
+    INDENTED = 32,                     // `indented`
+    BACKSLASHES = 64,                  // `backslashes`
+    ANY_BYTES = 128,                   // `utf8 = false`
+    EVERY_SET = 256,                   // the sets of these
+};
+
+/** A copy of `text` in a block of its exact size, which the caller frees. */
+static Str exact_copy(Str text) {
+    char *block = malloc(text.len);
+
+    if (text.len > 0) {
+        memcpy(block, text.data, text.len);
+    }
+
+    return (Str){ block, text.len };
+}
+
+/** Frees what exact_copy gave. */
+static void drop(Str copy) {
+    free((void *)(uintptr_t)copy.data);    // through a uintptr_t, since a Str's bytes are const
+}
+
+/** A reader of a text by a set of options. */
+static Reader reader_over(Str text, unsigned int options) {
+    static const Str MARKS[] = { "", ";", "#", ";#" };    // by the bits of COMMENTS
+
+    return Reader::over(text, .inline_comments = MARKS[options & COMMENTS], .quotes = (options & QUOTES) != 0,
+                        .colons = (options & COLONS) != 0, .bare_names = (options & BARE_NAMES) != 0,
+                        .indented = (options & INDENTED) != 0, .backslashes = (options & BACKSLASHES) != 0,
+                        .utf8 = (options & ANY_BYTES) == 0);
+}
+
+/** Checks a reader's error and its place, which without an error is the text's end. */
+static void check_end(const Reader *r, Error e, int32_t code, size_t offset, Str text) {
+    test::checkf(e.is(code, code == 0 ? 0 : STD), "%s: got %s", text, e.message());
+    size_t place = code == 0 ? text.len : offset;
+    test::checkf(r.offset() == place, "%s: ended at %zu, not %zu", text, r.offset(), place);
+}
+
+/**
+ * Appends a step and a `/`: `[section]`, `name=value`, `name` alone when it is bare, or `+value` for a continuation. A
+ * quoted value stands in `<` and `>`.
+ */
+static void append_step(Builder *out, const Reader *r) {
+    if (r.kind == SECTION) {
+        out.append("[");
+        out.append(r.section);
+        out.append("]/");
+        test::check(r.name == "" && r.value == "" && !r.quoted && !r.bare);
+
+        return;
+    }
+
+    out.append(r.kind == ENTRY ? r.name : "+");
+    out.append(r.kind == ENTRY && !r.bare ? "=" : "");
+    out.append(r.quoted ? "<" : "");
+    out.append(r.value);
+    out.append(r.quoted ? ">/" : "/");
+}
+
+/** Reads a text by steps, by one step and finish(), and by finish() alone, and checks the steps, as append_step writes
+ * them, the error and its place. */
+static void check_text(Str text, Str steps, int32_t code = 0, size_t offset = 0, unsigned int options = 0) {
+    Str copy = exact_copy(text);
+    defer drop(copy);
+    Builder got = {};
+    defer got.free();
+    Reader r = reader_over(copy, options);
+
+    while (r.next() != END) {
+        test::check(!r.error().failed());
+        append_step(&got, &r);
+    }
+
+    test::equal_text(got.as_str(), steps);
+    test::check(r.kind == END && r.name == "" && r.value == "" && !r.quoted && !r.bare);
+    check_end(&r, r.error(), code, offset, text);
+    test::check(r.next() == END);    // the end stays the end
+    check_end(&r, r.finish(), code, offset, text);
+    check_end(&r, r.finish(), code, offset, text);
+
+    Reader left = reader_over(copy, options);
+    left.next();
+    check_end(&left, left.finish(), code, offset, text);
+
+    Reader unread = reader_over(copy, options);
+    check_end(&unread, unread.finish(), code, offset, text);
+}
+
+[[test]] void sections_and_entries() {
+    const struct {
+        Str text;
+        Str steps;
+    } cases[] = {
+        { "", "" },
+        { "\n", "" },
+        { " \t", "" },
+        { "; x", "" },
+        { " # x\r\n", "" },
+        { "a=1\n[s]\nb = 2", "a=1/[s]/b=2/" },
+        { "[ s ]\n\n[s]", "[s]/[s]/" },
+        { "[s] \n", "[s]/" },
+        { "[remote \"x\"]", "[remote \"x\"]/" },
+        { "[a]b]", "[a]b]/" },
+        { "[a=b;c]\nd=1", "[a=b;c]/d=1/" },
+        { "\ta b \t=\t c d \t", "a b=c d/" },
+        { "a=\nb==c", "a=/b==c/" },
+        { "a=1\r\nb=2\rc=3\n", "a=1/b=2/c=3/" },
+        { "\xEF\xBB\xBF" "a=1", "a=1/" },
+        { "\xEF\xBB\xBF", "" },
+        { "a=x ;y\n", "a=x ;y/" },
+        { "a=x #y\n", "a=x #y/" },
+        { "u=http://h/#f\n", "u=http://h/#f/" },
+        { "a=\"x\"\n", "a=\"x\"/" },
+        { "a=x\\\nb='\n", "a=x\\/b='/" },
+        { "a:1=2\n", "a:1=2/" },
+        { "a=1\na=2\nA=3\n", "a=1/a=2/A=3/" },
+        { "\xC3\xA5=\xE2\x82\xAC\n", "\xC3\xA5=\xE2\x82\xAC/" },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        check_text(cases[i].text, cases[i].steps);
+    }
+}
+
+[[test]] void lines_that_are_neither_are_an_error() {
+    const struct {
+        Str text;
+        Str steps;
+        size_t offset;
+    } cases[] = {
+        { "a=1\nb\n", "a=1/", 4 },
+        { "a=1\nb", "a=1/", 4 },
+        { "a=1\n =2", "a=1/", 5 },
+        { "=1", "", 0 },
+        { " = 1", "", 1 },
+        { "[s", "", 0 },
+        { "[]", "", 0 },
+        { "[ ]", "", 0 },
+        { "[s] x", "", 0 },
+        { "[s] ; x", "", 0 },
+        { "[", "", 0 },
+        { "]", "", 0 },
+        { "a=1\n [", "a=1/", 5 },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        check_text(cases[i].text, cases[i].steps, INVALID_SYNTAX, cases[i].offset);
+    }
+}
+
+[[test]] void a_null_byte_is_an_error_everywhere() {
+    check_text((Str){ "a\0=1", 4 }, "", INVALID_SYNTAX, 1);
+    check_text((Str){ "a=\0", 3 }, "", INVALID_SYNTAX, 2);
+    check_text((Str){ "a=\0\n", 4 }, "", INVALID_SYNTAX, 2);
+    check_text((Str){ "#\0", 2 }, "", INVALID_SYNTAX, 1);
+    check_text((Str){ "[\0]", 3 }, "", INVALID_SYNTAX, 1);
+    check_text((Str){ "\0", 1 }, "", INVALID_SYNTAX, 0);
+    check_text((Str){ "a=1\n  \0", 7 }, "a=1/", INVALID_SYNTAX, 6);
+}
+
+[[test]] void text_that_is_not_utf_8_is_an_error() {
+    check_text("a=1\nb=\xE5", "", INVALID_ENCODING, 6);
+    check_text("a=\xE5", "a=\xE5/", .options = ANY_BYTES);
+    check_text((Str){ "\xFF\xFE" "a\0", 4 }, "", INVALID_ENCODING, 0);
+    check_text((Str){ "\xFF\xFE" "a\0", 4 }, "", INVALID_ENCODING, 0, ANY_BYTES);
+    check_text((Str){ "\xFE\xFF\0a", 4 }, "", INVALID_ENCODING, 0, ANY_BYTES);
+}
+
+[[test]] void a_line_deeper_than_its_entry() {
+    const struct {
+        Str text;
+        Str steps;
+        size_t offset;    // the error's; 0 for none, by default
+        Str indented;     // the steps with `.indented`
+    } cases[] = {
+        { "a=1\n  b=2", "a=1/", 6, "a=1/+b=2/" },
+        { "a=1\n\n; c\n\tb=2", "a=1/", 10, "a=1/+b=2/" },
+        { "a=1\n [s]", "a=1/", 5, "a=1/+[s]/" },
+        { "  a=1\n  b=2", "a=1/b=2/", 0, "a=1/b=2/" },
+        { "[s]\n  a=1", "[s]/a=1/", 0, "[s]/a=1/" },
+        { "a=1\n[s]\n  a=1", "a=1/[s]/a=1/", 0, "a=1/[s]/a=1/" },
+        { "  a=1\nb=2", "a=1/b=2/", 0, "a=1/b=2/" },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        size_t offset = cases[i].offset;
+        check_text(cases[i].text, cases[i].steps, offset == 0 ? 0 : INVALID_SYNTAX, offset);
+        check_text(cases[i].text, cases[i].indented, .options = INDENTED);
+    }
+}
+
+[[test]] void the_section_stays_until_the_next() {
+    Reader r = Reader::over("a=1\n[s]\nb=2\n[t]\nx");
+    test::check(r.section == "" && r.next() == ENTRY && r.section == "");
+    test::check(r.next() == SECTION && r.section == "s");
+    test::check(r.next() == ENTRY && r.section == "s");
+    test::check(r.next() == SECTION && r.section == "t");
+    test::check(r.next() == END && r.section == "t" && r.error().failed());
+}
+
+[[test]] void a_place_before_an_error_is_the_steps() {
+    Reader r = Reader::over("\xEF\xBB\xBF" "a=1\n[ s ]\n  b = \"2\\\n \"3\"", .quotes = false, .backslashes = true);
+    test::check(r.offset() == 3);
+    test::check(r.next() == ENTRY && r.offset() == 3);
+    test::check(r.next() == SECTION && r.offset() == 9);
+    test::check(r.next() == ENTRY && r.offset() == 15);
+    test::check(r.next() == CONTINUATION && r.offset() == 24);
+    test::check(r.next() == END && r.offset() == 27);
+
+    Reader quoted = Reader::over("a=\n  'b'", .quotes = true, .indented = true);
+    test::check(quoted.next() == ENTRY && quoted.next() == CONTINUATION);
+    test::check(quoted.value == "b" && quoted.offset() == 5);    // the opening quote
+}
+
+[[test]] void comments_behind_a_value() {
+    check_text("a=x ;y", "a=x/", .options = COMMENTS);
+    check_text("a=x\t# y\nb=2", "a=x/b=2/", .options = COMMENTS);
+    check_text("a=x;y", "a=x;y/", .options = COMMENTS);
+    check_text("a=x;y ;z", "a=x;y/", .options = COMMENTS);
+    check_text("a=;y", "a=/", .options = COMMENTS);
+    check_text("a= #y", "a=/", .options = COMMENTS);
+    check_text("[s] ; y", "[s]/", .options = COMMENTS);
+    check_text("[s];y", "", INVALID_SYNTAX, 0, COMMENTS);
+    check_text("u=http://h/#f", "u=http://h/#f/", .options = COMMENTS);
+}
+
+[[test]] void one_mark_leaves_the_other_as_data() {
+    check_text("highlight.string = #DD0000", "highlight.string=#DD0000/", .options = SEMICOLONS);
+    check_text("color = #ff0000 ; warm", "color=#ff0000/", .options = SEMICOLONS);
+    check_text("a=x # y", "a=x # y/", .options = SEMICOLONS);
+    check_text("PostUp = ip a; ip b ; ip c # d", "PostUp=ip a; ip b ; ip c/", .options = HASHES);
+    check_text("a=;y", "a=;y/", .options = HASHES);
+    check_text("[s] ; y", "[s]/", .options = SEMICOLONS);
+    check_text("[s] # y", "", INVALID_SYNTAX, 0, SEMICOLONS);
+    check_text("[s] # y", "[s]/", .options = HASHES);
+    check_text("[s] ; y", "", INVALID_SYNTAX, 0, HASHES);
+    check_text("a ; x\nb # x", "a/b # x/", .options = SEMICOLONS | BARE_NAMES);
+    check_text("a ; x\nb # x", "a ; x/b/", .options = HASHES | BARE_NAMES);
+    check_text("a='x'; y", "a=<x>/", .options = SEMICOLONS | QUOTES);
+    check_text("a='x' # y", "", INVALID_SYNTAX, 6, SEMICOLONS | QUOTES);
+    check_text("a='x'# y", "a=<x>/", .options = HASHES | QUOTES);
+    check_text("a='x' ; y", "", INVALID_SYNTAX, 6, HASHES | QUOTES);
+}
+
+[[test]] void a_line_that_starts_with_either_mark_is_a_comment() {
+    check_text("; x=1\n  # y=2\na=1", "a=1/");
+    check_text("; x=1\n  # y=2\na=1", "a=1/", .options = SEMICOLONS);
+    check_text("; x=1\n  # y=2\na=1", "a=1/", .options = HASHES);
+}
+
+[[test]] void the_two_marks_in_either_order() {
+    Reader turned = Reader::over("a=x # y\nb=x ; y\n", .inline_comments = "#;");
+    test::check(turned.next() == ENTRY && turned.value == "x" && turned.next() == ENTRY && turned.value == "x");
+    test::succeeded(turned.finish());
+}
+
+[[test]] void other_marks_are_refused() {
+    if (test::debug_checks()) {
+        test::expect_abort("the marks of comments are `;`, `#` or both");    // at the first of them
+    }
+
+    static const Str WRONG[] = { "x", " ", "\"", "=", "\n", "//", ";x", " ;", ";;", "; #", ";#;" };
+
+    for (size_t i = 0; i < sizeof(WRONG) / sizeof(WRONG[0]); i++) {
+        Reader r = Reader::over("a=1\xFF", .inline_comments = WRONG[i]);
+        test::checkf(r.next() == END && r.offset() == 0, "%s", WRONG[i]);
+        test::checkf(r.finish().is(EINVAL, ERRNO), "%s", WRONG[i]);
+    }
+}
+
+[[test]] void a_separator_in_a_comment_separates_nothing() {
+    check_text("a ; b=c\nd=1", "a/d=1/", .options = SEMICOLONS | BARE_NAMES);
+    check_text("a # b=c\nd=1", "a/d=1/", .options = HASHES | BARE_NAMES);
+    check_text("a # b=c", "a # b=c/", .options = SEMICOLONS);
+    check_text("a ; b=c", "a ; b=c/", .options = HASHES);
+    check_text("a ; b=c\nd=1", "a/d=1/", .options = COMMENTS | BARE_NAMES);
+    check_text("a\t# b:c", "a/", .options = COMMENTS | COLONS | BARE_NAMES);
+    check_text("d=1\na ; b=c", "d=1/", INVALID_SYNTAX, 4, COMMENTS);
+    check_text((Str){ "a ; b=c\0", 8 }, "", INVALID_SYNTAX, 7, COMMENTS | BARE_NAMES);
+    check_text("a;b=1\na#b=2", "a;b=1/a#b=2/", .options = COMMENTS);
+    check_text("a ; b=c", "a ; b=c/");
+}
+
+[[test]] void values_in_quotes() {
+    check_text("a=\"C:\\d\\\"", "a=<C:\\d\\>/", .options = QUOTES);
+    check_text("a='x'", "a=<x>/", .options = QUOTES);
+    check_text("a = \" x \" \nb=1", "a=< x >/b=1/", .options = QUOTES);
+    check_text("a=\"\"", "a=<>/", .options = QUOTES);
+    check_text("a=\"it's\"", "a=<it's>/", .options = QUOTES);
+    check_text("a=x\"y\"", "a=x\"y\"/", .options = QUOTES);
+    check_text("a=\"x", "", INVALID_SYNTAX, 2, QUOTES);
+    check_text("a=\"x\n\"", "", INVALID_SYNTAX, 2, QUOTES);
+    check_text("a=\"", "", INVALID_SYNTAX, 2, QUOTES);
+    check_text("a=\"x\" y", "", INVALID_SYNTAX, 6, QUOTES);
+    check_text("a=\"x\" ;y", "", INVALID_SYNTAX, 6, QUOTES);
+    check_text("a=\"x\\\"y\"", "", INVALID_SYNTAX, 6, QUOTES);
+    check_text("a=\"x ; y\" ; z", "a=<x ; y>/", .options = COMMENTS | QUOTES);
+    check_text("a=\"x\"#z", "a=<x>/", .options = COMMENTS | QUOTES);
+}
+
+[[test]] void colons_and_bare_names() {
+    check_text("a:1=2", "a=1=2/", .options = COLONS);
+    check_text("a=1:2", "a=1:2/", .options = COLONS);
+    check_text(":1", "", INVALID_SYNTAX, 0, COLONS);
+    check_text("a\nb ; x\nc=", "a/b/c=/", .options = COMMENTS | BARE_NAMES);
+    check_text("a:b", "a:b/", .options = BARE_NAMES);
+    check_text((Str){ "a\0", 2 }, "", INVALID_SYNTAX, 1, BARE_NAMES);
+}
+
+[[test]] void values_in_several_lines() {
+    check_text("a=\n  x>=1\n\n  # c\n  y\nb=2", "a=/+x>=1/+y/b=2/", .options = INDENTED);
+    check_text("a\n b=1", "a/+b=1/", .options = BARE_NAMES | INDENTED);
+
+    check_text("a=x \\\n; c\n y\n", "a=x/+y/", .options = BACKSLASHES);
+    check_text("a=x \\\r\n; c\r\n y\r\n", "a=x/+y/", .options = BACKSLASHES);
+    check_text("a=x\\\ry\\\rz", "a=x/+y/+z/", .options = BACKSLASHES);
+    check_text("a=x\\\\\nb=1", "a=x\\\\/b=1/", .options = BACKSLASHES);
+    check_text("a=x\\\\\\\nb=1", "a=x\\\\/+b=1/", .options = BACKSLASHES);
+    check_text("a=x\\\n\nb=1", "a=x/b=1/", .options = BACKSLASHES);
+    check_text("a=x\\\r\n\r\nb=1", "a=x/b=1/", .options = BACKSLASHES);
+    check_text("a=x\\\n \t\nb=1", "a=x/b=1/", .options = BACKSLASHES);
+    check_text("a=x\\\n[s]", "a=x/+[s]/", .options = BACKSLASHES);
+    check_text("a=x\\", "a=x/", .options = BACKSLASHES);
+    check_text("a=x ;\\\nb=1", "a=x/b=1/", .options = COMMENTS | BACKSLASHES);
+    check_text("a=\"x\\\"\nb=1", "a=<x\\>/b=1/", .options = QUOTES | BACKSLASHES);
+}
+
+[[test]] void a_continuation_keeps_the_name() {
+    Reader r = Reader::over("a\n  1\n", .bare_names = true, .indented = true);
+    test::check(r.next() == ENTRY && r.name == "a" && r.bare);
+    test::check(r.next() == CONTINUATION && r.name == "a" && !r.bare && r.value == "1");
+    test::check(r.int_value() == 1 && r.next() == END && r.name == "");
+    test::succeeded(r.finish());
+}
+
+[[test]] void numbers() {
+    const struct {
+        Str text;
+        int32_t int_code;
+        int32_t uint_code;
+        int32_t double_code;
+        double value;
+    } cases[] = {
+        { "8080", 0, 0, 0, 8080 },
+        { "-3", 0, INVALID_NUMBER, 0, -3 },
+        { "0.5", INVALID_NUMBER, INVALID_NUMBER, 0, 0.5 },
+        { "", INVALID_NUMBER, INVALID_NUMBER, INVALID_NUMBER, 0 },
+        { "+1", INVALID_NUMBER, INVALID_NUMBER, INVALID_NUMBER, 0 },
+        { "10k", INVALID_NUMBER, INVALID_NUMBER, INVALID_NUMBER, 0 },
+        { "0x10", INVALID_NUMBER, INVALID_NUMBER, INVALID_NUMBER, 0 },
+        { "9223372036854775808", OUT_OF_RANGE, 0, 0, 0x1p63 },
+        { "1e999", INVALID_NUMBER, INVALID_NUMBER, OUT_OF_RANGE, 0 },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        Builder text = {};
+        defer text.free();
+        text.append("n = ");
+        text.append(cases[i].text);
+
+        for (int which = 0; which < 3; which++) {
+            Reader r = Reader::over(text.as_str());
+            test::require(r.next() == ENTRY);
+            int32_t code = which == 0 ? cases[i].int_code : which == 1 ? cases[i].uint_code : cases[i].double_code;
+            double got = which == 0 ? (double)r.int_value() : which == 1 ? (double)r.uint_value() : r.double_value();
+            test::check(got == (code == 0 ? cases[i].value : 0));
+            test::check(r.value == cases[i].text);
+            check_end(&r, r.finish(), code, 4, text.as_str());
+        }
+    }
+
+    Reader r = Reader::over("a=nan\nb=-inf\n");
+    test::check(r.next() == ENTRY && isnan(r.double_value()));
+    test::check(r.next() == ENTRY && isinf(r.double_value()) && !r.error().failed());
+}
+
+[[test]] void truth_values() {
+    const Str words[][2] = {
+        { "true", "false" }, { "yes", "no" }, { "on", "off" }, { "1", "0" }, { "Yes", "No" }, { "TRUE", "OFF" },
+    };
+
+    for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+        for (size_t no = 0; no < 2; no++) {
+            Builder text = {};
+            defer text.free();
+            text.append("b=");
+            text.append(words[i][no]);
+            Reader r = Reader::over(text.as_str());
+            test::check(r.next() == ENTRY && r.bool_value() == (no == 0));
+            test::succeeded(r.finish());
+        }
+    }
+
+    const Str others[] = { "b=maybe", "b=", "b=2", "b=y", "b=true false" };
+
+    for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+        Reader r = Reader::over(others[i]);
+        test::check(r.next() == ENTRY && !r.bool_value());
+        check_end(&r, r.finish(), WRONG_TYPE, 2, others[i]);
+    }
+}
+
+[[test]] void typed_reads_keep_the_error() {
+    Str text = "[a]\ny = maybe\nz=1";
+    Reader r = Reader::over(text);
+    test::check(r.next() == SECTION && r.next() == ENTRY);
+    test::check(!r.bool_value());
+    check_end(&r, r.error(), WRONG_TYPE, 8, text);
+    test::check(r.name == "y" && r.value == "maybe" && r.kind == ENTRY);    // the entry stays readable
+    test::check(r.int_value() == 0 && r.uint_value() == 0 && r.double_value() == 0);
+    check_end(&r, r.error(), WRONG_TYPE, 8, text);    // the first error stays
+    test::check(r.next() == END && r.name == "" && r.section == "a");
+    check_end(&r, r.finish(), WRONG_TYPE, 8, text);
+}
+
+[[test]] void typed_reads_of_no_plain_value() {
+    Reader quoted = Reader::over("y = \"maybe\"", .quotes = true);
+    test::check(quoted.next() == ENTRY && !quoted.bool_value());
+    check_end(&quoted, quoted.finish(), WRONG_TYPE, 4, "a quoted value");    // the opening quote
+
+    Reader bare = Reader::over("a=1\nb\n", .bare_names = true);
+    test::check(bare.next() == ENTRY && bare.next() == ENTRY && bare.bare && !bare.bool_value());
+    check_end(&bare, bare.finish(), WRONG_TYPE, 4, "a bare name");
+
+    Reader section = Reader::over("[ s ]\n");
+    test::check(section.next() == SECTION && section.uint_value() == 0);
+    check_end(&section, section.finish(), INVALID_NUMBER, 2, "a section");
+
+    Reader empty = Reader::over("");
+    test::check(empty.int_value() == 0);
+    check_end(&empty, empty.finish(), INVALID_NUMBER, 0, "an empty text");
+
+    Reader ended = Reader::over("a=1\n");
+    test::check(ended.next() == ENTRY && ended.next() == END && ended.double_value() == 0);
+    check_end(&ended, ended.finish(), INVALID_NUMBER, 4, "after the end");
+}
+
+/** A reader that goes a byte at a time, by the tables of docs/std/ini.md, and what its last step read. */
+struct Reference {
+    Str text;
+    unsigned int options;
+    size_t at;        // the next line's start
+    size_t indent;    // the last entry's indentation; the largest size when no entry can go on
+    bool joined;      // whether a backslash joins the next line
+    Kind kind;        // the step's kind
+    Str section;      // and its fields
+    Str name;
+    Str value;
+    bool quoted;
+    bool bare;
+    int32_t code;     // the error, or 0
+    size_t offset;    // the step's place, or the error's
+}
+
+/** The part of the reference's text from `from` to `end`, without spaces and tabs around it. */
+static Str part(const Reference *f, size_t from, size_t end) {
+    return ascii::trim(f.text.slice(from, end));    // no line end is in it
+}
+
+/** Ends the reference's reading with an error. */
+static void fail(Reference *f, int32_t code, size_t offset) {
+    f.kind = END;
+    f.name = "";
+    f.value = "";
+    f.quoted = false;
+    f.bare = false;
+    f.code = code;
+    f.offset = offset;
+}
+
+/** The first byte from `from` on that is no space or tab, or `end`. */
+static size_t skip_spaces(Str t, size_t from, size_t end) {
+    while (from < end && (t[from] == ' ' || t[from] == '\t')) {
+        from++;
+    }
+
+    return from;
+}
+
+/** Whether a comment behind a value may start with `c`. */
+static bool is_mark(const Reference *f, char c) {
+    return ((f.options & SEMICOLONS) != 0 && c == ';') || ((f.options & HASHES) != 0 && c == '#');
+}
+
+/** Whether byte `i` starts a comment in a piece that starts at `from`. */
+static bool starts_comment(const Reference *f, size_t from, size_t i) {
+    return is_mark(f, f.text[i]) && (i == from || f.text[i - 1] == ' ' || f.text[i - 1] == '\t');
+}
+
+/** Where the piece from `from` to the line's end stops: at its comment, or at `end`. */
+static size_t without_comment(const Reference *f, size_t from, size_t end) {
+    size_t i = from;
+
+    while (i < end && !starts_comment(f, from, i)) {
+        i++;
+    }
+
+    return i;
+}
+
+/** Reads the reference's value between `from` and the line's end. */
+static void reference_value(Reference *f, size_t from, size_t end) {
+    Str t = f.text;
+    from = skip_spaces(t, from, end);
+
+    if ((f.options & QUOTES) != 0 && from < end && (t[from] == '"' || t[from] == '\'')) {
+        size_t close = from + 1;
+
+        while (close < end && t[close] != t[from]) {
+            close++;
+        }
+
+        size_t rest = skip_spaces(t, close + 1, end);
+
+        if (close == end || (rest < end && !is_mark(f, t[rest]))) {
+            fail(f, INVALID_SYNTAX, close == end ? from : rest);
+
+            return;
+        }
+
+        f.value = t.slice(from + 1, close);
+        f.quoted = true;
+
+        return;
+    }
+
+    size_t stop = without_comment(f, from, end);
+    size_t slashes = 0;
+
+    while ((f.options & BACKSLASHES) != 0 && stop == end && slashes < end - from && t[end - 1 - slashes] == '\\') {
+        slashes++;
+    }
+
+    f.joined = slashes % 2 == 1;
+    f.value = part(f, from, stop - f.joined);
+}
+
+/** Reads the reference's header, whose line is `from` to `end`. */
+static void reference_header(Reference *f, size_t from, size_t end) {
+    Str line = part(f, from, without_comment(f, from, end));
+    Str name = line.ends_with("]") ? ascii::trim(line.slice(1, line.len - 1)) : "";
+
+    if (name.len == 0) {
+        fail(f, INVALID_SYNTAX, from);
+
+        return;
+    }
+
+    f.kind = SECTION;
+    f.section = name;
+    f.indent = SIZE_MAX;
+    f.offset = (size_t)(name.data - f.text.data);
+}
+
+/** Reads the reference's line from `from` to `end`, which is not empty and no comment. */
+static void reference_line(Reference *f, size_t from, size_t end, size_t indent) {
+    Str t = f.text;
+    size_t null = from;
+    size_t equals = from;
+    size_t comment = without_comment(f, from, end);
+
+    while (null < end && t[null] != '\0') {
+        null++;
+    }
+
+    while (equals < comment && t[equals] != '=' && !((f.options & COLONS) != 0 && t[equals] == ':')) {
+        equals++;
+    }
+
+    equals = equals == comment ? end : equals;    // behind the comment's start, nothing separates
+
+    bool deeper = f.indent != SIZE_MAX && indent > f.indent;
+    f.bare = false;
+    f.quoted = false;
+    f.value = "";
+
+    if (deeper && !f.joined && (f.options & INDENTED) == 0) {
+        fail(f, INVALID_SYNTAX, from);
+    } else if (!deeper && !f.joined && t[from] != '[' && equals == from) {
+        fail(f, INVALID_SYNTAX, from);
+    } else if (null < end) {
+        fail(f, INVALID_SYNTAX, null);
+    } else if (deeper || f.joined) {
+        f.joined = false;
+        f.kind = CONTINUATION;
+        f.offset = from;
+        reference_value(f, from, end);
+    } else if (t[from] == '[') {
+        f.name = "";
+        reference_header(f, from, end);
+    } else if (equals == end && (f.options & BARE_NAMES) == 0) {
+        fail(f, INVALID_SYNTAX, from);
+    } else {
+        f.kind = ENTRY;
+        f.offset = from;
+        f.indent = indent;
+        f.bare = equals == end;
+        f.name = part(f, from, f.bare ? comment : equals);
+
+        if (!f.bare) {
+            reference_value(f, equals + 1, end);
+        }
+    }
+}
+
+/** Reads the reference's next step. */
+static void reference_step(Reference *f) {
+    Str t = f.text;
+
+    while (f.at < t.len) {
+        size_t start = f.at;
+        size_t end = start;
+
+        while (end < t.len && t[end] != '\n' && t[end] != '\r') {
+            end++;
+        }
+
+        f.at = t.slice_from(end).starts_with("\r\n") ? end + 2 : end < t.len ? end + 1 : end;
+        size_t from = skip_spaces(t, start, end);
+
+        if (from == end) {
+            f.joined = false;
+        } else if (t[from] != ';' && t[from] != '#') {
+            reference_line(f, from, end, from - start);
+
+            return;
+        } else {
+            size_t null = t.slice(from, end).find_byte('\0');
+
+            if (null < end - from) {
+                fail(f, INVALID_SYNTAX, from + null);
+
+                return;
+            }
+        }
+    }
+
+    fail(f, 0, t.len);
+}
+
+/** The reference before its first step, or after an error of the encoding. */
+static Reference reference_over(Str text, unsigned int options) {
+    size_t mark = text.starts_with("\xEF\xBB\xBF") ? 3 : 0;
+    Reference f = { .text = text, .options = options, .at = mark, .indent = SIZE_MAX };
+    utf8::Utf8 prefix, _ = utf8::validate(text);
+    bool wide = text.starts_with("\xFF\xFE") || text.starts_with("\xFE\xFF");
+
+    if ((options & ANY_BYTES) != 0 ? wide : prefix.bytes.len < text.len) {
+        fail(&f, INVALID_ENCODING, wide ? 0 : prefix.bytes.len);
+    }
+
+    return f;
+}
+
+/** Whether a reader's last step is the reference's. */
+static bool same_step(const Reader *r, const Reference *f) {
+    return r.kind == f.kind && r.section == f.section && r.name == f.name && r.value == f.value &&
+           r.quoted == f.quoted && r.bare == f.bare && r.offset() == f.offset && r.error().code == f.code;
+}
+
+/** Reads a text to its end with a reader and with the reference, and checks that they agree. Gives the error's code. */
+[[discardable]] static int32_t check_with_reference(Str text, unsigned int options) {
+    Str copy = exact_copy(text);
+    defer drop(copy);
+    Reader r = reader_over(copy, options);
+    Reference f = reference_over(copy, options);
+
+    do {
+        r.next();
+
+        if (f.code == 0) {
+            reference_step(&f);
+        }
+
+        if (!same_step(&r, &f)) {
+            test::checkf(false, "kind %d at %zu with error %d, not kind %d at %zu with error %d, in: %s", (int)r.kind,
+                         r.offset(), r.error().code, (int)f.kind, f.offset, f.code, text);
+
+            return -1;
+        }
+    } while (r.kind != END);
+
+    return f.code;
+}
+
+enum : size_t {
+    LONGEST = 260,      // the longest random text: past four blocks of 64 bytes
+    MOST_LINES = 20,    // the plain lines before it
+    PLAIN_LINE = 4,     // the bytes of one, `k=v` and its line feed
+};
+
+/**
+ * Writes a random text into `out`: a third of them after plain lines, so that every special byte meets every place of a
+ * block. Gives its length.
+ */
+static size_t random_text(Rng *rng, char *out) {
+    Str special = "ab \t=:[];#\"'\\\n\r";
+    size_t lines = rng.below(3) == 0 ? (size_t)rng.below(MOST_LINES + 1) : 0;
+    size_t start = lines * PLAIN_LINE;
+    size_t len = (size_t)rng.below(rng.below(3) == 0 ? LONGEST + 1 : 40);    // mostly short, which have fewer errors
+
+    for (size_t i = 0; i < lines; i++) {
+        memcpy(out + i * PLAIN_LINE, "k=v\n", PLAIN_LINE);
+    }
+
+    for (size_t i = 0; i < len; i++) {
+        out[start + i] = rng.below(4) == 0 ? 'a' : special[(size_t)rng.below(special.len)];
+    }
+
+    if (len > 0 && rng.below(20) == 0) {
+        out[start + (size_t)rng.below(len)] = rng.below(2) == 0 ? '\0' : '\xFF';
+    }
+
+    return start + len;
+}
+
+[[test]] void random_texts_as_a_reader_by_byte_reads_them() {
+    Rng rng = Rng::make(7);
+    char bytes[LONGEST + MOST_LINES * PLAIN_LINE];
+    size_t sound = 0;
+
+    for (size_t n = 0; n < 200000; n++) {    // enough for each special byte at each place, in about a second
+        Str text = { bytes, random_text(&rng, bytes) };
+        sound += check_with_reference(text, (unsigned int)rng.below(EVERY_SET)) == 0;
+    }
+
+    test::checkf(sound > 20000, "only %zu of the texts have no error", sound);    // else the test says little
+}
+
+[[test]] void every_truncation_reads_the_same() {
+    Str sample = "\xEF\xBB\xBF; c\r\n a : \"x ; y\" ; z\r\n  'm' # n\r\nbare ; b\r\r\n[ s [t] ] # c\r\n"
+                 "\tb = 1 \\\r\n;\xC3\xA5\\\n 2\\\\\\\r\n\r\nc==;\nd = \xE2\x82\xAC \\";
+
+    for (size_t len = 0; len <= sample.len; len++) {
+        for (unsigned int options = 0; options < EVERY_SET; options++) {
+            check_with_reference(sample.slice(0, len), options);
+        }
+    }
+
+    test::check(check_with_reference(sample, EVERY_SET - 1 - ANY_BYTES) == 0);
+}
+
+[[test]] void each_special_byte_at_each_place() {
+    Str special = (Str){ "=:\n\r;#\0", 7 };
+    char line[140];    // two blocks and more
+
+    for (size_t at = 0; at <= 130; at++) {
+        for (size_t s = 0; s < special.len; s++) {
+            for (unsigned int options = 0; options < EVERY_SET; options++) {
+                memset(line, 'x', sizeof(line));
+                line[at] = special[s];
+                check_with_reference((Str){ line, sizeof(line) }, options);
+                line[1] = '=';    // the byte in a value
+                check_with_reference((Str){ line, sizeof(line) }, options);
+            }
+        }
+    }
+}
+
+/** Reads `head` and then `piece` over and over, a megabyte in all, and gives the steps and the last value's length. */
+static (size_t, size_t) read_repeated(Str head, Str piece, unsigned int options) {
+    Builder text = {};
+    defer text.free();
+    text.append(head);
+
+    while (text.len() < 1 << 20) {
+        text.append(piece);
+    }
+
+    Reader r = reader_over(text.as_str(), options);
+    size_t steps = 0;
+    size_t len = 0;
+
+    while (r.next() != END) {
+        steps++;
+        len = r.value.len;
+    }
+
+    test::succeeded(r.finish());
+
+    return steps, len;
+}
+
+// If a text cost the square of its length, each of these would take minutes.
+[[test]] void hostile_texts_take_the_time_of_their_length() {
+    size_t steps, size_t len = read_repeated("a=", "x;", COMMENTS);
+    test::check(steps == 1 && len == (1 << 20) - 2);
+    steps, len = read_repeated("a=", "\\", BACKSLASHES);
+    test::check(steps == 1 && len == (1 << 20) - 2);
+    steps, len = read_repeated("", "a=1\n", 0);
+    test::check(steps == 1 << 18 && len == 1);
+}

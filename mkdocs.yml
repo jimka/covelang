@@ -264,6 +264,7 @@ nav:
           - rationale/json.md
           - rationale/csv.md
           - rationale/toml.md
+          - rationale/ini.md
           - rationale/xml.md
           - rationale/builders-and-writers.md
           - rationale/the-simdutf-binding.md
@@ -335,6 +336,7 @@ nav:
       - std/json.md
       - std/csv.md
       - std/toml.md
+      - std/ini.md
       - std/xml.md
       - std/test.md
       - std/bench.md

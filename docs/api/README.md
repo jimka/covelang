@@ -27,6 +27,7 @@ The guide is [std](../std/README.md).
 - [`std::hash::crc32`](std/hash/crc32.md)
 - [`std::hash::crc32::portable`](std/hash/crc32/portable.md)
 - [`std::heap`](std/heap.md)
+- [`std::ini`](std/ini.md)
 - [`std::io`](std/io.md)
 - [`std::json`](std/json.md)
 - [`std::json::scan`](std/json/scan.md)

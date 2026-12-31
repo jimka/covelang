@@ -153,7 +153,8 @@ const char *message(Error e) {
   `MISSING_KEY` ([std::csv](csv.md#errors-and-places)), and `std::xml` adds `MISMATCHED_TAG` and `TOO_MANY`
   ([std::xml](xml.md#errors-and-places)). The `Error` does not say where in the text the error is. The
   parser gives that place as a byte index, and `text.line_and_column(offset)` its line and column
-  ([std::json](json.md#errors-and-places), [std::toml](toml.md#errors-and-places)). `csv::Reader` has a
+  ([std::json](json.md#errors-and-places), [std::toml](toml.md#errors-and-places),
+  [std::ini](ini.md#errors-and-places)). `csv::Reader` has a
   `line_and_column()` of its own, since the text may have left its buffer. `std::toml` also gives `INVALID_TIME` for a
   wrong date.
 - `_` in a destructuring drops an error with no warning.

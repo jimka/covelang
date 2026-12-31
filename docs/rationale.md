@@ -70,6 +70,7 @@ Each feature's section is a page of its own, listed here by topic. The principle
     - [JSON](rationale/json.md)
     - [CSV](rationale/csv.md)
     - [TOML](rationale/toml.md)
+    - [INI](rationale/ini.md)
     - [XML](rationale/xml.md)
     - [Builders and writers](rationale/builders-and-writers.md)
     - [The simdutf binding](rationale/the-simdutf-binding.md)

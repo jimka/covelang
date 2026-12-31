@@ -63,6 +63,13 @@ TOML_DIR: pathlib.Path = pathlib.Path(os.environ.get("TOML_DIR", ""))
 # The same for pugixml and xml_test.cove's documents.
 PUGIXML_DIR: pathlib.Path = pathlib.Path(os.environ.get("PUGIXML_DIR", ""))
 XML_DIR: pathlib.Path = pathlib.Path(os.environ.get("XML_DIR", ""))
+# The same for inih, whose directory's name ends in its commit, and for ini_test.cove's files.
+INIH_DIR: pathlib.Path = pathlib.Path(os.environ.get("INIH_DIR", ""))
+INI_DIR: pathlib.Path = pathlib.Path(os.environ.get("INI_DIR", ""))
+# std::ini's default dialect, and lines of any usual length, in memory that inih takes from malloc; 100000: longer than
+# any line of the texts.
+INIH_FLAGS: list[str] = ["-O2", "-DNDEBUG", "-DINI_ALLOW_MULTILINE=0", "-DINI_ALLOW_INLINE_COMMENTS=0",
+                         "-DINI_USE_STACK=0", "-DINI_ALLOW_REALLOC=1", "-DINI_MAX_LINE=100000"]
 DIRECTXMATH_TAG: str = "oct2024"  # the release of the headers in cxx/third_party/DirectXMath
 GLM_VERSION: re.Pattern[str] = re.compile(r"#define GLM_VERSION_(MAJOR|MINOR|PATCH|REVISION) (\d+)")
 
@@ -148,7 +155,7 @@ def check_dependencies(cxx: str) -> None:
     for name, directory in (("yyjson", YYJSON_DIR), ("the JSON documents", JSON_DIR), ("zsv", ZSV_DIR),
                             ("the CSV files", CSV_DIR), ("tomlc17", TOMLC17_DIR),
                             ("the TOML documents", TOML_DIR), ("pugixml", PUGIXML_DIR),
-                            ("the XML documents", XML_DIR)):
+                            ("the XML documents", XML_DIR), ("inih", INIH_DIR), ("the INI files", INI_DIR)):
         if not (directory / "fetched").is_file():  # the stamp make bench-deps leaves once it has checked them
             stop(f"{name} not found in '{directory}'; run make bench-deps")
 
@@ -230,14 +237,14 @@ def build_foreign(flag_set: FlagSet, cxx: str, toolchain: str = "") -> None:
     math = [*CXX_FLAGS, *flag_set.cflags, "-DNDEBUG"]  # no asserts in the math libraries, as in Cove's release build
     objects = [str(foreign / name) for name in ("compare_cxx.o", "math_glm.o", "math_glm_simd.o", "math_dxm.o",
                                                 "json.o", "yyjson.o", "csv.o", "zsv.o", "toml.o", "tomlc17.o",
-                                                "xml.o", "pugixml.o")]
+                                                "xml.o", "pugixml.o", "ini.o", "inih.o")]
     run([cxx, *CXX_FLAGS, *packages, *flag_set.cflags, "-c", "cxx/compare.cpp", "-o", objects[0]])
     run([cxx, *math, "-c", "cxx/math_glm.cpp", "-o", objects[1]])
     run([cxx, *math, *GLM_SIMD_FLAGS, "-c", "cxx/math_glm.cpp", "-o", objects[2]])
     run([cxx, *math, "-Icxx/third_party/DirectXMath", "-c", "cxx/math_dxm.cpp", "-o", objects[3]])
     include = f"-I{YYJSON_DIR / 'src'}"
     run([cxx, *CXX_FLAGS, include, *flag_set.cflags, "-c", "cxx/json.cpp", "-o", objects[4]])
-    clang = str(pathlib.Path(cxx).with_name("clang"))  # yyjson, zsv and tomlc17 are C
+    clang = str(pathlib.Path(cxx).with_name("clang"))  # yyjson, zsv, tomlc17 and inih are C
     run([clang, "-std=c11", "-O2", "-DNDEBUG", include, *flag_set.cflags, "-c", str(YYJSON_DIR / "src/yyjson.c"),
          "-o", objects[5]])
     include = f"-I{ZSV_DIR / 'include'}"
@@ -251,6 +258,9 @@ def build_foreign(flag_set: FlagSet, cxx: str, toolchain: str = "") -> None:
     run([cxx, *CXX_FLAGS, include, *flag_set.cflags, "-c", "cxx/xml.cpp", "-o", objects[10]])
     run([cxx, "-std=c++20", "-O2", "-DNDEBUG", include, *flag_set.cflags, "-c", str(PUGIXML_DIR / "src/pugixml.cpp"),
          "-o", objects[11]])
+    include = f"-I{INIH_DIR}"
+    run([cxx, *CXX_FLAGS, include, *flag_set.cflags, "-c", "cxx/ini.cpp", "-o", objects[12]])
+    run([clang, "-std=c17", *INIH_FLAGS, *flag_set.cflags, "-c", str(INIH_DIR / "ini.c"), "-o", objects[13]])
     (foreign / "libcompare_cxx.a").unlink(missing_ok=True)
     run(["ar", "rcs", str(foreign / "libcompare_cxx.a"), *objects])
     target = HERE / "build" / (f"rust-{flag_set.name}" + ("-llvm20" if toolchain else ""))
@@ -418,9 +428,10 @@ def describe_setup(cxx: str, v3_line: str) -> str:
         "checks), its standard library compiled from source with the loops, std.heap.c_allocator.",
         f"Libraries: {os.confstr('CS_GNU_LIBC_VERSION')}, zlib {versions[0]}, libdeflate {versions[1]}, simdutf "
         f"{versions[2]}, Abseil {versions[3]}, {{fmt}} {versions[4]} (header-only), rapidhash.h at "
-        f"{RAPIDHASH_COMMIT[:8]}, yyjson {yyjson[1] if yyjson else 'of no known version'}, pugixml {pugixml_version} "
-        f"and tomlc17 at {TOMLC17_DIR.name.removeprefix('tomlc17-')[:8]} (all three compiled by clang at -O2 with the "
-        f"run's flags), expat {versions[6]} (Ubuntu's library), zsv at "
+        f"{RAPIDHASH_COMMIT[:8]}, yyjson {yyjson[1] if yyjson else 'of no known version'}, pugixml {pugixml_version}, "
+        f"tomlc17 at {TOMLC17_DIR.name.removeprefix('tomlc17-')[:8]} and inih at "
+        f"{INIH_DIR.name.removeprefix('inih-')[:8]} (all four compiled by clang at -O2 with the run's flags), "
+        f"expat {versions[6]} (Ubuntu's library), zsv at "
         f"{ZSV_DIR.name.removeprefix('zsv-')[:8]} (compiled by clang at -O3 with the run's flags); crates "
         + ", ".join(f"{name} {version}" for name, version in crates if name not in ("compare_rust", "cfg-if"))
         + ".",

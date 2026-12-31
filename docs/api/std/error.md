@@ -317,7 +317,7 @@ a key, table, column or attribute that is there twice; std's parsers give it
 WRONG_TYPE = 20
 ```
 
-a value that is not of the type asked for; std::json, std::toml and std::xml give it
+a value not of the type asked for; std::json, std::toml, std::xml and std::ini give it
 
 [lib/std/error.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L97)
 

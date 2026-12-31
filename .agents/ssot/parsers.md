@@ -1,6 +1,6 @@
 # Parsers
 
-The convention that std's format readers share (`std::json`, `std::csv`, `std::toml`, `std::xml`, `std::ini`, the schema-free reader of `std::protobuf`): shared rules, not a shared trait or token type. Its core is **settled** (user decision, 2026-12-31), and the rest is what the four parsers made of it, open to change. `std::json` ([JSON](json.md)), `std::csv` ([CSV](csv.md)), `std::toml` ([TOML](toml.md)) and `std::xml` ([XML](xml.md)) are implemented. The study, with its measurements, is [research/parser-conventions.md](../../research/parser-conventions.md), kept as written; this file is the one to change.
+The convention that std's format readers share (`std::json`, `std::csv`, `std::toml`, `std::xml`, `std::ini`, the schema-free reader of `std::protobuf`): shared rules, not a shared trait or token type. Its core is **settled** (user decision, 2026-12-31), and the rest is what the four parsers made of it, open to change. `std::json` ([JSON](json.md)), `std::csv` ([CSV](csv.md)), `std::toml` ([TOML](toml.md)), `std::xml` ([XML](xml.md)) and `std::ini` ([INI](ini.md)) are implemented. The study, with its measurements, is [research/parser-conventions.md](../../research/parser-conventions.md), kept as written; this file is the one to change.
 
 ## Decisions
 
@@ -36,7 +36,7 @@ Phase 2 (user decisions, 2026-12-31, accepting the recommendations), for the pla
 
 `std::ini` (user decisions, 2026-12-31, accepting the recommendations), for the plan `std-ini`:
 
-- `;` and `#` behind a value are data by default, since dropping a part of a password or a URL would be silent. `.inline_comments = true` makes them comments.
+- `;` and `#` behind a value are data by default, since dropping a part of a password or a URL would be silent. The program names the marks that start a comment there: `.inline_comments = ";"`, `"#"` or `";#"` (user decision, 2026-12-31, in place of a truth value for both).
 - A line indented deeper than the entry before it is an error by default. `.indented = true` reads it as a further line of the value.
 - UTF-8 is checked by default. `.utf8 = false` takes any bytes.
 - The first version has no lookup by section and name, and no writer.
@@ -62,7 +62,7 @@ What the study suggested and the parsers changed, decided with it:
 
 What the plans `std-json`, `std-csv`, `std-toml` and `std-xml` (2026-12-31) made of the study's suggestion. Beyond the settled core above, these are not the user's decisions unless marked, and are open to change.
 
-These points hold for all four:
+These points hold for all:
 
 - The program calls a value or a tree; nothing calls the program back.
 - The whole text is checked against the format's grammar. What is not checked, the guide says.
@@ -71,7 +71,7 @@ These points hold for all four:
 - A typed read says that a value is of another type; it never converts silently.
 - What a hostile text can cost has a limit: nesting, keys or attributes, and the time to find a repeated one.
 
-These hold for the three readers of steps, `std::json`, `std::csv` and `std::xml`:
+These hold for the readers of steps, `std::json`, `std::csv` and `std::xml`, and for `std::ini` but where the table says otherwise:
 
 - A reader is a value made over a `Str` (`json::Reader::over(text)`). It allocates nothing and needs no `free`; the input outlives it and its views.
 - What was read is in the reader's fields, valid until the next step: `raw`, the bytes in the input, and `escaped`, whether decoding changes them. `is(text)`, `text(&arena)` and `append_to(&builder)` decode on request.
@@ -82,18 +82,18 @@ These hold for the three readers of steps, `std::json`, `std::csv` and `std::xml
 
 Where they differ:
 
-| Point | `std::json` | `std::csv` | `std::toml` | `std::xml` |
-| --- | --- | --- | --- | --- |
-| Interface | reader, writer, tree | reader, writer | tree | reader, writer |
-| A step | `next()` gives a `Kind`, `END` is 0 | `next_row()` gives a `bool`: a row is the only kind | none | as JSON |
-| What a step read | the fields | `row`, a slice of the program's array | – | the fields, with `name` |
-| Nested values | `key(level)`, `item(level)`, level required (user decision), from `enter_object()` and `enter_array()` | none | – | `child(level)` alone: an element is open once it is read |
-| UTF-8 | checked | not checked (user decision): files in other encodings are common | checked | checked, and each character |
-| Repeated names | the tree finds them; the reader would need memory | `column()` finds a repeated heading | always found | always found, by 256 bits per tag |
-| Input | in memory | also by row from a descriptor (user decision) | in memory | in memory |
-| Places | `offset()` | `offset()`, `line_and_column()` | `doc.offset`, `doc.earlier`, and each `Value.offset`, since people write the file | `offset()` |
-| Numbers | `as_int()` and `take_int()` with their like | `int_at(i)` and its like | `as_int()` and its like | none: XML has no numbers |
-| Deepest nesting | 512 levels, a bit each | – | 512 | 256, 8 bytes each |
+| Point | `std::json` | `std::csv` | `std::toml` | `std::xml` | `std::ini` |
+| --- | --- | --- | --- | --- | --- |
+| Interface | reader, writer, tree | reader, writer | tree | reader, writer | reader (user decision) |
+| A step | `next()` gives a `Kind`, `END` is 0 | `next_row()` gives a `bool`: a row is the only kind | none | as JSON | as JSON |
+| What a step read | the fields | `row`, a slice of the program's array | – | the fields, with `name` | `section`, `name` and `value`, plain texts: nothing needs decoding, so no `raw`, `escaped`, `is`, `text` or `append_to` |
+| Nested values | `key(level)`, `item(level)`, level required (user decision), from `enter_object()` and `enter_array()` | none | – | `child(level)` alone: an element is open once it is read | none: `section` takes the place of a nested loop |
+| UTF-8 | checked | not checked (user decision): files in other encodings are common | checked | checked, and each character | checked, with an argument that takes any bytes (user decision) |
+| Repeated names | the tree finds them; the reader would need memory | `column()` finds a repeated heading | always found | always found, by 256 bits per tag | given as they stand: many files repeat names on purpose |
+| Input | in memory | also by row from a descriptor (user decision) | in memory | in memory | in memory |
+| Places | `offset()` | `offset()`, `line_and_column()` | `doc.offset`, `doc.earlier`, and each `Value.offset`, since people write the file | `offset()` | `offset()` |
+| Numbers | `as_int()` and `take_int()` with their like | `int_at(i)` and its like | `as_int()` and its like | none: XML has no numbers | `int_value()` and its like, and `bool_value()` |
+| Deepest nesting | 512 levels, a bit each | – | 512 | 256, 8 bytes each | – |
 
 A tree:
 
@@ -105,8 +105,8 @@ A tree:
 ## Shared code
 
 - `std::text::stop`: the first of 16 bytes that is one of four, or a control character. An SSE2 file and a portable one. Its test of a word, `_stops`, also serves the writers of `std::json` and `std::csv`.
-- `std::text::scan`: `find_stop`, the loop over it, for the strings of JSON and the texts and values of XML.
-- `std::text::marks`: marks of 64 bytes, for `std::csv` and `std::json`'s `skip_unchecked()`.
+- `std::text::scan`: `find_stop`, the loop over it, for the strings of JSON, the texts and values of XML and the comments behind a value of INI.
+- `std::text::marks`: marks of 64 bytes, for `std::csv`, `std::ini` and `std::json`'s `skip_unchecked()`.
 - `std::json::scan`: digits to numbers, for `std::toml` too.
 
 ## What makes them fast
@@ -128,6 +128,7 @@ For the parser around it:
 
 - Keep the place in a local variable during a step, and write `[[inline]]` at the calls of the shared scanning functions.
 - Pass the parts of a place by value on the hot path. A pointer to a struct of them cost about 10%, since the values then lie in memory.
+- Load a struct of marks field by field (`{ self._block.start, … }`) where it was stored field by field. A copy of the struct loads two fields at once, and the processor waits for both stores. That made `std::ini` 1.4 to 1.7 times as fast, and gave `std::csv` nothing.
 - Move what is rare out of the hot function and mark it `gnu::cold` or `gnu::noinline`: errors, references, the reading of what a loop left behind.
 - Check in one pass at the start what no step then needs to check. For XML's characters and UTF-8 that is 8 to 20% of the time.
 - Few allocations matter more than vectors for short texts: a copy of the text, one array of nodes and decoding in place made TOML's tree 3 to 6 times as fast as tomlc17 with a byte-by-byte parser.
@@ -145,6 +146,7 @@ For the parser around it:
 - A sender may choose the keys, so a walk to find a repeated key needs a limit, and an index above it a secret.
 - Code that looks at a name's bytes takes another path near the text's end. XML's prototype missed a repeated attribute there. Test at each distance from the end, in a block of the text's exact size under ASan.
 - A fast path accepts what the slow one would refuse. XML's prototype compared an end tag with all of the start tag, and took `</a b='1'>` for the end of `<a b='1'>`. Compare only the bytes that the rule is about.
+- What to pass for another program's files is a claim about that program. The plan of `std::ini` listed WireGuard's files as plain, but they have comments after any `#`. Check each in the program's source.
 - A reader of a descriptor must carry the line and also the column of what left its buffer.
 
 ## How to test one

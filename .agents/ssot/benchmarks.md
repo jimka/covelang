@@ -45,3 +45,9 @@ Plan choices of plan `std-xml` (2026-12-31), open to change ([XML](xml.md)):
 - `make bench-deps` fetches pugixml, `vk.xml` and `gl.xml` at pinned commits, and checks the files against `bench/compare/xml.sha256`. expat is the system's library, as zlib is.
 - quick-xml runs without its check for repeated attributes, which it makes by comparing every pair of a tag's names.
 - A test compares the reader with expat on some 20,000 changed texts. It leaves out declarations and document types, where the two differ on purpose: expat takes `version="1a0"` and reads the declarations.
+
+Plan choices of plan `std-ini` (2026-12-31), open to change ([INI](ini.md)):
+
+- `bench/compare/source/ini_test.cove` compares reading every entry with inih, compiled at `-O2` with the options that give it std's default dialect. Both sides sum the lengths of names and values, for which inih's handler must call `strlen`.
+- `make bench-deps` fetches inih, `php.ini-development` and `vim.desktop` at pinned commits, and checks the files against `bench/compare/ini.sha256`.
+- The test file makes the two other texts, 4 MB each. No name in them holds a `:`, which inih always takes as a separator.

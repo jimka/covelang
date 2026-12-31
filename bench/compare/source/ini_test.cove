@@ -1,0 +1,227 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::ini against inih, on PHP's configuration, a desktop entry and two generated texts (docs/performance.md).
+import harness;
+import foreign;
+import std::bench;
+import std::error { Error };
+import std::fmt;
+import std::fs;
+import std::ini { Reader };
+import std::random { Rng };
+import std::string { Str, String, Builder };
+import std::test;
+import std::types;
+import std::libc::stdlib { getenv };
+
+enum : size_t {
+    GENERATED = 4000000,    // the bytes of a generated text, too long for the processor to learn its branches
+    SHORT_ENTRIES = 20,     // the entries of a section of `short`
+};
+
+/** The texts, by their place in documents. */
+enum { PHP, VIM, SETTINGS, SHORT, DOCUMENT_COUNT };
+
+static const char *const DOCUMENT_NAMES[DOCUMENT_COUNT] = { "php.ini-development", "vim.desktop", "settings", "short" };
+
+/** What names and values are made of; three hold bytes past ASCII, as translations do. */
+static const Str WORDS[] = {
+    "server", "timeout", "color", "width", "path", "user", "cache", "limit", "retry", "gamma", "Straße", "naïve", "東京",
+};
+
+/** The documents' texts, which use_document reads or makes once per process, and which live as long as it. */
+static Str documents[DOCUMENT_COUNT];
+static String files[SETTINGS];
+
+/** One of WORDS. */
+static Str any_word(Rng *rng) {
+    return WORDS[(size_t)rng.below(sizeof(WORDS) / sizeof(WORDS[0]))];
+}
+
+/** Appends a value: of four a number, a truth value, a path, or a text of 1 to 10 words. */
+static void append_value(Builder *out, Rng *rng) {
+    uint64_t kind = rng.below(4);
+
+    if (kind == 0) {
+        out.append_uint(rng.below(100000));
+    } else if (kind == 1) {
+        out.append(rng.below(2) == 0 ? "true" : "no");
+    } else {
+        uint64_t words = kind == 2 ? 2 : 1 + rng.below(10);
+        out.append(kind == 2 ? "/usr/share" : "");
+
+        for (uint64_t i = 0; i < words; i++) {
+            out.append(kind == 2 ? "/" : i > 0 ? " " : "");
+            out.append(any_word(rng));
+        }
+    }
+}
+
+/** Makes sections of 2 to 12 entries, with some comments, and spaces around 70% of the `=`. */
+static Str make_settings() {
+    static Builder out;
+    Rng rng = Rng::make(2026);
+
+    for (size_t section = 0; out.len() < GENERATED; section++) {
+        out.append("[");
+        out.append(any_word(&rng));
+        out.append_byte('.');
+        out.append_uint(section);
+        out.append("]\n");
+        uint64_t entries = 2 + rng.below(11);
+
+        for (uint64_t i = 0; i < entries; i++) {
+            if (rng.below(8) == 0) {    // a comment for one entry in eight
+                out.append("; ");
+                append_value(&out, &rng);
+                out.append("\n");
+            }
+
+            out.append(any_word(&rng));
+            out.append("_");
+            out.append(any_word(&rng));
+            out.append_uint(i);
+            out.append(rng.below(10) < 7 ? " = " : "=");
+            append_value(&out, &rng);
+            out.append("\n");
+        }
+
+        out.append("\n");
+    }
+
+    return out.as_str();
+}
+
+/** Makes sections of SHORT_ENTRIES entries such as `k7=512`. */
+static Str make_short() {
+    static Builder out;
+    Rng rng = Rng::make(2026);
+
+    for (size_t section = 0; out.len() < GENERATED; section++) {
+        out.append("[s");
+        out.append_uint(section);
+        out.append("]\n");
+
+        for (size_t i = 0; i < SHORT_ENTRIES; i++) {
+            out.append("k");
+            out.append_uint(i);
+            out.append("=");
+            out.append_uint(rng.below(1000));
+            out.append("\n");
+        }
+    }
+
+    return out.as_str();
+}
+
+/** Reads and makes the documents, once per process, and points inputs' text at one of them. */
+static void use_document(int k) {
+    if (documents[SHORT].len == 0) {
+        const char *dir = getenv("INI_DIR");
+
+        if (dir == nullptr) {
+            test::skip("INI_DIR is not set; make bench-compare sets it to what make bench-deps fetched");
+        }
+
+        for (int i = 0; i < SETTINGS; i++) {
+            Builder path = {};
+            defer path.free();
+            path.append(dir.to_str());
+            path.append_byte('/');
+            path.append(DOCUMENT_NAMES[i].to_str());
+            String text, Error e = fs::read_file(path.as_str());    // kept for the process's life
+            test::succeeded(e);
+            files[i] = text;
+            documents[i] = files[i].as_str();
+        }
+
+        documents[SETTINGS] = make_settings();
+        documents[SHORT] = make_short();
+    }
+
+    harness::inputs.text = documents[k].data;
+    harness::inputs.text_len = documents[k].len;
+}
+
+/** Reader's steps over in's text, n times; what foreign.h's INI read loops say. */
+static void std_read(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        Reader r = Reader::over((Str){ in.text, in.text_len });
+        uint64_t entries = 0;
+        size_t bytes = 0;
+
+        while (r.next() != ini::END) {
+            if (r.kind == ini::ENTRY) {
+                entries++;
+                bytes += r.name.len + r.value.len;
+            }
+        }
+
+        in.result = r.finish().failed() ? 0 : entries;
+        in.out_len = bytes;
+        bench::keep(in);
+    }
+}
+
+/** What foreign.h's INI sums loops say. */
+static void std_sums(Inputs *in, size_t n) {
+    (void)n;
+    Reader r = Reader::over((Str){ in.text, in.text_len });
+    in.result = 0;
+    in.out_len = 0;
+
+    while (r.next() != ini::END) {
+        if (r.kind == ini::ENTRY) {
+            in.result++;
+            in.out_len += r.section.len + r.name.len + r.value.len;
+        }
+    }
+
+    test::succeeded(r.finish());
+}
+
+[[bench]] void reads_ini() {
+    harness::prepare();
+
+    for (int k = 0; k < DOCUMENT_COUNT; k++) {
+        use_document(k);
+        Builder name = {};
+        defer name.free();
+        name.append("ini read, ");
+        name.append(DOCUMENT_NAMES[k].to_str());
+        name.append_byte('\0');
+        harness::measure(name.as_str().data, std_read, "inih (C)", inih_read);
+    }
+}
+
+[[test]] void reads_ini_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+
+    for (int k = 0; k < DOCUMENT_COUNT; k++) {
+        use_document(k);
+        harness::run(std_sums, 1);
+        uint64_t entries = in.result;
+        size_t bytes = in.out_len;
+        test::check(entries > 1 && bytes > 0);
+        harness::run(inih_sums, 1);
+        test::check(in.result == entries && in.out_len == bytes);
+    }
+}
+
+[[test]] void timed_ini_loops_do_the_same_work() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+
+    for (int k = 0; k < DOCUMENT_COUNT; k++) {
+        use_document(k);
+        harness::run(std_read, 2);
+        uint64_t entries = in.result;
+        size_t bytes = in.out_len;
+        test::check(entries > 1 && bytes > 0);
+        harness::run(inih_read, 2);
+        test::check(in.result == entries && in.out_len == bytes);
+    }
+}
