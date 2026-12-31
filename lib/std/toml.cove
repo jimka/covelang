@@ -47,7 +47,7 @@ import std::fmt;
 import std::json::scan;
 import std::mem { Allocator };
 import std::slice { Slice };
-import std::string { Str };
+import std::string { Str, NOT_FOUND };
 import std::text::ascii;
 import std::text::utf8;
 import std::time { DateTime, BUFFER_SIZE };
@@ -57,6 +57,10 @@ import std::types { size_t, uint8_t, int32_t, int64_t, uint32_t, uint64_t, INT64
 
 // Importers get the types of the API.
 export { Str, Error, Allocator, DateTime, size_t, uint32_t, int64_t, uint64_t };
+
+enum : uint32_t {
+    MAX_DEPTH = 512,    // the tables and arrays inside each other, the root included: as many as std::json allows
+};
 
 /**
  * What a `Value` is.
@@ -536,6 +540,49 @@ impl Value {
             if (m.key._str() == key) {
                 return &m.value;
             }
+        }
+
+        return nullptr;
+    }
+
+    /**
+     * The value at the end of a dotted path: `find("server.port")` is `get("server")` and then `get("port")`.
+     *
+     * Parameters:
+     * - `path`: the keys, with points between them. It is split at every point and knows no quotes, so `get` finds a
+     *   key that holds a point.
+     *
+     * Returns:
+     * - `const Value *`: the value, or null when a part is missing, or when a value before the last part is no table.
+     *
+     * Cost:
+     * A `memchr` and a `get` for each part.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::toml { Document };
+     *
+     * Document doc, toml::Error e = Document::parse("[server.tls]\nenabled = true");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * assert(doc.root().find("server.tls.enabled") != nullptr);
+     * assert(doc.root().find("server.port") == nullptr);
+     * ```
+     */
+    const Value *find(Str path) const {
+        const Value *value = self;
+
+        while (value != nullptr) {
+            size_t point = path.find_byte('.');
+
+            if (point == NOT_FOUND) {
+                return value.get(path);
+            }
+
+            value = value.get(path.slice(0, point));
+            path = path.slice_from(point + 1);
         }
 
         return nullptr;
@@ -1318,6 +1365,35 @@ impl _Parser {
     }
 
     /**
+     * Adds an item to an array: an empty table until its value is read.
+     *
+     * Parameters:
+     * - `array`: the array's node.
+     * - `at`: the item's first byte.
+     *
+     * Returns:
+     * - `uint32_t`: the item's node; 0 on failure.
+     * - `Error`: `OUT_OF_MEMORY`, or success.
+     *
+     * Cost:
+     * A `_reserve`, a `_link` and the stores of a node.
+     */
+    (uint32_t, Error) _add_item(uint32_t array, const char *at) {
+        Error e = self._reserve();
+
+        if (e.failed()) {
+            return 0, e;
+        }
+
+        uint32_t item = self._count;
+        self._count++;
+        self._doc._nodes[item] = (Value){ .offset = (uint32_t)(at - self._doc._text) };
+        self._link(array, item);
+
+        return item, (Error){};
+    }
+
+    /**
      * Looks for a key of a table.
      *
      * Parameters:
@@ -1369,6 +1445,52 @@ impl _Parser {
         self._link(table, added);
 
         return added + 1, e;
+    }
+
+    /**
+     * Goes through a part of a path before the last, which is a table or an array of tables, and makes it if needed.
+     *
+     * Parameters:
+     * - `path`: the part, and the table it is in. The table becomes the one that the part names, for an array its last
+     *   item.
+     * - `header`: whether the path is a header's, which may enter any table that is not `_CLOSED`. A dotted key's may
+     *   enter only one that a dotted key made.
+     *
+     * Returns:
+     * - `Error`: `DUPLICATE_KEY`, `TOO_DEEP`, or what `_add_member` gives; or success.
+     *
+     * Cost:
+     * A `_find` and a few compares; for a new part also an `_add_member`.
+     */
+    Error _enter(_Path *path, bool header) {
+        uint32_t node = self._find(path._table, path._key);
+
+        if (node == 0) {
+            uint32_t added, Error e = self._add_member(path._table, path._key, path._at);
+
+            if (e.failed()) {
+                return e;
+            }
+
+            self._doc._nodes[added]._form = header ? _IMPLICIT : _DOTTED;
+            node = added;
+        } else {
+            const Value *value = self._doc._nodes + node;
+
+            if (value._kind > ARRAY || value._form == _CLOSED || (!header && value._form != _DOTTED)) {
+                return self._defined_twice(path._at, node);
+            }
+
+            if (value._kind == ARRAY) {    // of tables, with one item at least
+                node += value._payload._children._last;
+                path._depth++;
+            }
+        }
+
+        path._table = node;
+        path._depth++;
+
+        return path._depth > MAX_DEPTH ? self._fail(error::TOO_DEEP, path._at) : (Error){};
     }
 
     /**
@@ -1573,13 +1695,29 @@ impl _Parser {
     (_Path, Error) _read_path(uint32_t table, uint32_t depth, bool header) {
         _Path path = { ._table = table, ._depth = depth };
         Error e = {};
-        (void)header;
-        self._skip_blank();
-        path._at = self._p;
-        path._key, e = self._read_key();
-        self._skip_blank();
 
-        return path, e;
+        while (true) {
+            self._skip_blank();
+            path._at = self._p;
+            path._key, e = self._read_key();
+
+            if (e.failed()) {
+                return path, e;
+            }
+
+            self._skip_blank();
+
+            if (*self._p != '.') {
+                return path, (Error){};
+            }
+
+            self._p++;
+            e = self._enter(&path, header);
+
+            if (e.failed()) {
+                return path, e;
+            }
+        }
     }
 
     /**
@@ -1677,11 +1815,71 @@ impl _Parser {
     }
 
     /**
+     * Reads the items of an array, or the members of an inline table, and its closing bracket.
+     *
+     * Parameters:
+     * - `node`: the array's or table's node, whose kind is set. It becomes `_CLOSED`.
+     * - `depth`: the tables and arrays around an item or member, this one included.
+     * - `close`: the closing bracket, `]` or `}`.
+     *
+     * Returns:
+     * - `Error`: the first error, or success.
+     *
+     * Cost:
+     * O(n) in the bytes up to the bracket. It recurses for an array or table inside, up to `MAX_DEPTH` levels.
+     */
+    Error _read_list(uint32_t node, uint32_t depth, char close) {
+        self._p++;
+        self._skip_lines();
+
+        while (*self._p != close) {
+            Error e = close == ']' ? self._read_item(node, depth) : self._read_pair(node, depth);
+
+            if (e.failed()) {
+                return e;
+            }
+
+            self._skip_lines();
+
+            if (*self._p == ',') {
+                self._p++;
+                self._skip_lines();
+            } else if (*self._p != close) {
+                return self._unexpected();
+            }
+        }
+
+        self._p++;
+        self._doc._nodes[node]._form = _CLOSED;
+
+        return (Error){};
+    }
+
+    /**
+     * Reads one item of an array.
+     *
+     * Parameters:
+     * - `array`: the array's node.
+     * - `depth`: the tables and arrays around the item.
+     *
+     * Returns:
+     * - `Error`: the first error, or success.
+     *
+     * Cost:
+     * An `_add_item` and a `_read_value`.
+     */
+    Error _read_item(uint32_t array, uint32_t depth) {
+        uint32_t item, Error e = self._add_item(array, self._p);
+
+        return e.failed() ? e : self._read_value(item, depth);
+    }
+
+    /**
      * Reads a value of any kind into a node.
      *
      * Parameters:
      * - `node`: the node, an empty table before.
-     * - `depth`: the tables around it.
+     * - `depth`: the tables and arrays around it.
      *
      * Returns:
      * - `Error`: the first error, or success.
@@ -1703,8 +1901,18 @@ impl _Parser {
 
             return e;
         }
+        case '[':
+        case '{': {
+            if (depth == MAX_DEPTH) {
+                return self._fail(error::TOO_DEEP, self._p);
+            }
+
+            bool array = *self._p == '[';
+            value._kind = array ? ARRAY : TABLE;
+
+            return self._read_list(node, depth + 1, array ? ']' : '}');
+        }
         default:
-            (void)depth;
 
             return self._read_scalar(node);
         }
@@ -1748,6 +1956,95 @@ impl _Parser {
     }
 
     /**
+     * Defines the table that a header names, or adds an item to its array.
+     *
+     * Parameters:
+     * - `path`: the header's last part, and the table it is in.
+     * - `array`: whether the header is `[[…]]`.
+     *
+     * Returns:
+     * - `uint32_t`: the table's or the item's node; 0 on failure.
+     * - `Error`: `DUPLICATE_KEY` for a table that is defined already, for an array that `[ … ]` made and for any other
+     *   value; or what `_add_member` and `_add_item` give; or success.
+     *
+     * Cost:
+     * A `_find`; for a new table or array an `_add_member`; and for an array an `_add_item`.
+     */
+    (uint32_t, Error) _define(const _Path *path, bool array) {
+        uint32_t node = self._find(path._table, path._key);
+
+        if (node == 0) {
+            uint32_t added, Error e = self._add_member(path._table, path._key, path._at);
+
+            if (e.failed()) {
+                return 0, e;
+            }
+
+            node = added;
+            self._doc._nodes[node]._kind = array ? ARRAY : TABLE;
+        } else {
+            const Value *value = self._doc._nodes + node;
+
+            if (value._kind != (array ? ARRAY : TABLE) || value._form != (array ? _HEADER : _IMPLICIT)) {
+                return 0, self._defined_twice(path._at, node);
+            }
+        }
+
+        self._doc._nodes[node]._form = _HEADER;
+
+        if (!array) {
+            return node, (Error){};
+        }
+
+        uint32_t item, Error e = self._add_item(node, path._at);
+
+        if (!e.failed()) {
+            self._doc._nodes[item]._form = _HEADER;
+        }
+
+        return item, e;
+    }
+
+    /**
+     * Reads a header, `[name]` or `[[name]]`.
+     *
+     * Returns:
+     * - `uint32_t`: the node of the table that the pairs after it belong to; 0 on failure.
+     * - `uint32_t`: the tables and arrays around those pairs, that table included.
+     * - `Error`: the first error, or success.
+     *
+     * Cost:
+     * A `_read_path`, a few compares and a `_define`.
+     */
+    (uint32_t, uint32_t, Error) _read_header() {
+        bool array = self._p[1] == '[';
+        self._p += array ? 2 : 1;
+        _Path path, Error e = self._read_path(0, 1, true);    // from the root, the first level
+
+        if (e.failed()) {
+            return 0, 0, e;
+        }
+
+        for (int brackets = array ? 2 : 1; brackets > 0; brackets--) {
+            if (*self._p != ']') {
+                return 0, 0, self._unexpected();
+            }
+
+            self._p++;
+        }
+
+        uint32_t depth = path._depth + (array ? 2 : 1);    // an array and its item are two levels
+
+        if (depth > MAX_DEPTH) {
+            return 0, 0, self._fail(error::TOO_DEEP, path._at);
+        }
+
+        uint32_t node, Error e2 = self._define(&path, array);
+
+        return node, depth, e2;
+    }
+
+    /**
      * Reads the whole text: lines that are blank, a header or a pair.
      *
      * Returns:
@@ -1769,7 +2066,11 @@ impl _Parser {
                 return (Error){};
             }
 
-            e = self._read_pair(table, depth);
+            if (*self._p == '[') {
+                table, depth, e = self._read_header();
+            } else {
+                e = self._read_pair(table, depth);
+            }
 
             if (e.failed()) {
                 return e;
