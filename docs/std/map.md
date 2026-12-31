@@ -74,7 +74,7 @@ Error print_sorted(const Map<Str, int> *counts) {
         }
     }
 
-    sort::sort(words[:]);
+    sort::sort(words);
 
     for (size_t i = 0; i < words.len(); i++) {
         Str word = words[i];

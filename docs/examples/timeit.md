@@ -142,7 +142,7 @@ int main(int argc, char **argv) {
     bool done = false;
 
     if (!e.failed()) {
-        done, e = time_runs(command[:], times[:]);
+        done, e = time_runs(command, times);
     }
 
     if (e.failed()) {
@@ -153,7 +153,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    Summary took = summarize(times[:]);
+    Summary took = summarize(times);
     io::printf("%zu runs\n", times.len());
     io::printf("mean    %10.3f ms, deviation %.3f ms\n",
                took.mean, took.deviation);

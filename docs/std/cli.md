@@ -189,7 +189,7 @@ int main(int argc, char **argv) {
             io::printf("run %lld\n", (long long)i);
         }
 
-        _, e = os::run(command[:]);    // how the program ended does not matter here
+        _, e = os::run(command);    // how the program ended does not matter here
     }
 
     if (e.failed()) {

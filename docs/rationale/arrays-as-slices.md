@@ -60,6 +60,15 @@ Bytes have two types of their own. Bytes to write, send or hash are a `Str`, and
 
 A function that writes text into a buffer of a fixed least size, such as `fmt::format_int`, `Address::format` or `utf8::encode`, takes a `Slice<char>` and checks its length in every build. A buffer that is too short is reported at the first call, whatever the value, and not overrun by the first long text.
 
+A container passes to a slice parameter as it is. It becomes the call of its own `as_slice()`, or of `as_slice_mut()` where the callee may change the elements:
+
+| Cove, in `sums.cove`, with `List<int> list` and `import std::sort;` | Generated C |
+| --- | --- |
+| `total(list)` | `sums__total(std__list__List__std__slice__AsSlice__as_slice__int(&list))` |
+| `sort::sort(list)` | `std__sort__sort__int(std__list__List__std__slice__AsSliceMut__as_slice_mut__int(&list))` |
+
+A `List`, a `SmallList`, a `Heap` and an arena's `Builder` do this, and so does a type of your own with an impl of `std::slice`'s `AsSlice` or `AsSliceMut`.
+
 **Why.** A slice exists to prevent one mistake: an array's length written by hand beside it. Such a length is written as in `{ counts, sizeof(counts) / sizeof(counts[0]) }`, or kept as a count that drifts from the array. The compiler can count it where the slice is made. `*s.at(i)` was the checked form, and it was longer to write than the unchecked `s.data[i]`, so code took the unchecked one. `s[i]` makes the checked form the short one.
 
 Every language with built-in slices turns an array into a slice without its length written: Go, Rust, Zig, D, Odin and C3. Rust, Zig, D and C3 do it implicitly. All of them index a slice with `[]`.
@@ -68,13 +77,15 @@ The bounds of a sub-range, `f(a + i, j - i)`, are the second place where a hand-
 
 `Str` has the same forms for the same reason: what a reader writes first, `word[0]` and `word[0:3]`, should work and be checked. `Str::slice` checked nothing before. It now does, as `s[a:b]` is `s.slice(a, b)`, and `s[i]` trusts the length that `slice` gave. Where the bounds are proven and a measurement shows the check, `(Str){ s.data + a, b - a }` is the unchecked form.
 
-A `List` has them too, since `list[0]` is what a reader writes first there as well. A `List` owns its elements, where a slice only views them. So the list's own `const` decides whether `list[i]` can be written: it calls `at` on a `const` list and `at_mut` on any other. That is C's rule for an array, whose elements are `const` when the array is. `list[a:b]` is a part of the list's slice, so `list[:]` passes a list to a function that takes a slice. `List::at` checked in debug builds only before. It now checks in every build, as `list[i]` is `*list.at_mut(i)`.
+A `List` has them too, since `list[0]` is what a reader writes first there as well. A `List` owns its elements, where a slice only views them. So the list's own `const` decides whether `list[i]` can be written: it calls `at` on a `const` list and `at_mut` on any other. That is C's rule for an array, whose elements are `const` when the array is. `list[a:b]` is a part of the list's slice, so `list[:]` is the slice of a whole list where an initializer or a `return` wants one. `List::at` checked in debug builds only before. It now checks in every build, as `list[i]` is `*list.at_mut(i)`.
+
+A list as an argument needs no `[:]`, for the reason that an array needs none and a `String` passes for a `Str`: the parameter's type already says what is wanted. `sort::sort(list)` changes the list and nothing at the call shows it. `sort::sort(array)` does the same. A `const` container stays unchanged, as only its read-only slice converts.
 
 `SmallList`, `SegmentedList` and `Deque` have `[i]` by the same rules, since a reader who knows `list[0]` expects it on every container with positions. `at` and `at_mut` of all four check in every build, and so do `insert`, `remove` and `swap_remove` of the two lists that have them. In a release build before, `list.remove(7)` on two elements wrote outside the list's block, and the program ended later with `double free or corruption`.
 
 `[a:b]` is a slice, a pointer and a length, so the elements must lie side by side. A `SmallList`'s do. A `SegmentedList` keeps its elements in several shelves, and a `Deque`'s may wrap around the end of its block. No single slice covers them, so `d[a:b]` is an error. `d.as_slices()` gives a deque's two runs, and `d.make_contiguous()[a:b]` moves the elements into one run first.
 
-**Cost.** None for the conversions: the length is a constant, and the `const` conversion is a union read that compiles to nothing. The index check costs this much, as measured in `research/language-slices.md`, section 4:
+**Cost.** None for the conversions: the length is a constant, the `const` conversion is a union read that compiles to nothing, and a container's is the call you would write. The index check costs this much, as measured in `research/language-slices.md`, section 4:
 
 | Code | Cost of the index check |
 | --- | --- |
@@ -199,6 +210,9 @@ So `at_unchecked` is mostly for reads at scattered positions.
 - `as_const()` calls for the `const` conversion at every call: noise for a conversion C itself makes for pointers. `as_const()` stays for other places.
 - `ops::Index`, a trait for `[]` on any type: it needs traits with associated types, for the element type (spec 8.7).
 - `x[a..b]` for sub-slices: the lexer reads `1..3` as one preprocessing number (`research/language-slices.md`, section 5.5).
+- A container's slice in an initializer, an assignment or a `return`: the slice would outlive the statement, and a list that then grows or is freed leaves it pointing at freed memory. There `list[:]` shows where the view is taken.
+- A table of container types in the compiler instead of the two traits: a type of your own could not join it.
+- One trait with both methods: a `Heap` can only give a slice to read.
 - An inclusive end, as C3 has: with an exclusive one, `x[a:b]` holds `b - a` elements and `x[:n]` the first `n`.
 - `slice` checked under `asserts` only: a sub-slice longer than its array would make every later `s[i]` check trust a wrong length.
 - An unchecked `Str::slice` beside a checked `s[a:b]`: the two would differ on a `Str` and agree on a `Slice`, and a view with a wrong length made by one would pass the other's check.

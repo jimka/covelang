@@ -144,12 +144,12 @@ int main() {
         e = queue.push(jobs[i]);
 
         if (!e.failed()) {
-            heap::push_last_with<Job>(queue.as_slice_mut(), by_due);
+            heap::push_last_with<Job>(queue, by_due);
         }
     }
 
     while (queue.len() > 0) {
-        heap::pop_to_last_with<Job>(queue.as_slice_mut(), by_due);
+        heap::pop_to_last_with<Job>(queue, by_due);
         Job job, _ = queue.pop();
         io::printf("%2d %s\n", job.due, job.name);
     }
@@ -190,7 +190,8 @@ length, and each level of the heap is a group of up to 4 children, so `push` and
   to the key.
 - `peek()`'s pointer and the slices of `as_slice()`, `iter()` and `sort()` point into the heap's block: valid until
   the heap changes. They are read-only, and there is no `peek_mut`, `as_slice_mut` or `iter_mut`: writing an element
-  could break the heap's order.
+  could break the heap's order. So a heap passes to a function that takes a `Slice<const T>`, and to no other
+  ([spec 7.14](../spec/7-14-arrays-as-slices.md)).
 - There is no decrease-key. It would need each element's place kept in a second table, a store per level of every
   `push` and `pop`, which every user would pay. A search such as Dijkstra's pushes a node again when it finds a
   shorter way and skips the older entry when it comes up, as `routes.cove` does. A program that needs decrease-key can

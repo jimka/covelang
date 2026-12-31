@@ -46,7 +46,7 @@ int main() {
         return 1;
     }
 
-    sort::sort(lines[:]);
+    sort::sort(lines);
 
     for (size_t i = 0; i < lines.len(); i++) {
         io::write_line(lines[i]);
@@ -90,7 +90,7 @@ The second step runs only if the first went well, and puts its own result in `e`
 
 ## Sorting
 
-`sort::sort` puts the values of a slice in order, so the list is passed as `lines[:]`. The values change places in the list itself.
+`sort::sort` puts the values of a slice in order, so the list is passed as it is. The values change places in the list itself.
 
 Texts are compared byte by byte. So all capitals come before the small letters: `Zoe` before `ada`. Letters such as `Å` come after both.
 

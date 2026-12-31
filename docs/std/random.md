@@ -68,14 +68,14 @@ little-endian order, and a tail of 1 to 7 bytes takes the low bytes of one more.
 are a value, such as an integer: not a `bool` or a pointer.
 
 `rng.shuffle(items)` puts the elements in a random order, each order equally likely, by Fisher–Yates. It takes a
-`Slice<T>`, so an array, a `Slice` and a container's `as_slice_mut()` all convert:
+`Slice<T>`, so an array, a `Slice` and a container such as a `List` all convert:
 
 ```cove
 int cards[52];
 List<Card> deck = {};
 
 rng.shuffle(cards);
-rng.shuffle(deck.as_slice_mut());
+rng.shuffle(deck);
 ```
 
 ## Entropy

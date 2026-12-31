@@ -130,8 +130,8 @@ built in the loop, `[[inline]]` changed the time by (2026-12-30, Ryzen 9 7900, c
   ([spec 7.14](../spec/7-14-arrays-as-slices.md)). A wrong index prints a line such as
   `main.cove:12: index 9 is past the end of a List of length 3`, then aborts.
 - `list[a:b]` is a slice of the elements from `a` up to `b`, on a `List` and a `SmallList`. Wrong bounds print
-  `main.cove:12: range 2:9 is not within a slice of length 3`. `list[:]` is the whole list as a slice, for a function
-  that takes one: `sum(list[:])`. A `SegmentedList` has no `[a:b]`, as its elements lie in several shelves.
+  `main.cove:12: range 2:9 is not within a slice of length 3`. `list[:]` is the whole list as a slice, for an
+  initializer or a `return`. A `SegmentedList` has no `[a:b]`, as its elements lie in several shelves.
 - Every build checks these, and also `at(i)`, `at_mut(i)`, `insert`, `remove` and `swap_remove`. `insert` takes an index
   up to `len()`, which appends.
 - `list.at_unchecked(i)` and `list.at_unchecked_mut(i)`, on each of the three, give an element's address as `at` and
@@ -143,10 +143,11 @@ built in the loop, `[[inline]]` changed the time by (2026-12-30, Ryzen 9 7900, c
     - For work on whole rows, such as a matrix product, take a slice of each row once before the inner loop. On a
       `List` that is about as fast as `at_unchecked`, and on a `SmallList` much faster
       ([the timings](../rationale/arrays-as-slices.md#which-form-to-use)).
-- A function that only reads or changes the elements takes a slice, and a caller passes `list[:]`, as in `sum(list[:])`.
+- A function that only reads or changes the elements takes a slice, and a caller passes the list, as in `sum(list)`. With
+  a `Slice<int>` parameter the function can change the list's elements.
   A function that has to `push` takes a `List<T> *`. There the element is `(*list)[i]`, as `list[i]` is a whole list:
   `[]` does not auto-deref. Cove cannot warn of `list[i].len()`, which counts the list, not the element.
-- `extend` takes a `Slice<const T>`: `v.extend(w.as_slice())` appends another list,
+- `extend` takes a `Slice<const T>`: `v.extend(w)` appends another list,
   `v.extend((Slice<const int>){ a, n })` an array. The slice may be the container's own elements in use: on growth
   `extend` finds it again in the new block.
 - A `SmallList` that has moved to the heap stays there after `truncate`, `remove` or `clear`, until `free()`.
@@ -209,10 +210,10 @@ int main() {
         return 1;
     }
 
-    show("extend, insert", v.as_slice());
+    show("extend, insert", v);
     int third = v.remove(2);
     int first = v.swap_remove(0);
-    show("remove, swap_remove", v.as_slice());
+    show("remove, swap_remove", v);
     io::printf("removed %d and %d, last %d\n", third, first, *v.last());
     v.truncate(2);
 
@@ -220,7 +221,7 @@ int main() {
         return 1;
     }
 
-    show("truncate, resize", v.as_slice());
+    show("truncate, resize", v);
     v.free();
 
     return 0;

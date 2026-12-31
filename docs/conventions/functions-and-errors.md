@@ -34,12 +34,17 @@
 - A function that works on one value of a struct type, such as a `String` or an `Error`, is a method of that type:
   `e.message()`. Its impl may stand in another module, as `std::fmt`'s `append_int` for a `String` does.
 - Two kinds of function stay functions of their module:
-    - A function on text or on a slice, such as `ascii::trim(line)` or `sort::sort(names)`. A literal or an array
-      converts to a parameter, but not to a receiver. Only the module that defines such a type gives it methods, as
-      `std::string` gives `line.cut(",")`.
+    - A function on text or on a slice, such as `ascii::trim(line)` or `sort::sort(names)`. A literal, an array
+      or a container converts to a parameter, but not to a receiver. Only the module that defines such a type
+      gives it methods, as `std::string` gives `line.cut(",")`.
     - A function that needs its module's name to say what it does, such as `path::join(&dir, name)` or
       `test::succeeded(e)`.
 - Give a new function one of the two forms, not both.
+- A function that only reads or changes elements takes a `Slice`, not a `List *`. Pass an array or a container to it as
+  it is, `sort::sort(names)`; write `names[:]` or `as_slice()` only where the slice is no argument
+  ([spec 7.14](../spec/7-14-arrays-as-slices.md)).
+- Implement `std::slice`'s `AsSlice` for a type of your own whose elements lie side by side, and `AsSliceMut` too where
+  a caller may change them freely.
 - Write one generic body over `T: ops::Float` instead of a `float` and a `double` twin, with literals as written,
   `x * 0.5`, which the `float` copy takes as `0.5f`
   ([spec 8.4](../spec/8-generics.md#84-checking-generic-bodies)).

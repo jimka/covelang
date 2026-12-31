@@ -51,7 +51,7 @@ int main() {
         }
     }
 
-    int64_t total = sum(prices[:]);
+    int64_t total = sum(prices);
     io::printf("%zu prices, %lld in all\n", prices.len(), (long long)total);
 
     return 0;
@@ -95,7 +95,9 @@ prices.cove:49: index 3 is past the end of a List of length 3
 
 A list has a method `len()`, like a `String`. A slice has a field `len`, like a `Str`. So `main` writes `prices.len()`, and `sum` writes `values.len`.
 
-`prices[:]` is a slice of the whole list, and `prices[1:3]` a slice of a part. `sum` takes a slice, so the same function works for a list and for an array. An array turns into a slice by itself; a list needs the `[:]`.
+`sum` takes a slice, so the same function works for a list and for an array. Both turn into a slice by themselves when you pass them. `prices[1:3]` is a slice of a part.
+
+A function that takes a `Slice<int>`, without the `const`, can change the values in your list. Nothing at the call shows it.
 
 A function that has to `push` takes a pointer to the list instead. If the pointer is called `p`, `p.push(5)` works, because the `.` follows the pointer for you. Square brackets don't. Write `(*p)[0]` for the first value: `*p` is the list, and `[0]` its first value. `p[0]` alone means the whole list.
 
