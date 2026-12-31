@@ -1054,7 +1054,8 @@ private:
     void note_format(const Expr *call, const SemType &function, size_t skipped, const Decl *declaration);
     std::string format_type(const SemType *type);
     void add_format_call(const FormatCall &noted, FormatQuestion &question);
-    std::pair<Loc, std::string> format_finding(const MacroAnswer::Error &found, const FormatQuestion &question);
+    std::optional<std::pair<Loc, std::string>> format_finding(const MacroAnswer::Error &found,
+                                                              const FormatQuestion &question);
     std::vector<std::pair<Loc, std::string>> format_findings(const std::vector<FormatCall> &calls);
 
     // check_copies.cpp: what generic bodies need of their type arguments (spec 8.4)

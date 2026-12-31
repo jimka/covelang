@@ -147,9 +147,11 @@ void reached(int i, char *v, char *buffer, Log *log, Builder *text) {
     tagged(.tag = "t", .format = "none");
 }
 
-/** A bit-field wider than an int may be promoted to one, by its width. */
-void untold(struct bits *b) {
+/** A bit-field wider than an int may be promoted to one, by its width; the other arguments are judged. */
+void untold(int i, Str s, struct bits *b) {
     io::printf("%lu", b.wide);
+    io::printf("%d %lu", s, b.wide);
+    io::printf("%*d", b.wide, i);
 }
 
 int main() {

@@ -61,7 +61,7 @@ int main() {
     return 0;
 }
 $ cove check main.cove
-main.cove:4:31: warning: Cove cannot tell the type of this operand, so only the C compiler checks the format: only the C compiler knows '__LINE__', which Cove passes to it as written (spec 2.4)
+main.cove:4:31: warning: Cove cannot tell the type of this operand, so only the C compiler checks it against the format: only the C compiler knows '__LINE__', which Cove passes to it as written (spec 2.4)
 
 == format-with-a-w-length
 -- main.cove

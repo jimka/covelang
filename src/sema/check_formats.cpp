@@ -148,8 +148,8 @@ void Checker::note_format(const Expr *call, const SemType &function, size_t skip
 }
 
 /**
- * Write `noted` in `question`, unless Cove cannot tell the type of one of its arguments, of which it warns. Under a
- * format that is not known, only the arguments that no conversion takes are passed, each to a `%p`.
+ * Write `noted` in `question`. An argument whose type Cove cannot tell, of which it warns, is a line without an
+ * expression. Under a format that is not known, only the arguments that no conversion takes are passed, each to a `%p`.
  */
 void Checker::add_format_call(const FormatCall &noted, FormatQuestion &question) {
     const std::vector<Expr *> &args = noted.call->args;
@@ -176,13 +176,11 @@ void Checker::add_format_call(const FormatCall &noted, FormatQuestion &question)
 
         if (known && spelled.empty()) {
             if (_at.copy_args == nullptr) {  // else once more for each copy
-                note_unknown(type, "only the C compiler checks the format", arg->loc);
+                note_unknown(type, "only the C compiler checks it against the format", arg->loc);
             }
 
-            return;
-        }
-
-        if (known || spelled == RECORD) {
+            passed.emplace_back(", (*(int *)0)", nullptr);  // under a `*`, clang reads on only after an int
+        } else if (known || spelled == RECORD) {
             passed.emplace_back(", (*(__typeof__(" + spelled + ") *)0)", arg);
             conversions += "%p";
         }
@@ -207,14 +205,20 @@ void Checker::add_format_call(const FormatCall &noted, FormatQuestion &question)
 /**
  * The place and the message of `found`, clang 20's finding about a format of `question`, by its fixed text and its
  * ranges, the last of which is the conversion's. One about an argument stands there, but one about a width or a
- * precision at its `*`, with the argument's range first.
+ * precision at its `*`, with the argument's range first. None for an argument whose type Cove cannot tell.
  */
-std::pair<Loc, std::string> Checker::format_finding(const MacroAnswer::Error &found, const FormatQuestion &question) {
+std::optional<std::pair<Loc, std::string>> Checker::format_finding(const MacroAnswer::Error &found,
+                                                                   const FormatQuestion &question) {
     const std::string &text = found.text;
     const TextRange &range = found.ranges.back();
     const FormatQuestion::Line &piece = question.lines.at(range.line - 1);
     const FormatQuestion::Line &at = question.lines.at(found.line - 1);
     const Expr *arg = at.is_piece ? question.lines.at(found.ranges.front().line - 1).expr : at.expr;
+
+    if (arg == nullptr) {
+        return std::nullopt;
+    }
+
     std::string conversion = "a conversion";  // one that a macro gives, at least in part
     std::string part = text.starts_with("field ") ? "the " + text.substr(6, text.find(' ', 6) - 6) + " of " : "";
 
@@ -222,7 +226,7 @@ std::pair<Loc, std::string> Checker::format_finding(const MacroAnswer::Error &fo
         conversion = "'" + std::string(piece.expr->text.substr(range.col - 1, range.end_col - range.col)) + "'";
     }
 
-    if (arg != nullptr && (text.starts_with("format specifies type '") || !part.empty())) {
+    if (text.starts_with("format specifies type '") || !part.empty()) {
         const SemType *type = in_copy(arg->sem);
         auto quoted = [&](size_t from) { return text.substr(from, text.find('\'', from) - from); };
         std::string takes = quoted(text.find('\'') + 1);
@@ -238,21 +242,21 @@ std::pair<Loc, std::string> Checker::format_finding(const MacroAnswer::Error &fo
 
         bool advised = is_std_str(type) && (!piece.is_piece || takes == "char *");
 
-        return {arg->loc, message + given + "'" +
-                              (advised ? "; write '%.*s' and pass its length as an 'int', then its data" : "") +
-                              " (spec 7.6)"};
+        return {{arg->loc, message + given + "'" +
+                               (advised ? "; write '%.*s' and pass its length as an 'int', then its data" : "") +
+                               " (spec 7.6)"}};
     }
 
-    if (arg != nullptr && text == "data argument not used by format string") {
-        return {arg->loc, "no conversion of the format uses this argument (spec 7.6)"};
+    if (text == "data argument not used by format string") {
+        return {{arg->loc, "no conversion of the format uses this argument (spec 7.6)"}};
     }
 
     Loc start = piece.expr->loc;
 
-    return {piece.expr->kind == ExprKind::Name ? start : loc_at(*start.file, start.offset + range.col - 1),
-            text.starts_with("more '%' conversions than data arguments")
-                ? conversion + " has no argument (spec 7.6)"
-                : "the C compiler does not take this format: " + text + " (spec 7.6)"};
+    return {{piece.expr->kind == ExprKind::Name ? start : loc_at(*start.file, start.offset + range.col - 1),
+             text.starts_with("more '%' conversions than data arguments")
+                 ? conversion + " has no argument (spec 7.6)"
+                 : "the C compiler does not take this format: " + text + " (spec 7.6)"}};
 }
 
 /** What libclang finds in the formats of `calls`, each with its place, in the module being checked or copied into. */
@@ -276,8 +280,9 @@ std::vector<std::pair<Loc, std::string>> Checker::format_findings(const std::vec
     std::vector<std::pair<Loc, std::string>> findings;
 
     for (const MacroAnswer::Error &error : answer.errors) {
-        if (!error.ranges.empty()) {  // else no format's
-            findings.push_back(format_finding(error, question));
+        // One without ranges is no format's.
+        if (auto finding = error.ranges.empty() ? std::nullopt : format_finding(error, question)) {
+            findings.push_back(std::move(*finding));
         }
     }
 
