@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <ostream>
 #include <string>
@@ -29,6 +30,17 @@ bool write_extract(const Program &program, const std::string &request, const std
  * at file scope; nulls when there is none, or its body did not parse.
  */
 std::pair<Decl *, const ImplDecl *> enclosing_function(const Module &module, uint32_t begin, uint32_t end);
+
+/** A place in a function's body that changes a variable or parameter after its declaration, or may (for_changes). */
+struct BodyChange {
+    Binding of;               // what it changes, or a part of; nothing for an object without a name
+    const Expr *at = nullptr;
+    const char *how = "";     // as a refusal says it: "is assigned again"
+    char access = 'w';        // `s` for a store, else as in MacroAnswer::accesses, `w` for any use that may store
+};
+
+/** Call `f` for each place in the body of `function` that changes a variable or parameter, or may. */
+void for_changes(const Decl &function, const std::function<void(const BodyChange &)> &f);
 
 /**
  * The type of the variable or parameter `ref`, or what the function `ref` returns, as declared, its own qualifiers
