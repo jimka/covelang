@@ -41,7 +41,7 @@ int main() {
         return 1;
     }
 
-    io::printf("Dear %s, greetings from %s!\n", name.data(), place.data());
+    io::printf("Dear %s, greetings from %s!\n", name, place);
 
     return 0;
 }

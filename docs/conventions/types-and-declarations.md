@@ -12,8 +12,9 @@
 - A function that only reads text takes a `Str`. Pass a `String`, a `Utf8` or another string type to it as it is,
   `width(s)`, rather than `width(s.as_str())`: the call takes its view, at the same cost
   ([spec 7.7](../spec/7-7-string-literals-as-str.md)).
-- Print a `Str` among other values with `%s`, `io::printf("%s: %d\n", name, count)`. Write `%.*s` only for a pointer and
-  a length that are no `Str`, or to print part of a text
+- Print a `Str`, a `String` or another string type among other values with `%s`, `io::printf("%s: %d\n", name, count)`,
+  rather than its `data()` or `as_str()`. Write `%.3s` for a fixed cut, and `%.*s` only for a pointer and a length that
+  are no text, or for a length in a variable
   ([spec 7.6](../spec/7-6-named-variadic-parameters.md#a-str-under-s)).
 - Look a container keyed by `String` up by what is in hand, `m.get(name)`, `m.get(view)` or `m.get("ada")`, never by
   `m.get(name.as_str())` or a `String` copied for it: each converts to the key's form, `Str`, at the same cost

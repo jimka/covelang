@@ -31,7 +31,7 @@ int main() {
         return 1;
     }
 
-    io::printf("Hello, %s!\n", name.data());
+    io::printf("Hello, %s!\n", name);
     name.free();
 
     return 0;
@@ -96,7 +96,7 @@ Two variables lead to one text after `String other = name;`, as that copies only
 
 ## Using a String
 
-To print a `String` with `%s`, pass `name.data()`. A `String` keeps the zero byte at its end that `%s` looks for. `name.as_str()` gives a `Str`, a view of the text.
+`%s` prints a `String` as it prints a `Str`. `name.as_str()` gives a `Str`, a view of the text. `name.data()` gives a pointer to its bytes, for a C function that wants one: a `String` keeps the zero byte at its end that C looks for.
 
 Mind the parentheses. `len` and `data` are fields of a `Str`, so you write `line.len`. A `String` has methods with those names, so you write `name.len()`.
 
