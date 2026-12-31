@@ -25,9 +25,12 @@
  */
 
 import std::error { Error };
+import std::libc::assert;
+import std::libc::errno { EINVAL };
 import std::libc::string as cstring { memcpy, memset };    // `as`, since std::string binds `string`
-import std::string { Str };
+import std::string { Str, NOT_FOUND };
 import std::text::marks;
+import std::text::scan;
 import std::text::utf8;
 import std::types { size_t, int32_t, uint8_t, uint64_t, SIZE_MAX };
 
@@ -51,16 +54,17 @@ export { Str, Error, size_t };
  * ```
  */
 enum Kind : uint8_t {
-    END,        // the end of the text, or a failure
-    SECTION,    // a section's header; `section` is its name
-    ENTRY,      // a name and its value
+    END,             // the end of the text, or a failure
+    SECTION,         // a section's header; `section` is its name
+    ENTRY,           // a name and its value
+    CONTINUATION,    // a further line of the last entry's value; only `indented` and `backslashes` give it
 }
 
 /** What a `Reader` found in a block of 64 bytes and has not passed yet: a bit per byte, the first byte's lowest. */
 struct _Block {
     const char *start;    // the first of the 64 bytes
     uint64_t ends;        // the line ends and null bytes; the first byte past the text's end counts as a null byte
-    uint64_t equals;      // the `=`
+    uint64_t equals;      // the bytes that separate a name from its value
 }
 
 static constexpr size_t NO_ENTRY = SIZE_MAX;    // an indentation that no line is deeper than
@@ -124,20 +128,21 @@ inline Str _trimmed(const char *p, const char *end) {
 }
 
 /**
- * Finds the line ends, null bytes and `=` of 64 bytes.
+ * Finds the line ends, null bytes and separators of 64 bytes.
  *
  * Parameters:
  * - `p`: the first byte.
  * - `end`: the end of the text, at `p` or later. Bytes past it are not read, and are marked as null bytes.
+ * - `colons`: whether `:` is a separator too.
  *
  * Returns:
  * - `_Block`: where they are.
  *
  * Cost:
- * A `marks::of_any` and a `marks::of`; for the last block of a text, also a `memset` and a `memcpy` of 64
+ * A `marks::of_any` and one or two `marks::of`; for the last block of a text, also a `memset` and a `memcpy` of 64
  * bytes.
  */
-inline _Block _load(const char *p, const char *end) {
+inline _Block _load(const char *p, const char *end, bool colons) {
     char last[64];    // the text's last bytes, then nulls, which end its last line; 64: what the marks read
     const char *from = p;
 
@@ -147,7 +152,13 @@ inline _Block _load(const char *p, const char *end) {
         from = last;
     }
 
-    return (_Block){ p, marks::of_any(from, '\n', '\r', '\0'), marks::of(from, '=') };
+    uint64_t equals = marks::of(from, '=');
+
+    if (colons) {
+        equals |= marks::of(from, ':');
+    }
+
+    return (_Block){ p, marks::of_any(from, '\n', '\r', '\0'), equals };
 }
 
 /**
@@ -156,6 +167,7 @@ inline _Block _load(const char *p, const char *end) {
  * Parameters:
  * - `b`: the marks from a place in the line on.
  * - `end`: the text's end.
+ * - `colons`: whether `:` is a separator, for the blocks that are loaded.
  *
  * Returns:
  * - `const char *`: the line feed, carriage return or null byte that ends it, or `end`.
@@ -164,12 +176,39 @@ inline _Block _load(const char *p, const char *end) {
  * Cost:
  * O(n) in the bytes up to it: a `_load` for each 64.
  */
-inline (const char *, _Block) _line_end(_Block b, const char *end) {
+inline (const char *, _Block) _line_end(_Block b, const char *end, bool colons) {
     while (b.ends == 0 && end - b.start > 64) {    // 64: the bytes of a block, so that the text goes on behind it
-        b = _load(b.start + 64, end);
+        b = _load(b.start + 64, end, colons);
     }
 
     return b.ends != 0 ? b.start + __builtin_ctzll(b.ends) : end, b;
+}
+
+/**
+ * Where a comment behind a name or a value starts: at a mark that is the first byte or follows a space or tab.
+ *
+ * Parameters:
+ * - `p`: the name's or value's start.
+ * - `end`: the name's or line's end.
+ * - `mark`: the byte that starts a comment.
+ * - `other`: another one, or the same.
+ *
+ * Returns:
+ * - `const char *`: the comment's first byte, or `end` without one.
+ *
+ * Cost:
+ * O(n) in the bytes up to it: a `scan::find_stop` up to each mark.
+ */
+static const char *comment_start(const char *p, const char *end, char mark, char other) {
+    for (const char *q = p; q < end; q++) {
+        q = scan::find_stop(q, end, mark, other, other, other, false);
+
+        if (q == p || q == end || _is_blank(q[-1])) {
+            return q;
+        }
+    }
+
+    return end;
 }
 
 /**
@@ -187,7 +226,8 @@ inline (const char *, _Block) _line_end(_Block b, const char *end) {
  * Everything in a value is data: `;`, `#`, quotes and backslashes too. Any other line is `INVALID_SYNTAX`. So is one
  * indented deeper than the entry before it, since in some files it goes on with that entry's value.
  *
- * Names keep their case, and a name or section that is there twice is given twice.
+ * Names keep their case, and a name or section that is there twice is given twice. The arguments of `over` add what a
+ * dialect has beyond the defaults.
  *
  * Example:
  * ```cove
@@ -212,10 +252,21 @@ inline (const char *, _Block) _line_end(_Block b, const char *end) {
  */
 struct Reader {
     Str section;    // the current section's name; empty before the first header, and only there
-    Str name;       // the entry's name; else empty
-    Str value;      // the entry's value; else empty
+    Str name;       // the entry's name, also at its continuations; else empty
+    Str value;      // the entry's value, or this line of it; else empty
     Kind kind;      // what the last step read
+    bool quoted;    // whether the value stood in quotes, which are no part of it
+    bool bare;      // whether the name stood alone, without a separator, which tells `name` from `name =`
 
+    char _mark;           // a byte that starts a comment behind a value; null for none
+    char _other;          // the other such byte, or `_mark` again
+    bool _quotes;         // whether a value may stand in quotes
+    bool _colons;         // whether `:` separates a name from its value too
+    bool _bare_names;     // whether a name may stand alone
+    bool _indented;       // whether a deeper-indented line goes on with the value
+    bool _backslashes;    // whether a line that ends in a backslash goes on in the next
+    bool _refined;        // whether values need `_refine`: with a mark, `quotes` or `backslashes`; one byte to test
+    bool _joined;         // whether the last value did, and no empty line has come since
     size_t _indent;       // the last entry's indentation; `NO_ENTRY` when no entry can go on
     const char *_at;      // where the next line starts; after a failure the byte of the error
     const char *_end;     // the end of the text; after a failure `_at`, so that every step ends at once
@@ -231,6 +282,22 @@ impl Reader {
      *
      * Parameters:
      * - `text`: the text, which must outlive the reader and the views that it gives.
+     * - `inline_comments`: the marks that start a comment behind a value, a section or a bare name too: `";"`, `"#"` or
+     *   `";#"`, which may also be `"#;"`. A mark does so after a space or tab, as the value's first byte, or directly
+     *   behind a closing quote. By default the text is empty and both are data, since they may be part of a password or
+     *   an address. Debug builds assert that the text is one of these. Without asserts, another gives a reader that has
+     *   failed with `EINVAL` in `error::ERRNO`. A line that starts with either mark is always a comment.
+     * - `quotes`: whether a value that starts with `"` or `'` ends at the next one, without the two. A backslash is
+     *   data there. A quote that nothing closes, or that more text follows, is `INVALID_SYNTAX`. By default quotes are
+     *   data.
+     * - `colons`: whether `:` separates a name from its value too, whichever of `:` and `=` comes first. By default it
+     *   is data.
+     * - `bare_names`: whether a name may stand alone, for which `bare` is set. By default that is `INVALID_SYNTAX`.
+     * - `indented`: whether a line indented deeper than the last entry, in spaces and tabs, goes on with that entry's
+     *   value: a step of the kind `CONTINUATION`. By default it is `INVALID_SYNTAX`.
+     * - `backslashes`: whether a value whose line ends in an odd number of backslashes goes on in the next line that is
+     *   no comment: a step of the kind `CONTINUATION`. The last backslash is then no part of `value`. An empty line
+     *   ends the value. By default a backslash is data.
      * - `utf8`: whether the text must be UTF-8, true by default. Another byte is `INVALID_ENCODING`, before any step.
      *   False takes bytes of any encoding whose first 128 are ASCII's.
      *
@@ -238,27 +305,43 @@ impl Reader {
      * - `Self`: a reader before the first line.
      *
      * Cost:
-     * Stores of the reader's fields, 120 bytes, a search of the text's first 64 bytes, and with `utf8` a
-     * `utf8::validate`, which is O(n) in the text's bytes.
+     * Stores of the reader's fields, 128 bytes, up to five compares of `inline_comments`, a search of the text's first
+     * 64 bytes, and with `utf8` a `utf8::validate`, which is O(n) in the text's bytes.
      *
      * Example:
      * ```cove
      * import std::ini { Reader };
      * import std::libc::assert;
      *
-     * Reader r = Reader::over("motto = one; two\n");
+     * Reader r = Reader::over("motto: 'one; two'  ; a comment\n", .inline_comments = ";",
+     *                         .quotes = true, .colons = true);
      * r.next();
      *
-     * assert(r.name == "motto" && r.value == "one; two");
+     * assert(r.name == "motto" && r.quoted && r.value == "one; two");
      * ```
      */
-    static Self over(Str text, bool utf8 = true) {
-        const char *start = text.data ?? "";    // a null pointer takes no offset, not even 0
+    static Self over(Str text, Str inline_comments = "", bool quotes = false, bool colons = false,
+                     bool bare_names = false, bool indented = false, bool backslashes = false, bool utf8 = true) {
+        bool known = inline_comments == "" || inline_comments == ";" || inline_comments == "#" ||
+                     inline_comments == ";#" || inline_comments == "#;";
 
-        Self r = { ._indent = NO_ENTRY, ._at = start, ._end = start + text.len, ._text = start };
+        assert(known && "the marks of comments are `;`, `#` or both");
+        const char *start = text.data ?? "";    // a null pointer takes no offset, not even 0
+        size_t count = inline_comments.len;
+
+        Self r = { ._mark = count > 0 ? inline_comments[0] : '\0',
+                   ._other = count > 0 ? inline_comments[count - 1] : '\0',
+                   ._quotes = quotes, ._colons = colons, ._bare_names = bare_names, ._indented = indented,
+                   ._backslashes = backslashes, ._refined = count > 0 || quotes || backslashes, ._indent = NO_ENTRY,
+                   ._at = start, ._end = start + text.len, ._text = start };
 
         if (text.starts_with("\xEF\xBB\xBF")) {    // the byte order mark in UTF-8
             r._at += 3;
+        }
+
+        if (!known) {
+            r._error = (Error){ EINVAL, error::ERRNO };    // the first error, so it stays
+            r._end = r._at = start;
         }
 
         size_t valid = text.len;
@@ -274,7 +357,7 @@ impl Reader {
             r._fail(error::INVALID_ENCODING, start + valid);
         }
 
-        r._block = _load(r._at, r._end);
+        r._block = _load(r._at, r._end, colons);
 
         return r;
     }
@@ -327,14 +410,110 @@ impl Reader {
      * - `Kind`: the same.
      *
      * Cost:
-     * Five stores.
+     * Seven stores.
      */
     [[discardable]] inline Kind _clear(Kind kind) {
         self.name = "";
         self.value = "";
+        self.quoted = false;
+        self.bare = false;
         self.kind = kind;
 
         return kind;
+    }
+
+    /**
+     * Reads a value in quotes.
+     *
+     * Parameters:
+     * - `p`: its opening quote.
+     * - `q`: the line's end.
+     *
+     * Returns:
+     * - `Kind`: the step's kind; `END` on an error.
+     *
+     * Cost:
+     * A `memchr` for the closing quote, and a step for each space behind it.
+     */
+    [[discardable]] Kind _unquote(const char *p, const char *q) {
+        size_t len = (Str){ p + 1, (size_t)(q - p - 1) }.find_byte(*p);
+
+        if (len == NOT_FOUND) {
+            return self._refuse(error::INVALID_SYNTAX, p);
+        }
+
+        const char *rest = _skip_blanks(p + len + 2, q);    // 2: both quotes
+
+        if (rest < q && *rest != self._mark && *rest != self._other) {
+            return self._refuse(error::INVALID_SYNTAX, rest);
+        }
+
+        self.value = (Str){ p + 1, len };
+        self.quoted = true;
+
+        return self.kind;
+    }
+
+    /**
+     * Where a comment behind a name or a value starts, by the reader's marks.
+     *
+     * Parameters:
+     * - `p`: the name's or value's start.
+     * - `end`: the name's or line's end.
+     *
+     * Returns:
+     * - `const char *`: the comment's first byte, or `end` without one.
+     *
+     * Cost:
+     * A test; with `inline_comments` a `comment_start`.
+     */
+    const char *_comment(const char *p, const char *end) const {
+        return self._mark != '\0' ? comment_start(p, end, self._mark, self._other) : end;
+    }
+
+    /**
+     * Reads an entry or a continuation again by the rules of `quotes`, `inline_comments` and `backslashes`. It is out
+     * of line, since most readers have none of them.
+     *
+     * Parameters:
+     * - `p`: the value's first byte that is no space.
+     * - `q`: the line's end.
+     *
+     * Returns:
+     * - `Kind`: the step's kind; `END` on an error.
+     *
+     * Cost:
+     * With `inline_comments` a `comment_start` of the name, and a `_bare` if that finds one; else an `_unquote`, or a
+     * `comment_start` and a step for each backslash at the value's end.
+     */
+    [[discardable, gnu::noinline]] Kind _refine(const char *p, const char *q) {
+        const char *name_end = self.name.data + self.name.len;
+
+        // A separator in a comment separates nothing: the name stands alone. In `next()`, this would slow all lines.
+        if (self.kind == ENTRY && self._comment(self.name.data, name_end) < name_end) {
+            return self._bare(self.name.data, q);
+        }
+
+        if (self._quotes && p < q && (*p == '"' || *p == '\'')) {
+            return self._unquote(p, q);
+        }
+
+        const char *last = self._comment(p, q);
+
+        if (self._backslashes && last == q) {    // behind a comment, a backslash is the comment's
+            const char *slash = q;
+
+            while (slash > p && slash[-1] == '\\') {
+                slash--;
+            }
+
+            self._joined = (q - slash) % 2 == 1;
+            last -= self._joined;
+        }
+
+        self.value = _trimmed(p, last);
+
+        return self.kind;
     }
 
     /**
@@ -349,12 +528,13 @@ impl Reader {
      * - `Kind`: the same; `END` on an error.
      *
      * Cost:
-     * A `_line_end` and a step for each space around the value.
+     * A `_line_end` and a step for each space around the value; with `quotes`, `inline_comments` or `backslashes` also
+     * a `_refine`.
      */
     [[discardable]] inline Kind _read_value(const char *p, _Block b, Kind kind) {
         const char *end = self._end;
         const char *q;
-        [[inline]] q, b = _line_end(b, end);
+        [[inline]] q, b = _line_end(b, end, self._colons);
 
         if (q < end && *q == '\0') {
             return self._refuse(error::INVALID_SYNTAX, q);
@@ -362,11 +542,69 @@ impl Reader {
 
         p = _skip_blanks(p, q);
         self.value = _trimmed(p, q);
+        self.quoted = false;
         self.kind = kind;
         self._at = q + (q < end);
         self._block = b;
 
+        if (__builtin_expect(self._refined, 0)) {
+            return self._refine(p, q);
+        }
+
         return kind;
+    }
+
+    /**
+     * Reads a line that goes on with the last entry's value, or refuses it.
+     *
+     * Parameters:
+     * - `p`: the line's first byte that is no space, in the reader's block.
+     *
+     * Returns:
+     * - `Kind`: `CONTINUATION`; `END` on an error.
+     *
+     * Cost:
+     * A `_read_value`.
+     */
+    [[discardable, gnu::noinline]] Kind _continue(const char *p) {
+        if (!self._joined && !self._indented) {
+            return self._refuse(error::INVALID_SYNTAX, p);
+        }
+
+        self._joined = false;
+        self.bare = false;
+
+        return self._read_value(p, self._block, CONTINUATION);
+    }
+
+    /**
+     * Reads a name that stands alone in its line, or refuses it.
+     *
+     * Parameters:
+     * - `name`: its first byte.
+     * - `q`: the line's end, in the reader's block.
+     *
+     * Returns:
+     * - `Kind`: `ENTRY`; `END` on an error.
+     *
+     * Cost:
+     * Ten stores and a step for each space behind the name; with `inline_comments` a `comment_start`.
+     */
+    [[discardable, gnu::noinline]] Kind _bare(const char *name, const char *q) {
+        if (q < self._end && *q == '\0') {    // first, since the line may have a separator behind it
+            return self._refuse(error::INVALID_SYNTAX, q);
+        }
+
+        if (!self._bare_names) {
+            return self._refuse(error::INVALID_SYNTAX, name);
+        }
+
+        self._clear(ENTRY);
+        self.name = _trimmed(name, self._comment(name, q));
+        self.bare = true;
+        self._at = q + (q < self._end);
+
+        return ENTRY;
     }
 
     /**
@@ -379,19 +617,19 @@ impl Reader {
      * - `Kind`: `SECTION`; `END` on an error.
      *
      * Cost:
-     * A `_line_end` and a step for each space around the name.
+     * A `_line_end`, a step for each space around the name, and with `inline_comments` a `comment_start`.
      */
     [[discardable, gnu::noinline]] Kind _header(const char *p) {
         const char *end = self._end;
         const char *q;
         _Block b;
-        q, b = _line_end(self._block, end);
+        q, b = _line_end(self._block, end, self._colons);
 
         if (q < end && *q == '\0') {
             return self._refuse(error::INVALID_SYNTAX, q);
         }
 
-        Str line = _trimmed(p, q);
+        Str line = _trimmed(p, self._comment(p, q));
         const char *close = line.data + line.len - 1;    // the line has at least its `[`
         Str name = {};
 
@@ -412,32 +650,39 @@ impl Reader {
     }
 
     /**
-     * Reads the next section or entry, and says which. The fields then describe it until the next step.
+     * Reads the next section, entry or line of a value, and says which. The fields then describe it until the next
+     * step.
      *
      * Returns:
      * - `Kind`: what was read; `END` at the end of the text and from the first error on, with `name` and `value` empty
      *   and `section` as it was.
      *
      * Cost:
-     * O(n) in the bytes read, 64 a step, and a step for each space around a name or a value. No memory is allocated.
+     * O(n) in the bytes read, 64 a step, and a step for each space around a name or a value. With `quotes` or
+     * `backslashes` the value is read once more, and with `inline_comments` the name too. No memory is allocated.
      *
      * Example:
      * ```cove
      * import std::ini { Kind, Reader };
      * import std::libc::assert;
      *
-     * Reader r = Reader::over("[deps]\nneeds = zlib\n");
+     * Reader r = Reader::over("[deps]\nneeds =\n    zlib\n    curl\n", .indented = true);
+     * r.next();
      * Kind k = r.next();
-     * assert(k == ini::SECTION && r.section == "deps");
+     * assert(k == ini::ENTRY && r.section == "deps" && r.name == "needs" && r.value == "");
      *
      * k = r.next();
-     * assert(k == ini::ENTRY && r.name == "needs" && r.value == "zlib");
+     * assert(k == ini::CONTINUATION && r.name == "needs" && r.value == "zlib");
+     *
+     * k = r.next();
+     * assert(k == ini::CONTINUATION && r.value == "curl");
      * ```
      */
     [[discardable]] Kind next() {
         // One function for the comments, the name and the value, so that the place and the marks stay in registers.
         const char *end = self._end;
         const char *p = self._at;
+        bool colons = self._colons;
 
         // Field by field: `_Block b = self._block;` loads two fields at once that were stored one at a time, and the
         // processor must then wait for both stores. That made short lines take 1.7 times as long.
@@ -449,7 +694,7 @@ impl Reader {
             p = _skip_blanks(p, end);
 
             if (p - b.start >= 64) {    // 64: the bytes of a block
-                b = _load(p, end);
+                b = _load(p, end, colons);
             }
 
             if (p >= end) {
@@ -468,23 +713,29 @@ impl Reader {
                     break;
                 }
 
+                // An empty line ends a value that a backslash goes on. The line feed of a CRLF only looks like one. A
+                // byte precedes it, since the value stood before.
+                if (self._joined && !(*p == '\n' && p[-1] == '\r')) {
+                    self._joined = false;
+                }
+
                 p++;
                 continue;
             }
 
-            [[inline]] p, b = _line_end(b, end);
+            [[inline]] p, b = _line_end(b, end, colons);
 
             if (p < end && *p++ == '\0') {
                 return self._refuse(error::INVALID_SYNTAX, p - 1);
             }
         }
 
-        self._block = b;    // for `_header`, which takes no block: an argument would keep `b` in memory
+        self._block = b;    // for the calls below, which take no block: an argument would keep `b` in memory
         const char *name = p;
         size_t indent = (size_t)(p - line);
 
-        if (indent > self._indent) {
-            return self._refuse(error::INVALID_SYNTAX, p);
+        if (__builtin_expect(self._joined || indent > self._indent, 0)) {
+            return self._continue(p);
         }
 
         if (*p == '[') {
@@ -494,14 +745,16 @@ impl Reader {
         self._indent = indent;
 
         while ((b.ends | b.equals) == 0 && end - b.start > 64) {
-            b = _load(b.start + 64, end);
+            b = _load(b.start + 64, end, colons);
         }
 
         uint64_t found = b.ends | b.equals;
         p = found != 0 ? b.start + __builtin_ctzll(found) : end;
 
         if (p >= end || (b.ends & found & -found) != 0) {    // the first of them is no separator
-            return self._refuse(error::INVALID_SYNTAX, p < end && *p == '\0' ? p : name);
+            self._block = b;
+
+            return self._bare(name, p);
         }
 
         if (p == name) {
@@ -509,20 +762,21 @@ impl Reader {
         }
 
         self.name = _trimmed(name, p);
+        self.bare = false;
 
         [[inline]] return self._read_value(p + 1, b, ENTRY);
     }
 
     /**
-     * The byte that the error is about. Without an error it is where the last step's section name or entry name
-     * starts. So a program can say where something that it refuses stands.
+     * The byte that the error is about. Without an error it is where the last step's section name, entry name or
+     * continuation starts, its opening quote included. So a program can say where something that it refuses stands.
      *
      * Returns:
      * - `size_t`: the byte's index in the text, its length at the end. `Str::line_and_column` turns it into a line and
      *   a column.
      *
      * Cost:
-     * Up to three tests and a subtract.
+     * Up to four tests and a subtract.
      *
      * Example:
      * ```cove
@@ -542,7 +796,8 @@ impl Reader {
         const char *p = self._at;
 
         if (self.kind != END && !self._error.failed()) {
-            p = self.kind == SECTION ? self.section.data : self.name.data;
+            p = self.kind == SECTION ? self.section.data :
+                self.kind == ENTRY ? self.name.data : self.value.data - self.quoted;
         }
 
         return (size_t)(p - self._text);
@@ -579,7 +834,8 @@ impl Reader {
      * broken file looks like a short one.
      *
      * Returns:
-     * - `Error`: the first error, or success. Its codes are std's: `INVALID_ENCODING` and `INVALID_SYNTAX`.
+     * - `Error`: the first error, or success. Its codes are std's: `INVALID_ENCODING` and `INVALID_SYNTAX`. With marks
+     *   that `over` does not take it is `EINVAL` in `error::ERRNO`.
      *
      * Cost:
      * What `next()` costs for each line that is left.
