@@ -209,7 +209,7 @@ const int times[] = { 900, 630, 715 };
 for (size_t i = 0; i < 3; i++) {
     list::Error e = alarms.push(times[i]);
     assert(!e.failed());
-    heap::push_last<int>(alarms.as_slice_mut());    // the new element joins the heap before it
+    heap::push_last<int>(alarms);    // the new element joins the heap before it
 }
 
 assert(alarms[0] == 630);
@@ -299,9 +299,9 @@ List<int> waiting = {};
 defer waiting.free();
 list::Error e = waiting.extend(tickets);
 assert(!e.failed());
-heap::heapify<int>(waiting.as_slice_mut());
+heap::heapify<int>(waiting);
 
-heap::pop_to_last<int>(waiting.as_slice_mut());
+heap::pop_to_last<int>(waiting);
 int next, bool any = waiting.pop();    // takes it off the end
 assert(any && next == 12);
 assert(waiting[0] == 25);    // the rest is a heap still

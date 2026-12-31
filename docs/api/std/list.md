@@ -830,7 +830,7 @@ defer hours.free();
 list::Error e = hours.extend(morning);
 assert(!e.failed());
 
-e = hours.extend(hours.as_slice());    // the list's own elements will do too
+e = hours.extend(hours);    // the list's own elements will do too
 assert(!e.failed());
 assert(hours.len() == 4 && hours[2] == 8 && hours[3] == 9);
 ```

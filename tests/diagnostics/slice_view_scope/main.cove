@@ -1,0 +1,11 @@
+// A list whose impls are not in scope gives its slice only with an import of their module (spec 3.5, 7.14).
+import lists;
+import std::slice { Slice };
+
+int main() {
+    (void)lists::sum(lists::make());
+    (void)lists::count(lists::make());
+    Slice<const int> s = lists::make();
+
+    return (int)s.len;
+}

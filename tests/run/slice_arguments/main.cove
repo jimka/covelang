@@ -1,0 +1,151 @@
+// A container passed for a parameter the callee declares as a slice becomes its slice, in every call form, read-only or
+// writable by the parameter's element type (spec 7.14).
+import std::heap { Heap };
+import std::io;
+import std::list { List, SmallList, Cap4 };
+import std::mem::arena { Arena, Builder };
+import std::ops;
+import std::slice { Slice };
+import std::sort;
+import rows { Row, Pair };
+
+/** The elements' sum. */
+static int sum(Slice<const int> items) {
+    int total = 0;
+
+    for (size_t i = 0; i < items.len; i++) {
+        total += items[i];
+    }
+
+    return total;
+}
+
+/** Adds `by` to each element. */
+static void raise(Slice<int> items, int by) {
+    for (size_t i = 0; i < items.len; i++) {
+        items[i] += by;
+    }
+}
+
+/** The length, `T` decided by the argument, read-only or as the container gives it (spec 8.3). */
+static int count<T>(Slice<const T> items) {
+    return (int)items.len;
+}
+
+static int width<T>(Slice<T> items) {
+    return (int)items.len;
+}
+
+/** Two slices of one `T`. */
+static int both<T>(Slice<const T> a, Slice<const T> b) {
+    return (int)(a.len * 10 + b.len);
+}
+
+/** How many elements equal `key`, whose constant converts to the list's `T`. */
+static int matches<T: ops::Eq>(Slice<const T> items, T key) {
+    int found = 0;
+
+    for (size_t i = 0; i < items.len; i++) {
+        found += (int)(items[i] == key);
+    }
+
+    return found;
+}
+
+/** The first elements, a view of the caller's object. */
+static Slice<const int> head(Slice<const int> items) {
+    return items[:2];
+}
+
+/** A generic body, whose one conversion serves every copy (spec 8.4). */
+static int inside<T>(const List<T> *list) {
+    return count(*list) + width(*list);
+}
+
+/** Its elements are inside the object returned. */
+static SmallList<int, Cap4> made() {
+    SmallList<int, Cap4> few = {};
+    (void)few.push(5);
+    (void)few.push(6);
+    (void)few.push(7);
+
+    return few;
+}
+
+struct Counter {
+    int total;
+}
+
+impl Counter {
+    void add(Slice<const int> items) {
+        self.total += sum(items);
+    }
+}
+
+trait Measure {
+    int measure(Slice<const int> items) const;
+}
+
+impl Measure for Counter {
+    int measure(Slice<const int> items) const {
+        return self.total + (int)items.len;
+    }
+}
+
+static int through<M: Measure>(const M *m, const List<int> *list) {
+    return m.measure(*list);
+}
+
+static int framed(Slice<const int> left, Slice<const int> right, int gap = 1) {
+    return sum(left) * 100 + gap * 10 + (int)right.len;
+}
+
+int main() {
+    const int start[] = { 3, 1, 2 };
+    List<int> list = {};
+    defer list.free();
+    SmallList<int, Cap4> small = {};
+    defer small.free();
+    Heap<int> heap = {};
+    defer heap.free();
+    Arena arena, arena::Error e = Arena::reserve(1 << 20);
+    defer arena.release();
+    Builder<int> built = Builder<int>::start(&arena);
+    built.push(8);
+    built.push(4);
+    bool failed = e.failed() || list.extend(start).failed() || small.extend(list).failed() || heap.push(9).failed();
+    Row row = { { 1, 2, 3, 4 }, 3 };
+    const List<int> *fixed = &list;
+    List<int> empty = {};
+    Counter c = { 0 };
+    int (*f)(Slice<const int>) = sum;
+
+    io::printf("made %d\n", !failed);
+    io::printf("direct %d %d %d %d %d %d\n", sum(list), sum(small), sum(heap), sum(built), sum(row), sum(empty));
+    io::printf("const %d %d %d\n", sum(*fixed), count(*fixed), width(*fixed));
+
+    raise(list, 10);
+    raise(small, 20);
+    raise(built, 30);
+    raise(row, 40);
+    io::printf("raised %d %d %d %d %d\n", list[0], small[0], built.data()[0], row.cells[0], row.cells[3]);
+    sort::sort(list);
+    sort::sort(small);
+    io::printf("sorted %d %d, %d %d\n", list[0], list[2], small[0], small[2]);
+
+    c.add(list);
+    io::printf("method %d\n", c.total);
+    io::printf("pointer %d\n", f(list));
+    io::printf("trait %d %d\n", Measure::measure(&c, list), through(&c, &list));
+    io::printf("generic %d %d %d %d\n", count(list), width(heap), both(start, list), inside(&list));
+    io::printf("matches %d %d\n", matches(list, 11), matches<int>(list, 11));
+    io::printf("named %d %d\n", framed(.left = list, .right = small), framed(list, list, 2));
+    io::printf("value %d %d\n", sum(made()), head(made())[1]);
+    io::printf("branches %d\n", sum(failed ? list : *fixed));
+
+    Pair pair = { { 7, 8 } };
+    raise(pair, 1);
+    io::printf("writable alone %d %d %d\n", sum(pair), count(pair), width(pair));
+
+    return 0;
+}

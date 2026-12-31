@@ -154,7 +154,7 @@ for code, pointer, fault in [
         ("x = (int)owned[i].len;", None, "'len' is a method"), ("x = area(p)[0];", None, "cannot convert"),
         ("x = (int)p[i].len;", None, "'len' is a method"), ("x = a[i];", None, "cannot convert"),
         ("x = b[i];", None, "cannot convert"), ("one = p[0];", None, "cannot convert"),
-        ("x = sum(p[0]);", None, "cannot convert"), ("(void)d[0:1];", None, "'[a:b]' takes")]:
+        ("(void)d[0:1];", None, "'[a:b]' takes")]:
     at = code.rfind(pointer + "[") if pointer else 0
     end = at + len(pointer or "")
     meant = f"(*{pointer})" + code[end:code.index("]", end) + 1] if pointer else ""

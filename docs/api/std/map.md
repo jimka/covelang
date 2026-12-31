@@ -687,7 +687,7 @@ for (const Entry<int, bool> *r = walk.next(); r != nullptr; r = walk.next()) {
     assert(!pushed.failed());
 }
 
-sort::sort(years.as_slice_mut());
+sort::sort(years);
 assert(years[0] == 1972 && years[1] == 1995);
 ```
 

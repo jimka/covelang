@@ -1,0 +1,14 @@
+made 1
+direct 6 6 9 12 6 0
+const 6 3 3
+raised 13 23 38 41 4
+sorted 11 13, 21 23
+method 36
+pointer 36
+trait 39 39
+generic 3 1 33 6
+matches 1 1
+named 3613 3623
+value 18 6
+branches 36
+writable alone 17 2 2

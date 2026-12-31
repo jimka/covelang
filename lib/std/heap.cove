@@ -312,7 +312,7 @@ void _push_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T
  * for (size_t i = 0; i < 3; i++) {
  *     list::Error e = alarms.push(times[i]);
  *     assert(!e.failed());
- *     heap::push_last<int>(alarms.as_slice_mut());    // the new element joins the heap before it
+ *     heap::push_last<int>(alarms);    // the new element joins the heap before it
  * }
  *
  * assert(alarms[0] == 630);
@@ -434,9 +434,9 @@ void _pop_to_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const
  * defer waiting.free();
  * list::Error e = waiting.extend(tickets);
  * assert(!e.failed());
- * heap::heapify<int>(waiting.as_slice_mut());
+ * heap::heapify<int>(waiting);
  *
- * heap::pop_to_last<int>(waiting.as_slice_mut());
+ * heap::pop_to_last<int>(waiting);
  * int next, bool any = waiting.pop();    // takes it off the end
  * assert(any && next == 12);
  * assert(waiting[0] == 25);    // the rest is a heap still
@@ -573,7 +573,7 @@ impl<T: ops::Ord> Heap<T> {
      * ```
      */
     static Self from_list(List<T> items) {
-        heapify<T>(items.as_slice_mut());
+        heapify<T>(items);
 
         return (Self){ ._items = items };
     }
@@ -862,7 +862,7 @@ impl<T: ops::Ord> Heap<T> {
      * ```
      */
     Slice<const T> sort() {
-        sort::sort<T>(self._items.as_slice_mut());
+        sort::sort<T>(self._items);
 
         return self._items.as_slice();
     }

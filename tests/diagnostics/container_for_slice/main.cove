@@ -1,5 +1,6 @@
 import std::list { List, SmallList, Cap4, SegmentedList };
-import std::slice { Slice };
+import std::heap { Heap };
+import std::slice { Slice, AsSlice, AsSliceMut };
 import std::sort;
 
 struct Shelf { List<int> books; }
@@ -12,7 +13,17 @@ size_t both<T>(Slice<T> a, Slice<T> b) { return a.len + b.len; }
 void take_lists(Slice<List<int>> lists) { (void)lists; }
 void take(Slice<int> items) { (void)items; }
 void take_long(Slice<long> items) { (void)items; }
+void exactly([[exact]] Slice<int> items) { (void)items; }
 List<int> make() { return (List<int>){}; }
+
+/** A container whose inherent `as_slice` hides its impl's, so that a call written on it would not give the slice. */
+struct Named { int cells[2]; }
+impl Named { int as_slice() const { return 0; } }
+impl AsSlice<int> for Named { Slice<const int> as_slice() const { return self.cells; } }
+
+/** A container with a writable slice alone, which a `const` one does not give. */
+struct Pair { int cells[2]; }
+impl AsSliceMut<int> for Pair { Slice<int> as_slice_mut() { return self.cells; } }
 
 // An array of lists, whose first one is not what is meant, and a pointer that may be to one.
 void pass(List<int> lists[], List<int> *first) {
@@ -61,11 +72,31 @@ int main() {
     view = fixed;
 
     // No slice would do as written.
-    sort::sort(fixed);
+    fill(fixed, 3);
     take(fixed);
     take_long(list);
     take(parts);
     sort::sort(parts);
+
+    // A heap gives a slice to read only, a parameter declared 'T' takes no slice, and neither does an [[exact]] one.
+    Heap<int> heap = {};
+    defer heap.free();
+    List<Slice<int>> slices = {};
+    defer slices.free();
+    Named named = {};
+    Slice<int> part = {};
+    bool c = heap.len() == 0;
+    take(heap);
+    view = heap;
+    (void)slices.push(list);
+    take(c ? part : list);
+    exactly(list);
+    view = named;
+    (void)count(&heap);
+    Pair pair = {};
+    const Pair still = {};
+    view = pair;
+    (void)read(still);
     (void)all;
     (void)view;
 

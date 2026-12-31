@@ -1,0 +1,4 @@
+main.cove:6:33: error: 'struct List<int>' becomes a 'struct Slice<const int>' here through its 'as_slice()'; 'as_slice' is defined in an impl in module 'std::list', which this file does not import (spec 3.5)
+main.cove:7:35: error: 'struct List<int>' becomes a 'struct Slice<const int>' here through its 'as_slice()'; 'as_slice' is defined in an impl in module 'std::list', which this file does not import (spec 3.5)
+main.cove:8:37: error: cannot convert 'struct List<int>' to 'struct Slice<const int>': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+main.cove:8:37: note: the slice of its elements is 'lists::make().as_slice()'; a container becomes its slice by itself only as an argument for a parameter declared as a slice, never through a pointer, and a writable slice only when it is an lvalue (spec 7.14); 'as_slice' is defined in an impl in module 'std::list', which this file does not import (spec 3.5)

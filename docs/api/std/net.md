@@ -1215,7 +1215,8 @@ repeated.
 
 Parameters:
 
-- `buffer`: where the datagram's bytes go; an empty one still takes a datagram, whose bytes are lost.
+- `buffer`: where the datagram's bytes go; an empty one still takes a datagram, whose bytes are lost. A
+`List<char>` passes its `len()` bytes, not its capacity, so an empty one loses the datagram's bytes.
 
 Returns:
 
@@ -1251,7 +1252,7 @@ assert(cut.code == EMSGSIZE && n == 5);
 assert(from.port() == home.port());    // the sender comes with it all the same
 ```
 
-[lib/std/net.cove:1451](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1451)
+[lib/std/net.cove:1452](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1452)
 
 ### <a id="UdpSocket.local_address"></a>`UdpSocket::local_address`
 
@@ -1285,4 +1286,4 @@ assert(!known.failed() && !closed.failed());
 assert(at.port() != 0);    // to tell the peers where to send
 ```
 
-[lib/std/net.cove:1497](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1497)
+[lib/std/net.cove:1498](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1498)
