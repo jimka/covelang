@@ -23,75 +23,23 @@
  */
 
 // Every function that writes into `out` is `inline` (spec 7.5) and calls a twin, its name after a `_`, which does the
-// work and takes the place of the call. The hexadecimal and URL code steps through 16 bytes at a time in clang's vector
-// types, which become SSE2 or Neon, so there are no target files. Between vectors, `==` gives one bool for all lanes; a
-// mask per lane comes from `<=` and `>=`.
+// work and takes the place of the call. The code steps through 16 bytes at a time in clang's vector types, which become
+// SSE2 or Neon, so there are no target files. Between vectors, `==` gives one bool for all lanes; a mask per lane comes
+// from `<=` and `>=`.
 import std::error { Error };
 import std::libc::io { fprintf, stderr };
 import std::libc::stdlib { abort };
-import std::libc::string as cstring;    // memcpy; `as`, since std::string binds `string`
+import std::libc::string as cstring;    // memcpy and memset; `as`, since std::string binds `string`
 import std::slice { Slice };
 import std::string { Builder, Str };
 import std::text::ascii;
-import std::types { size_t, uint8_t, uint32_t, uint64_t, uintptr_t };
-import std::types::vector { Vec16u8 };
+import std::types { size_t, uint8_t, uintptr_t };
+import std::types::vector { Vec4u32, Vec16u8 };
 
 // Importers get size_t, encoding::Str and encoding::Error, with their methods.
 export { Error, Str, size_t };
 
-static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "std::encoding's base64 swaps the bytes of its words");
-
-/** The digits of `BASE64` and `BASE64_NO_PADDING`, by value: RFC 4648 section 4. */
-static const char DIGITS[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/** The digits of `BASE64_URL` and `BASE64_URL_PADDED`, by value: RFC 4648 section 5. */
-static const char URL_DIGITS[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-
-/** What `VALUES` and `URL_VALUES` hold for whitespace: a bit above the six of a digit's value. */
-static constexpr uint8_t SKIPPED = 0x40;
-
-/**
- * The value of each character as a digit of `DIGITS`, 0 to 63. The five characters of whitespace that base64 skips have
- * `SKIPPED`, which leaves out the vertical tab, and every other character has 0x80, `=` too.
- */
-static const uint8_t VALUES[256] = {
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x40, 0x40, 0x80, 0x40, 0x40, 0x80, 0x80,
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x40, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x3E, 0x80, 0x80, 0x80, 0x3F,
-    0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E,
-    0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28,
-    0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x33, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-};
-
-/** The value of each character as a digit of `URL_DIGITS`, laid out as `VALUES`. */
-static const uint8_t URL_VALUES[256] = {
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x40, 0x40, 0x80, 0x40, 0x40, 0x80, 0x80,
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x40, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x3E, 0x80, 0x80,
-    0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E,
-    0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x80, 0x80, 0x80, 0x80, 0x3F,
-    0x80, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28,
-    0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x33, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-};
+static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "std::encoding's base64 orders the bytes of 32-bit lanes");
 
 /**
  * A base64 alphabet and padding, for `to_base64` and `from_base64`; `std::text::simdutf` uses the same type.
@@ -475,7 +423,7 @@ inline (size_t, Error) from_hex(Str text, Slice<char> out) {
 }
 
 /**
- * Whether an alphabet has the digits of `URL_DIGITS`.
+ * Whether an alphabet has `-` and `_` as its last two digits, not `+` and `/`.
  *
  * Parameters:
  * - `alphabet`: the alphabet.
@@ -521,21 +469,34 @@ inline size_t to_base64_length(size_t n, Base64 alphabet) {
 }
 
 /**
- * Writes base64 digits from the top of a word.
+ * Encodes 12 bytes as base64.
  *
  * Parameters:
- * - `out`: where the digits go.
- * - `digits`: the 64 digits by value.
- * - `bits`: the values, 6 bits each from the highest bit down.
- * - `count`: how many digits to write, at most 10.
+ * - `v`: the bytes, in the first 12 lanes; the other four make no difference.
+ * - `url`: whether the last two digits are `-` and `_`, not `+` and `/`.
+ *
+ * Returns:
+ * - `Vec16u8`: the 16 digits.
  *
  * Cost:
- * A shift, an and, a table read and a store for each digit; clang unrolls a constant `count`.
+ * About 25 vector operations.
  */
-static inline void write_digits(char *out, const char *digits, uint64_t bits, size_t count) {
-    for (size_t k = 0; k < count; k++) {
-        out[k] = digits[bits >> (58 - 6 * k) & 63];    // 58 leaves a word's top 6 bits, which 63 keeps
-    }
+static inline Vec16u8 to_digits(Vec16u8 v, bool url) {
+    // Three bytes in each 32-bit lane, the first of them highest: bits 18 to 23 are the first digit's.
+    Vec4u32 bits = (Vec4u32)__builtin_shufflevector(v, v, 2, 1, 0, 0, 5, 4, 3, 3, 8, 7, 6, 6, 11, 10, 9, 9);
+
+    // The value of each digit, 6 bits, in a byte of its own, the first digit's in the lane's lowest byte.
+    Vec16u8 value = (Vec16u8)((bits >> 18 & 0x3F) | (bits >> 4 & 0x3F00) | (bits << 10 & 0x3F0000) |
+                              (bits << 24 & 0x3F000000));
+
+    char digit62 = url ? '-' : '+';
+    char digit63 = url ? '_' : '/';
+
+    // From one range of digits to the next, the step between their characters; adding wraps.
+    return value + 'A' + ((Vec16u8)(value > 25) & (uint8_t)('a' - ('Z' + 1))) +
+           ((Vec16u8)(value > 51) & (uint8_t)('0' - ('z' + 1))) +
+           ((Vec16u8)(value > 61) & (uint8_t)(digit62 - ('9' + 1))) +
+           ((Vec16u8)(value > 62) & (uint8_t)(digit63 - (digit62 + 1)));
 }
 
 /**
@@ -551,8 +512,8 @@ static inline void write_digits(char *out, const char *digits, uint64_t bits, si
  * - `size_t`: the number of bytes written, `to_base64_length(data.len, alphabet)`.
  *
  * Cost:
- * One pass over `data`, six bytes a step through a 64-bit word and a table, and checks of the length and place of
- * `out`; no allocation. `std::text::simdutf`'s `to_base64` does the same with SIMD code, for programs that encode much.
+ * One pass over `data`, 12 bytes a step in portable vectors, and checks of the length and place of `out`; no
+ * allocation. `std::text::simdutf`'s `to_base64` does the same with SIMD code, for programs that encode much.
  *
  * Example:
  * ```cove
@@ -599,23 +560,25 @@ size_t _to_base64(Str data, Slice<char> out, Base64 alphabet, const char *file, 
 
     check_overlap(data, out, false, file, line);
 
-    const char *digits = is_url_alphabet(alphabet) ? URL_DIGITS : DIGITS;
+    bool url = is_url_alphabet(alphabet);
     char *to = out.data;    // a pointer that moves on: indexing `out.data` was 15 % slower
     size_t i = 0;
 
-    for (; data.len - i >= 8; i += 6) {    // a word is read whole, and its first 6 bytes fill eight digits
-        uint64_t bits;
-        memcpy(&bits, data.data + i, sizeof(bits));
-        write_digits(to, digits, __builtin_bswap64(bits), 8);
-        to += 8;
+    for (; data.len - i >= 16; i += 12) {    // a vector is read whole, and its first 12 bytes fill 16 digits
+        Vec16u8 digits = to_digits(load(data.data + i), url);
+        memcpy(to, &digits, sizeof(digits));
+        to += 16;
     }
 
-    for (; i < data.len; i += 3) {    // the last 1 to 7 bytes, three for four digits
-        size_t left = data.len - i < 3 ? data.len - i : 3;
-        uint64_t bits = 0;
-        memcpy(&bits, data.data + i, left);
-        write_digits(to, digits, __builtin_bswap64(bits), left + 1);
-        to += left + 1;
+    while (i < data.len) {    // the last 1 to 15 bytes, 12 and then the rest
+        size_t left = data.len - i < 12 ? data.len - i : 12;
+        Vec16u8 bytes = {};
+        memcpy(&bytes, data.data + i, left);
+        Vec16u8 digits = to_digits(bytes, url);
+        size_t count = (left * 4 + 2) / 3;    // four digits for three bytes, two for one left over, three for two
+        memcpy(to, &digits, count);
+        to += count;
+        i += left;
     }
 
     size_t written = (size_t)(to - out.data);
@@ -676,94 +639,56 @@ inline size_t from_base64_length(Str text) {
 }
 
 /**
- * Whether a base64 text may end as it does after its last digit.
+ * Whether base64 skips a character.
  *
  * Parameters:
- * - `rest`: the text from there on.
- * - `count`: the digits after the last whole group of four, 0 to 3.
+ * - `c`: the character.
  *
  * Returns:
- * - `bool`: true when `rest` holds only whitespace and `=`, `count` digits stand for whole bytes, and the `=`, if there
- *   are any, fill the group.
+ * - `bool`: true for a space, tab, line feed, form feed and carriage return, but not for a vertical tab.
  *
  * Cost:
- * One pass over `rest`, which a valid text leaves short.
+ * At most five compares.
  */
-static bool is_base64_end(Str rest, int count) {
-    size_t padding = 0;
-
-    for (size_t i = 0; i < rest.len; i++) {
-        if (rest.data[i] == '=') {
-            padding++;
-        } else if (VALUES[(unsigned char)rest.data[i]] != SKIPPED) {    // the same in URL_VALUES
-            return false;
-        }
-    }
-
-    // One digit holds no whole byte. A group is four characters.
-    return padding == 0 ? count != 1 : count >= 2 && (size_t)count + padding == 4;
+static inline bool is_skipped(char c) {
+    return c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == '\f';
 }
 
 /**
- * Reads eight base64 digits.
+ * Decodes 16 base64 digits.
  *
  * Parameters:
- * - `in`: the eight characters.
- * - `values`: `VALUES` or `URL_VALUES`.
+ * - `v`: the digits.
+ * - `url`: whether the last two digits are `-` and `_`, not `+` and `/`.
  *
  * Returns:
- * - `uint64_t`: the 48 bits of the digits, from the highest bit down.
- * - `bool`: whether all eight were digits; false for whitespace too.
+ * - `Vec16u8`: the 12 bytes, in the first 12 lanes.
+ * - `bool`: whether all 16 were digits; false for whitespace and `=` too.
  *
  * Cost:
- * Eight table reads, and a shift and two ors for each.
+ * About 35 vector operations.
  */
-static inline (uint64_t, bool) read_eight(const unsigned char *in, const uint8_t *values) {
-    uint64_t bits = 0;
-    uint8_t seen = 0;
+static inline (Vec16u8, bool) from_digits(Vec16u8 v, bool url) {
+    char digit62 = url ? '-' : '+';
+    char digit63 = url ? '_' : '/';
+    // Subtracting wraps, so a character below the range becomes a large value, and one compare tests both ends.
+    Vec16u8 upper = (Vec16u8)(v - 'A' <= 25);
+    Vec16u8 lower = (Vec16u8)(v - 'a' <= 25);
+    Vec16u8 number = (Vec16u8)(v - '0' <= 9);
+    Vec16u8 is62 = equal_lanes(v, digit62);
+    Vec16u8 is63 = equal_lanes(v, digit63);
+    bool valid = (upper | lower | number | is62 | is63) == 0xFF;
 
-    for (int k = 0; k < 8; k++) {
-        uint8_t value = values[in[k]];
-        seen |= value;
-        bits |= (uint64_t)value << (58 - 6 * k);    // 58 moves the first digit's 6 bits to the top of the word
-    }
+    // From each character to its value: the first of its range has 0, 26, 52, 62 or 63.
+    v += (upper & (uint8_t)(0 - 'A')) | (lower & (uint8_t)(26 - 'a')) | (number & (uint8_t)(52 - '0')) |
+         (is62 & (uint8_t)(62 - digit62)) | (is63 & (uint8_t)(63 - digit63));
 
-    return bits, seen < 64;    // SKIPPED and 0x80 set a bit above a digit's
-}
+    // The four values of each 32-bit lane as 24 bits, the first value highest.
+    Vec4u32 values = (Vec4u32)v;
+    Vec16u8 bits = (Vec16u8)((values << 18) | (values << 4 & 0x3F000) | (values >> 10 & 0xFC0) | (values >> 24));
 
-/**
- * Reads up to four base64 digits, skipping whitespace.
- *
- * Parameters:
- * - `text`: the whole text.
- * - `i`: where in it to start.
- * - `values`: `VALUES` or `URL_VALUES`.
- *
- * Returns:
- * - `uint32_t`: the digits' values in the low 24 bits, the first digit's highest.
- * - `int`: how many digits it read; below 4 at the text's end, or at a character that is neither a digit nor
- *   whitespace.
- * - `size_t`: the index of that character, or the first one after the fourth digit.
- *
- * Cost:
- * A table read and two compares for each character.
- */
-static inline (uint32_t, int, size_t) read_group(Str text, size_t i, const uint8_t *values) {
-    uint32_t bits = 0;
-    int count = 0;
-
-    for (; count < 4 && i < text.len; i++) {
-        uint8_t value = values[(unsigned char)text.data[i]];
-
-        if (value < 64) {
-            bits |= (uint32_t)value << (18 - 6 * count);    // 18 moves the first of four digits to bits 18 to 23
-            count++;
-        } else if (value != SKIPPED) {
-            break;
-        }
-    }
-
-    return bits, count, i;
+    // Each lane's three bytes, highest first; the fourth byte of each comes last and is not used.
+    return __builtin_shufflevector(bits, bits, 2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, 3, 7, 11, 15), valid;
 }
 
 /**
@@ -784,9 +709,9 @@ static inline (uint32_t, int, size_t) read_group(Str text, size_t i, const uint8
  *   `=`, or one digit left over. What `out` holds within its least room is then unspecified.
  *
  * Cost:
- * One pass over `text`, eight digits a step through a table and a 64-bit word, or one at a time around whitespace, and
- * checks of the length and place of `out`; no allocation. `std::text::simdutf`'s `from_base64` gives the same answers
- * with SIMD code, for programs that decode much.
+ * One pass over `text`, 16 digits a step in portable vectors, or up to 16 one character at a time around whitespace,
+ * and checks of the length and place of `out`; no allocation. `std::text::simdutf`'s `from_base64` gives the same
+ * answers with SIMD code, for programs that decode much.
  *
  * Example:
  * ```cove
@@ -836,36 +761,65 @@ inline (size_t, Error) from_base64(Str text, Slice<char> out, Base64 alphabet) {
 
     check_overlap(text, out, true, file, line);
 
-    out.len = room;    // so that no step writes past the least room, however long `out` is
-    const uint8_t *values = is_url_alphabet(alphabet) ? URL_VALUES : VALUES;
-    const unsigned char *in = (const unsigned char *)text.data;
-    size_t i = 0;
-    size_t n = 0;
-    int count = 4;    // the digits of the last group read; a group of fewer than four is the last
+    // Whitespace and `=` at the end are taken off first, so that a `=` before the last digit is a character like any
+    // other that is no digit.
+    const char *in = text.data;
+    size_t end = text.len;
+    size_t padding = 0;
 
-    while (count == 4) {
-        for (; text.len - i >= 8 && out.len - n >= 8; i += 8, n += 6) {
-            uint64_t bits, bool valid = read_eight(in + i, values);
-
-            if (!valid) {
-                break;
-            }
-
-            bits = __builtin_bswap64(bits);
-            memcpy(out.data + n, &bits, sizeof(bits));    // 6 bytes count; the next step overwrites the other 2
-        }
-
-        uint32_t bits = 0;
-        bits, count, i = read_group(text, i, values);
-
-        for (int k = 0; k + 1 < count; k++) {
-            out.data[n++] = (char)(bits >> (16 - 8 * k));    // the highest of the group's 24 bits first
-        }
+    for (; end > 0 && (in[end - 1] == '=' || is_skipped(in[end - 1])); end--) {
+        padding += in[end - 1] == '=';
     }
 
-    bool valid = is_base64_end(text.slice_from(i), count);
+    // No write needs a check against `room`: it has three bytes for every four digits before `end`, also after
+    // `from_base64_length` took the padding off. In place, no write reaches a character that is not read yet.
+    bool url = is_url_alphabet(alphabet);
+    size_t i = 0;
+    size_t n = 0;
+    size_t count = 0;    // the digits of the last block; only the text's last block has fewer than 16
 
-    return valid ? n : 0, error::from_std(valid ? 0 : error::INVALID_BASE64);
+    while (i < end) {
+        while (end - i >= 16) {
+            Vec16u8 bytes, bool valid = from_digits(load(in + i), url);
+
+            if (valid) {
+                memcpy(out.data + n, &bytes, 12);
+                i += 16;
+                n += 12;
+            } else if (is_skipped(in[i])) {    // a line's end: the next line starts a vector
+                while (is_skipped(in[i])) {    // ends before `end`, which has a character before it that stays
+                    i++;
+                }
+            } else {
+                break;
+            }
+        }
+
+        // The next 16 digits without the whitespace among them, or the text's last ones, filled up with a digit.
+        char block[16];
+        memset(block, 'A', sizeof(block));
+
+        for (count = 0; count < 16 && i < end; i++) {
+            if (!is_skipped(in[i])) {
+                block[count++] = in[i];
+            }
+        }
+
+        Vec16u8 bytes, bool valid = from_digits(load(block), url);
+
+        if (!valid || count % 4 == 1) {    // one digit left over holds no whole byte
+            return 0, error::from_std(error::INVALID_BASE64);
+        }
+
+        memcpy(out.data + n, &bytes, count * 3 / 4);
+        n += count * 3 / 4;
+    }
+
+    if (padding != 0 && (count % 4 == 0 || count % 4 + padding != 4)) {    // `=` fill a last group of two or three
+        return 0, error::from_std(error::INVALID_BASE64);
+    }
+
+    return n, (Error){};
 }
 
 /**

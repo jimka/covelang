@@ -29,6 +29,14 @@
   the `Mutex` rows from another, on 2026-12-23, with the futex mutex of `plans/implemented/thread-futex.md`.
 - The `DateTime::format` and `DateTime::parse` rows come from a later run of their own, on 2026-12-23, with the same
   machine and tools, and the crate jiff 0.2.37 over jiff-core 0.1.1.
+- The `to_hex` to `from_url` rows and the `json` rows come from a later run of their own, on 2026-12-31 at commit
+  5e4314e2b, with the same machine and tools, and yyjson 0.13.0 (compiled by clang at -O2 with the run's flags) and the
+  crates base64 0.22.1, hex 0.4.3, percent-encoding 2.3.2 and serde_json 1.0.151. Each benchmark ran in three passes,
+  and each figure and ratio is from the pass with the middle ratio. The ratios of the three passes lay within 10% of
+  each other but for `to_hex` with x86-64-v3, two rows of `from_base64` against simdutf and one of serde_json.
+- `parse_double` was timed again on 2026-12-31. In a program that calls it once it takes the time in the table. The
+  whole benchmark now also reads JSON, which calls it from a second place, so clang no longer copies it into its caller
+  there, and it takes 10% longer.
 - Cove: release profile (-O2, LTO, no asserts), and again compiled and linked at -O3 (the std -O3 columns), Ubuntu clang
   version 20.1.2 (0ubuntu1~24.04.3); and compiled by Ubuntu clang version 22.1.8
   (++20260714014902+ca7933e47d3a-1~exp1~20260714135019.80) (the std clang 22 columns). C++: Ubuntu clang version 20.1.2
@@ -118,6 +126,23 @@ default
 | deque reads at_unchecked in 100000 ints | std::deque (C++) | 0.43 ±1.4% | 0.43 ±0.9% | 0.43 ±2.3% | 0.84 ±1.9% | – | 1.93 | 1.94 | 1.92 | – |
 | deque reads at_unchecked in 100000 ints | VecDeque (Rust) | 0.44 ±0.9% | 0.44 ±1.6% | 0.43 ±2.2% | 0.62 ±1.9% | 0.63 ±1.2% | 1.41 | 1.41 | 1.43 | 1.48 |
 | deque reads at_unchecked in 100000 ints | Deque (Zig) | 0.43 ±1.2% | 0.44 ±2.1% | 0.44 ±1.5% | 0.48 ±0.9% | – | 1.11 | 1.09 | 1.09 | – |
+| to_hex 4 KiB | absl::BytesToHexString (C++) | 238.58 ±1.2% | 236.19 ±0.5% | 243.78 ±1.7% | 1328.56 ±1.6% | – | 5.57 | 5.6 | 5.49 | – |
+| to_hex 4 KiB | hex::encode_to_slice (Rust) | 242.57 ±1.5% | 237.75 ±1.2% | 246.48 ±1.5% | 2132.29 ±2.1% | 2097.63 ±1.2% | 8.79 | 8.66 | 8.61 | 8.59 |
+| from_hex to 4 KiB | hex::decode_to_slice (Rust) | 474.02 ±2.0% | 471.78 ±0.9% | 477.75 ±1.8% | 4769.99 ±1.5% | 5009.04 ±3.0% | 10.1 | 9.98 | 10.9 | 10.4 |
+| from_hex to 4 KiB | fmt.hexToBytes (Zig) | 485.79 ±3.5% | 483.19 ±1.6% | 472.80 ±2.5% | 3744.81 ±2.1% | – | 7.71 | 9.55 | 9.61 | – |
+| to_base64 4 KiB | simdutf (C++) | 821.20 ±1.5% | 814.68 ±0.3% | 821.50 ±1.6% | 43.89 ±1.0% | – | 0.0534 | 0.0536 | 0.0536 | – |
+| to_base64 4 KiB | absl::Base64Escape (C++) | 803.57 ±0.4% | 803.64 ±2.5% | 805.28 ±2.6% | 1123.94 ±0.7% | – | 1.4 | 1.39 | 1.39 | – |
+| to_base64 4 KiB | base64 (Rust) | 819.62 ±4.2% | 813.84 ±1.3% | 810.66 ±2.0% | 1289.46 ±2.1% | 1265.87 ±1.4% | 1.57 | 1.59 | 1.57 | 1.57 |
+| to_base64 4 KiB | base64.standard.Encoder (Zig) | 801.11 ±0.8% | 803.48 ±2.2% | 809.33 ±2.6% | 2152.89 ±1.3% | – | 2.69 | 2.69 | 2.73 | – |
+| from_base64 to 4 KiB | simdutf (C++) | 1122.54 ±1.1% | 1108.13 ±1.2% | 1115.60 ±2.5% | 84.63 ±1.3% | – | 0.0754 | 0.0737 | 0.0729 | – |
+| from_base64 to 4 KiB | absl::Base64Unescape (C++) | 1128.74 ±2.8% | 1088.91 ±1.4% | 1108.06 ±1.3% | 1732.94 ±1.7% | – | 1.54 | 1.55 | 1.54 | – |
+| from_base64 to 4 KiB | base64 (Rust) | 1102.45 ±0.7% | 1097.88 ±1.7% | 1108.47 ±0.9% | 1553.37 ±1.3% | 1451.41 ±1.7% | 1.41 | 1.42 | 1.41 | 1.33 |
+| from_base64 to 4 KiB | base64.standard.Decoder (Zig) | 1098.37 ±0.9% | 1110.08 ±1.6% | 1104.06 ±1.3% | 1148.44 ±2.1% | – | 1.05 | 1.04 | 1.04 | – |
+| from_base64 to 4 KiB, in lines | simdutf (C++) | 1822.06 ±1.4% | 1793.57 ±2.0% | 1745.43 ±1.8% | 171.69 ±0.6% | – | 0.0942 | 0.0897 | 0.0904 | – |
+| from_base64 to 4 KiB, in lines | absl::Base64Unescape (C++) | 1732.12 ±1.1% | 1752.00 ±0.9% | 1741.03 ±0.7% | 1876.42 ±0.7% | – | 1.08 | 1.06 | 1.08 | – |
+| to_url 4 KiB of words | percent_encode (Rust) | 2486.91 ±2.0% | 2483.95 ±1.6% | 2461.02 ±1.9% | 6265.50 ±1.2% | 6333.64 ±1.2% | 2.52 | 2.76 | 2.8 | 2.54 |
+| from_url to 4 KiB of words | percent_decode (Rust) | 2408.54 ±3.2% | 2359.34 ±0.8% | 2037.81 ±1.0% | 2797.40 ±3.4% | 2750.65 ±1.9% | 1.16 | 1.15 | 1.3 | 1.27 |
+| from_url to 4 KiB of words | Uri.percentDecodeBackwards (Zig) | 2281.03 ±0.4% | 2381.56 ±1.7% | 2074.37 ±1.0% | 2958.32 ±0.5% | – | 1.3 | 1.5 | 1.81 | – |
 | format_int | snprintf %lld (C) | 4.88 ±2.2% | 4.88 ±2.3% | 5.04 ±3.1% | 26.10 ±1.0% | – | 5.35 | 5.54 | 5.35 | – |
 | format_int | to_chars (C++) | 4.88 ±2.9% | 4.94 ±5.6% | 5.01 ±4.3% | 6.27 ±0.7% | – | 1.29 | 1.29 | 1.28 | – |
 | format_int | itoa (Rust) | 4.92 ±4.5% | 4.88 ±2.8% | 5.02 ±2.6% | 4.73 ±1.8% | 4.68 ±3.6% | 0.963 | 0.961 | 0.95 | 0.96 |
@@ -191,6 +216,32 @@ default
 | Builder printf, FileWriter write | fmt::print to a FILE (C++) | 31.13 ±3.2% | 34.36 ±2.8% | 35.73 ±3.9% | 60.67 ±3.8% | – | 1.95 | 1.85 | 1.85 | – |
 | Builder printf, FileWriter write | fprintf (C) | 31.26 ±1.4% | 35.09 ±4.4% | 35.91 ±1.9% | 66.49 ±3.0% | – | 2.13 | 1.95 | 1.94 | – |
 | Builder printf, FileWriter write | File.Writer print (Zig) | 31.61 ±1.2% | 33.35 ±2.9% | 34.53 ±3.8% | 19.77 ±2.4% | – | 0.625 | 0.598 | 0.592 | – |
+| json parse, repeated keys kept, twitter.json | yyjson_read (C) | 145056.58 ±2.6% | 146534.11 ±4.0% | 147753.41 ±1.8% | 147075.63 ±2.3% | – | 1.01 | 1 | 0.993 | – |
+| json parse, repeated keys kept, twitter.json | serde_json (Rust) | 155498.47 ±1.0% | 146122.28 ±0.6% | 147490.99 ±2.5% | 1671707.00 ±1.5% | 1653053.25 ±3.4% | 10.8 | 10.6 | 10.5 | 10.5 |
+| json parse, repeated keys kept, twitter.json | std.json (Zig) | 151188.27 ±2.9% | 145145.04 ±3.7% | 147399.35 ±3.9% | 1307022.88 ±3.3% | – | 8.65 | 8.8 | 8.7 | – |
+| json parse, twitter.json | yyjson_read (C) | 175894.41 ±1.0% | 175657.23 ±4.8% | 170585.86 ±2.1% | 153786.64 ±1.2% | – | 0.874 | 0.872 | 0.887 | – |
+| json parse, repeated keys kept, citm_catalog.json | yyjson_read (C) | 350065.06 ±1.4% | 342723.59 ±2.2% | 351525.97 ±1.3% | 393491.62 ±2.4% | – | 1.12 | 1.05 | 1.03 | – |
+| json parse, repeated keys kept, citm_catalog.json | serde_json (Rust) | 347930.97 ±1.7% | 349441.66 ±1.4% | 347710.50 ±0.4% | 2473238.75 ±1.6% | 2538997.75 ±3.0% | 7.11 | 7.09 | 6.99 | 6.87 |
+| json parse, repeated keys kept, citm_catalog.json | std.json (Zig) | 354108.31 ±1.9% | 348104.12 ±0.7% | 356811.50 ±1.2% | 2527667.25 ±1.0% | – | 7.14 | 7.42 | 7.24 | – |
+| json parse, citm_catalog.json | yyjson_read (C) | 379670.47 ±2.6% | 383225.84 ±1.5% | 372863.12 ±1.7% | 394938.47 ±1.9% | – | 1.04 | 0.954 | 0.952 | – |
+| json parse, repeated keys kept, canada.json | yyjson_read (C) | 1408261.00 ±1.1% | 1432567.50 ±2.4% | 1397900.50 ±1.6% | 1251584.94 ±1.3% | – | 0.889 | 0.876 | 0.902 | – |
+| json parse, repeated keys kept, canada.json | serde_json (Rust) | 1415945.38 ±1.8% | 1408745.75 ±1.7% | 1397526.00 ±2.8% | 6215362.00 ±2.3% | 5691414.50 ±2.1% | 4.39 | 4.53 | 4.41 | 4.09 |
+| json parse, repeated keys kept, canada.json | std.json (Zig) | 1414212.62 ±1.5% | 1413288.38 ±1.1% | 1401278.25 ±2.3% | 7576084.00 ±3.0% | – | 5.36 | 5.49 | 5.29 | – |
+| json parse, canada.json | yyjson_read (C) | 1437503.38 ±1.6% | 1420739.38 ±2.0% | 1417635.75 ±1.8% | 1253505.44 ±1.0% | – | 0.872 | 0.881 | 0.889 | – |
+| json parse, repeated keys kept, records | yyjson_read (C) | 4078961.00 ±1.6% | 3966585.75 ±1.4% | 4086157.00 ±2.2% | 3456160.25 ±2.7% | – | 0.847 | 0.888 | 0.862 | – |
+| json parse, repeated keys kept, records | serde_json (Rust) | 4107219.00 ±1.7% | 4031957.50 ±1.4% | 4031247.25 ±1.1% | 29272418.00 ±3.1% | 30194301.00 ±2.9% | 7.13 | 7.34 | 7.33 | 7.61 |
+| json parse, repeated keys kept, records | std.json (Zig) | 4202785.50 ±2.1% | 4012136.25 ±0.9% | 4078685.50 ±2.0% | 18833078.00 ±2.1% | – | 4.48 | 4.71 | 4.48 | – |
+| json parse, records | yyjson_read (C) | 4436687.75 ±1.5% | 4334632.50 ±1.5% | 4481667.50 ±3.1% | 3551758.50 ±2.1% | – | 0.801 | 0.825 | 0.796 | – |
+| json::Reader, all steps, twitter.json | Document::parse, keys kept (std) | 214771.41 ±1.9% | 201047.05 ±2.9% | 227169.58 ±1.4% | 155239.68 ±2.6% | – | 0.723 | 0.711 | 0.64 | – |
+| json::Reader, all steps, citm_catalog.json | Document::parse, keys kept (std) | 501585.53 ±1.3% | 503194.41 ±1.5% | 509937.97 ±1.5% | 353322.56 ±0.9% | – | 0.704 | 0.688 | 0.693 | – |
+| json::Reader, all steps, canada.json | Document::parse, keys kept (std) | 1688883.88 ±1.8% | 1700961.12 ±1.4% | 1842426.38 ±3.1% | 1434379.00 ±1.8% | – | 0.849 | 0.83 | 0.828 | – |
+| json::Reader, all steps, records | Document::parse, keys kept (std) | 4414995.25 ±1.6% | 4325354.25 ±2.1% | 4452582.25 ±1.2% | 4093304.25 ±2.0% | – | 0.927 | 0.908 | 0.892 | – |
+| json four fields, skip | yyjson (C) | 238904.42 ±1.4% | 199782.89 ±1.5% | 257099.47 ±2.8% | 156123.98 ±1.6% | – | 0.653 | 0.754 | 0.586 | – |
+| json four fields, skip_unchecked | yyjson (C) | 184734.25 ±1.3% | 148096.67 ±2.2% | 184842.73 ±1.8% | 155667.38 ±2.0% | – | 0.843 | 1.07 | 0.804 | – |
+| json write, compact, twitter.json | yyjson_write (C) | 160264.25 ±2.2% | 159454.32 ±3.1% | 159101.45 ±0.5% | 97207.70 ±2.8% | – | 0.607 | 0.565 | 0.575 | – |
+| json write, compact, citm_catalog.json | yyjson_write (C) | 320684.94 ±2.5% | 316504.72 ±1.2% | 331145.81 ±3.3% | 160730.94 ±2.0% | – | 0.501 | 0.485 | 0.488 | – |
+| json write, compact, canada.json | yyjson_write (C) | 2289864.00 ±1.6% | 2339903.88 ±1.5% | 2352266.25 ±3.1% | 1844564.00 ±0.9% | – | 0.806 | 0.772 | 0.818 | – |
+| json write, compact, records | yyjson_write (C) | 4119726.25 ±2.2% | 4220115.00 ±1.3% | 4012031.75 ±2.0% | 3057424.75 ±1.5% | – | 0.742 | 0.758 | 0.755 | – |
 | list insert, remove 1000 ints | std::vector (C++) | 36.43 ±0.7% | 36.44 ±1.0% | 36.90 ±1.1% | 37.13 ±0.8% | – | 1.02 | 1.04 | 1.04 | – |
 | list insert, remove 1000 ints | Vec (Rust) | 36.92 ±1.1% | 36.98 ±1.7% | 37.33 ±1.1% | 36.88 ±1.0% | 38.04 ±1.1% | 0.999 | 1.01 | 1.02 | 1.01 |
 | list insert, remove 1000 ints | ArrayList (Zig) | 36.82 ±0.8% | 37.05 ±1.4% | 37.12 ±1.0% | 36.86 ±0.6% | – | 1 | 0.997 | 0.998 | – |
@@ -642,6 +693,23 @@ x86-64-v3
 | deque reads at_unchecked in 100000 ints | std::deque (C++) | 0.41 ±1.4% | 0.41 ±1.0% | 0.38 ±1.2% | 0.77 ±0.8% | – | 1.87 | 1.89 | 2.04 | – |
 | deque reads at_unchecked in 100000 ints | VecDeque (Rust) | 0.41 ±1.2% | 0.41 ±1.1% | 0.38 ±1.7% | 0.61 ±0.5% | 0.64 ±0.6% | 1.49 | 1.5 | 1.62 | 1.54 |
 | deque reads at_unchecked in 100000 ints | Deque (Zig) | 0.41 ±1.4% | 0.42 ±2.5% | 0.38 ±1.7% | 0.51 ±0.6% | – | 1.24 | 1.17 | 1.27 | – |
+| to_hex 4 KiB | absl::BytesToHexString (C++) | 171.36 ±3.6% | 160.72 ±1.5% | 156.21 ±3.3% | 1402.89 ±2.7% | – | 8.19 | 8.42 | 8.48 | – |
+| to_hex 4 KiB | hex::encode_to_slice (Rust) | 160.91 ±2.6% | 158.32 ±1.5% | 155.01 ±0.7% | 1398.72 ±2.7% | 1366.03 ±0.3% | 8.69 | 8.72 | 8.85 | 8.7 |
+| from_hex to 4 KiB | hex::decode_to_slice (Rust) | 480.44 ±2.0% | 486.48 ±2.1% | 486.30 ±1.5% | 4777.76 ±1.8% | 5509.93 ±1.6% | 9.94 | 10.8 | 10.8 | 11.3 |
+| from_hex to 4 KiB | fmt.hexToBytes (Zig) | 502.29 ±1.6% | 470.97 ±0.7% | 484.20 ±1.2% | 4744.67 ±3.2% | – | 9.45 | 7.29 | 7.28 | – |
+| to_base64 4 KiB | simdutf (C++) | 540.80 ±1.3% | 540.00 ±1.0% | 537.99 ±2.3% | 44.25 ±1.2% | – | 0.0818 | 0.0813 | 0.0817 | – |
+| to_base64 4 KiB | absl::Base64Escape (C++) | 536.89 ±1.6% | 528.89 ±1.5% | 532.09 ±1.2% | 1140.82 ±0.6% | – | 2.12 | 2.14 | 2.13 | – |
+| to_base64 4 KiB | base64 (Rust) | 527.04 ±1.9% | 528.36 ±0.9% | 525.15 ±1.3% | 1284.83 ±1.1% | 1278.76 ±1.9% | 2.44 | 2.48 | 2.47 | 2.39 |
+| to_base64 4 KiB | base64.standard.Encoder (Zig) | 532.74 ±2.0% | 525.27 ±0.4% | 529.50 ±1.2% | 2206.90 ±2.5% | – | 4.14 | 4.18 | 4.11 | – |
+| from_base64 to 4 KiB | simdutf (C++) | 710.37 ±2.0% | 713.40 ±1.6% | 718.06 ±1.8% | 80.52 ±1.7% | – | 0.113 | 0.112 | 0.113 | – |
+| from_base64 to 4 KiB | absl::Base64Unescape (C++) | 705.76 ±1.5% | 709.96 ±1.9% | 694.86 ±1.9% | 1709.28 ±1.0% | – | 2.42 | 2.42 | 2.41 | – |
+| from_base64 to 4 KiB | base64 (Rust) | 733.19 ±2.8% | 696.97 ±1.4% | 703.84 ±1.2% | 1623.22 ±2.1% | 1439.94 ±0.6% | 2.21 | 2.21 | 2.18 | 2.05 |
+| from_base64 to 4 KiB | base64.standard.Decoder (Zig) | 696.10 ±1.2% | 695.02 ±1.0% | 693.63 ±1.9% | 1140.26 ±1.3% | – | 1.64 | 1.64 | 1.62 | – |
+| from_base64 to 4 KiB, in lines | simdutf (C++) | 1240.37 ±0.6% | 1258.81 ±2.4% | 1244.51 ±1.5% | 157.88 ±0.9% | – | 0.127 | 0.129 | 0.126 | – |
+| from_base64 to 4 KiB, in lines | absl::Base64Unescape (C++) | 1249.84 ±3.2% | 1273.52 ±1.2% | 1235.96 ±1.3% | 1875.70 ±1.2% | – | 1.5 | 1.48 | 1.51 | – |
+| to_url 4 KiB of words | percent_encode (Rust) | 2392.61 ±1.8% | 2493.44 ±0.5% | 2352.28 ±1.2% | 6808.49 ±2.6% | 7017.07 ±1.9% | 2.85 | 2.52 | 2.67 | 2.91 |
+| from_url to 4 KiB of words | percent_decode (Rust) | 2067.66 ±1.4% | 2062.09 ±1.6% | 2614.25 ±2.7% | 2673.38 ±1.2% | 2716.96 ±1.4% | 1.29 | 1.31 | 1.04 | 1.04 |
+| from_url to 4 KiB of words | Uri.percentDecodeBackwards (Zig) | 2083.97 ±1.0% | 2012.86 ±0.9% | 2553.43 ±0.7% | 3727.49 ±0.6% | – | 1.79 | 1.3 | 1.03 | – |
 | format_int | snprintf %lld (C) | 4.92 ±1.9% | 4.94 ±3.5% | 5.09 ±4.9% | 27.03 ±2.2% | – | 5.49 | 5.47 | 5.46 | – |
 | format_int | to_chars (C++) | 4.93 ±1.5% | 4.97 ±2.8% | 5.06 ±1.7% | 6.25 ±2.2% | – | 1.27 | 1.31 | 1.25 | – |
 | format_int | itoa (Rust) | 4.91 ±1.6% | 4.93 ±1.0% | 5.02 ±1.7% | 4.77 ±2.9% | 4.96 ±2.2% | 0.973 | 0.975 | 0.962 | 0.989 |
@@ -715,6 +783,32 @@ x86-64-v3
 | Builder printf, FileWriter write | fmt::print to a FILE (C++) | 35.80 ±4.6% | 34.91 ±4.8% | 32.15 ±2.0% | 62.69 ±2.1% | – | 1.75 | 1.76 | 2.01 | – |
 | Builder printf, FileWriter write | fprintf (C) | 32.45 ±3.6% | 35.44 ±4.4% | 31.59 ±1.1% | 66.78 ±1.9% | – | 2.06 | 1.9 | 2.18 | – |
 | Builder printf, FileWriter write | File.Writer print (Zig) | 35.44 ±4.2% | 36.31 ±2.1% | 31.54 ±1.5% | 20.29 ±3.5% | – | 0.573 | 0.594 | 0.681 | – |
+| json parse, repeated keys kept, twitter.json | yyjson_read (C) | 141018.73 ±2.1% | 141038.77 ±1.2% | 144766.26 ±3.5% | 149109.24 ±3.0% | – | 1.06 | 1.03 | 1.04 | – |
+| json parse, repeated keys kept, twitter.json | serde_json (Rust) | 148901.77 ±1.6% | 148617.95 ±2.2% | 150579.52 ±2.0% | 1605732.75 ±2.0% | 1608048.25 ±1.8% | 10.8 | 10.8 | 10.7 | 10.6 |
+| json parse, repeated keys kept, twitter.json | std.json (Zig) | 145042.20 ±1.4% | 143291.98 ±1.3% | 146601.59 ±1.7% | 1211992.31 ±2.4% | – | 8.36 | 8.68 | 8.54 | – |
+| json parse, twitter.json | yyjson_read (C) | 168835.95 ±2.1% | 167001.30 ±1.5% | 166333.33 ±3.4% | 152632.24 ±0.8% | – | 0.904 | 0.877 | 0.909 | – |
+| json parse, repeated keys kept, citm_catalog.json | yyjson_read (C) | 345972.06 ±1.5% | 347768.91 ±1.8% | 350187.19 ±1.6% | 388039.97 ±1.5% | – | 1.12 | 1.06 | 1.04 | – |
+| json parse, repeated keys kept, citm_catalog.json | serde_json (Rust) | 347734.53 ±3.1% | 350098.22 ±2.5% | 348004.06 ±1.3% | 2430624.62 ±1.9% | 2378532.75 ±1.8% | 6.99 | 6.98 | 7.07 | 6.92 |
+| json parse, repeated keys kept, citm_catalog.json | std.json (Zig) | 346027.53 ±2.0% | 343621.34 ±2.5% | 346301.94 ±1.3% | 2467012.38 ±1.4% | – | 7.13 | 7.13 | 7.05 | – |
+| json parse, citm_catalog.json | yyjson_read (C) | 377161.38 ±2.6% | 373676.75 ±1.5% | 380346.41 ±1.4% | 389913.56 ±2.1% | – | 1.03 | 0.963 | 0.957 | – |
+| json parse, repeated keys kept, canada.json | yyjson_read (C) | 1392609.88 ±1.7% | 1374091.25 ±0.6% | 1370581.25 ±0.9% | 1246384.75 ±2.2% | – | 0.895 | 0.898 | 0.902 | – |
+| json parse, repeated keys kept, canada.json | serde_json (Rust) | 1386522.25 ±1.6% | 1380314.50 ±1.3% | 1386435.62 ±2.0% | 5984348.00 ±2.7% | 5789125.00 ±2.5% | 4.32 | 4.35 | 4.32 | 4.06 |
+| json parse, repeated keys kept, canada.json | std.json (Zig) | 1390430.62 ±2.0% | 1385292.25 ±3.6% | 1399459.75 ±1.7% | 7398901.00 ±2.0% | – | 5.32 | 5.31 | 5.26 | – |
+| json parse, canada.json | yyjson_read (C) | 1397171.62 ±1.3% | 1370874.00 ±2.6% | 1386174.50 ±1.5% | 1252024.75 ±1.8% | – | 0.896 | 0.899 | 0.907 | – |
+| json parse, repeated keys kept, records | yyjson_read (C) | 3949072.25 ±1.6% | 3876659.00 ±1.4% | 4007578.50 ±2.6% | 3560763.50 ±1.7% | – | 0.902 | 0.896 | 0.892 | – |
+| json parse, repeated keys kept, records | serde_json (Rust) | 4091928.00 ±2.4% | 3971326.50 ±1.3% | 3952970.75 ±1.7% | 31330230.00 ±7.6% | 31363714.00 ±2.7% | 7.66 | 7.46 | 7.5 | 7.53 |
+| json parse, repeated keys kept, records | std.json (Zig) | 4043831.75 ±1.0% | 3962607.00 ±1.8% | 4011661.25 ±1.6% | 18576660.00 ±0.7% | – | 4.59 | 4.46 | 4.46 | – |
+| json parse, records | yyjson_read (C) | 4437256.25 ±1.6% | 4450231.50 ±1.8% | 4356928.75 ±1.7% | 3668325.00 ±2.1% | – | 0.827 | 0.811 | 0.824 | – |
+| json::Reader, all steps, twitter.json | Document::parse, keys kept (std) | 220769.89 ±1.1% | 209753.23 ±2.0% | 206888.27 ±2.3% | 147521.07 ±1.8% | – | 0.668 | 0.681 | 0.703 | – |
+| json::Reader, all steps, citm_catalog.json | Document::parse, keys kept (std) | 511857.19 ±0.7% | 495696.31 ±1.4% | 501362.06 ±2.2% | 350088.53 ±1.4% | – | 0.684 | 0.696 | 0.705 | – |
+| json::Reader, all steps, canada.json | Document::parse, keys kept (std) | 1670464.38 ±1.9% | 1642712.25 ±0.8% | 1643835.50 ±1.5% | 1392477.88 ±0.6% | – | 0.834 | 0.833 | 0.829 | – |
+| json::Reader, all steps, records | Document::parse, keys kept (std) | 4488877.50 ±1.7% | 4404139.75 ±2.0% | 4378335.75 ±2.2% | 4063134.75 ±1.2% | – | 0.905 | 0.901 | 0.89 | – |
+| json four fields, skip | yyjson (C) | 244568.78 ±1.1% | 211148.06 ±2.1% | 252073.69 ±2.2% | 159512.83 ±2.8% | – | 0.652 | 0.731 | 0.624 | – |
+| json four fields, skip_unchecked | yyjson (C) | 168412.11 ±1.4% | 133240.20 ±1.5% | 163077.45 ±1.8% | 156680.42 ±2.0% | – | 0.93 | 1.17 | 0.939 | – |
+| json write, compact, twitter.json | yyjson_write (C) | 157429.70 ±3.8% | 154750.39 ±1.1% | 156408.07 ±1.2% | 89189.09 ±1.1% | – | 0.567 | 0.589 | 0.582 | – |
+| json write, compact, citm_catalog.json | yyjson_write (C) | 318064.78 ±1.9% | 322975.06 ±1.4% | 314719.44 ±1.3% | 152485.38 ±2.4% | – | 0.479 | 0.477 | 0.485 | – |
+| json write, compact, canada.json | yyjson_write (C) | 2270914.75 ±1.7% | 2306613.88 ±2.0% | 2322634.12 ±1.0% | 1858746.25 ±1.6% | – | 0.819 | 0.788 | 0.781 | – |
+| json write, compact, records | yyjson_write (C) | 4207533.25 ±2.3% | 4149053.25 ±1.8% | 4475647.75 ±1.4% | 3089401.50 ±2.4% | – | 0.734 | 0.752 | 0.703 | – |
 | list insert, remove 1000 ints | std::vector (C++) | 36.88 ±1.2% | 36.94 ±2.1% | 36.76 ±1.2% | 37.51 ±0.8% | – | 1.02 | 1.02 | 1.03 | – |
 | list insert, remove 1000 ints | Vec (Rust) | 36.71 ±1.1% | 37.20 ±0.7% | 37.08 ±1.4% | 37.00 ±1.4% | 37.05 ±1.5% | 1.01 | 1.01 | 1 | 1 |
 | list insert, remove 1000 ints | ArrayList (Zig) | 37.31 ±1.0% | 35.96 ±1.7% | 37.14 ±1.9% | 37.09 ±1.2% | – | 0.994 | 0.998 | 0.993 | – |

@@ -23,7 +23,7 @@ The study's four questions (user decisions, 2026-12-31, accepting the recommenda
 - JSON readers and trees reject invalid UTF-8 and lone surrogate escapes, so every text they give is valid UTF-8.
 - If the JSON tree falls below 0.7 of yyjson's speed on any benchmark file, work stops and the user decides about binding yyjson.
 - `make bench-deps` may download yyjson and JSON test files at pinned commits; nothing is vendored.
-- Base64 in `std::encoding` is scalar for now, since simdutf has the SIMD kernels; a later plan may add them without changing the API. Decoding is as lenient as simdutf's.
+- Base64 in `std::encoding` uses portable vectors, with no target files (plan `encoding-vector-base64`, replacing the scalar form); heavy users are still pointed to simdutf. Decoding is as lenient as simdutf's.
 
 ## Suggested convention
 

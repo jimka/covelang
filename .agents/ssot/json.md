@@ -34,22 +34,22 @@ Not the user's, and open to change:
 
 ## Measured
 
-`bench/compare` on 2026-12-31, Ryzen 9 7900, clang 20, default flags, yyjson 0.13.0. The figures are yyjson's time divided by std's, so above 1 std is faster. Runs differ by about 5%.
+`bench/compare` on 2026-12-31, at the end of the chain of three branches, Ryzen 9 7900, clang 20, default flags, yyjson 0.13.0, the middle of three passes ([results](../../docs/performance/results.md)). The figures are yyjson's time divided by std's, so above 1 std is faster. Runs differ by about 5%.
 
 | Work | twitter.json | citm_catalog.json | canada.json | records |
 | --- | --- | --- | --- | --- |
-| parse, duplicate keys kept (target 0.9) | 0.99 | 1.12 | 0.90 | 0.89 |
-| parse, the default (target 0.8) | 0.87 | 1.04 | 0.90 | 0.81 |
-| write, compact (goal 0.5) | 0.62 | 0.49 | 0.81 | 0.76 |
-| four fields of each status, `skip()` | 0.59 | | | |
-| the same, `skip_unchecked()` | 0.81 | | | |
+| parse, duplicate keys kept (target 0.9) | 1.01 | 1.12 | 0.89 | 0.85 |
+| parse, the default (target 0.8) | 0.87 | 1.04 | 0.87 | 0.80 |
+| write, compact (goal 0.5) | 0.61 | 0.50 | 0.81 | 0.74 |
+| four fields of each status, `skip()` | 0.65 | | | |
+| the same, `skip_unchecked()` | 0.84 | | | |
 
 Tried without a gain: AVX2, Clinger's fast path, inlining `eisel_lemire` into `decimal_to_double`, and reading an integer's digits eight at a time.
 
 ## Known gaps
 
-- `records`, 4 MB of random objects, parses at 0.87 to 0.89 of yyjson's speed, just below the target of 0.9.
-- The writer is at 0.49 to 0.50 of yyjson's speed on citm_catalog.json, at the edge of its goal.
+- With duplicate keys kept, `records`, 4 MB of random objects, parses at 0.85 to 0.90 of yyjson's speed and canada.json at 0.88 to 0.90, below the target of 0.9.
+- The writer is at 0.48 to 0.50 of yyjson's speed on citm_catalog.json, at the edge of its goal.
 - There is no Neon file, and the portable code is not measured on Arm hardware. It is tested under QEMU.
-- Stepping through a whole document with the `Reader` and converting its numbers takes longer than `Document::parse`, 1.2 to 1.6 times. The reader saves memory, not time.
+- Stepping through a whole document with the `Reader` and converting its numbers takes longer than `Document::parse`, 1.1 to 1.6 times. The reader saves memory, not time.
 - A loop over an object that is left early, inside another object's loop, is not reported: the outer loop reads the inner keys.

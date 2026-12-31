@@ -119,11 +119,11 @@ Recorded, not planned:
 
 | Module | Status | Contents | Build or bind |
 |---|---|---|---|
-| `std::json` | Done | A pull reader, a writer, and a tree in `std::json::tree` (`plans/implemented/std-json.md`) | Built. It parses at 0.89 to 1.12 of yyjson's speed, so yyjson is not bound ([.agents/ssot/json.md](.agents/ssot/json.md)) |
+| `std::json` | Done | A pull reader, a writer, and a tree in `std::json::tree` (`plans/implemented/std-json.md`) | Built. It parses at 0.80 to 1.12 of yyjson's speed, so yyjson is not bound ([.agents/ssot/json.md](.agents/ssot/json.md)) |
 | `std::csv` | Not started | RFC 4180 reading and writing | Build |
 | `std::toml` | Not started | TOML 1.0 | Build |
 | `std::ini` | Not started | A small INI reader | Build |
-| `std::encoding` | Done | Hex and URL encoding; scalar base64 where simdutf is not wanted. Built (`plans/implemented/std-encoding.md`): `to_hex`, `to_base64` and `to_url` with their `from_` functions over the caller's buffer, in place too, and `Builder` methods | Build |
+| `std::encoding` | Done | Hex and URL encoding; base64 where simdutf is not wanted. Built (`plans/implemented/std-encoding.md`, `plans/implemented/encoding-vector-base64.md`): `to_hex`, `to_base64` and `to_url` with their `from_` functions over the caller's buffer, in place too, and `Builder` methods | Build |
 | `std::xml` | Not started | A non-validating pull parser with no DTD and no entity expansion beyond the five predefined entities and character references | Build, or bind expat if we cannot match its speed |
 | `std::protobuf` | Not started | Protocol Buffers: a pull reader and writer of the binary format that need no schema, a runtime for generated messages, and `protoc-gen-cove`, a protoc plugin written in Cove that generates a module from a `.proto` file, imported as `import generate proto api::v1::bench;`; the binary format first, then ProtoJSON over `std::json`, no text format (decided 2026-12-22, `research/protobuf.md`, `.agents/ssot/protobuf.md`). protoc is needed only to generate, at build time, which may later give way to a parser of our own | Build, then benchmark against upb (C), protobuf C++ and prost (Rust) |
 

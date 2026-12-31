@@ -151,7 +151,7 @@ example.org
 
 - Take the `Reader` to fill the program's own structs, and for documents that should not be in memory twice.
 - Take the `Document` when one part decides how another is read, and when a repeated key must be an error.
-- The reader saves memory, not time. On the documents that std is measured with, `Document::parse` takes 0.63 to 0.86 of
+- The reader saves memory, not time. On the documents that std is measured with, `Document::parse` takes 0.70 to 0.93 of
   the time that the reader takes to step through everything and convert each number. When a program skips most of a
   document with [`skip_unchecked()`](#skipping), the two are about level.
 
@@ -333,7 +333,7 @@ It is faster, and accepts a document that is broken inside the skipped part:
 | `[1 2]` | `INVALID_SYNTAX` | `[1 2]` |
 | `[1, 2` | `UNEXPECTED_END` | `UNEXPECTED_END` |
 
-Taking four fields of each status in `twitter.json` was about 1.4 times as fast with `skip_unchecked()`. Use it for
+Taking four fields of each status in `twitter.json` was about 1.3 times as fast with `skip_unchecked()`. Use it for
 documents that the program's own side wrote. `key()` and `item()` skip as `skip()` does.
 
 ## Large objects
