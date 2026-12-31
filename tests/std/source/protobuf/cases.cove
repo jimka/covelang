@@ -1,0 +1,86 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// The messages that protobuf_test reads by each of the reader's paths, with the error that each must give and where.
+import std::error { INVALID_SYNTAX, MISMATCHED_TAG, UNEXPECTED_END };
+import std::slice { Slice };
+import std::string { Str };
+import std::types { int32_t, size_t };
+
+// Importers get the types of a case's fields, and Slice, what all() returns.
+export { Str, Slice, int32_t, size_t };
+
+/** A message, and what reading all of it must give. */
+struct Case {
+    Str text;
+    int32_t code;     // 0 for a right message, else its first error's code in error::STD
+    size_t offset;    // the error's byte; for a right message, its length
+}
+
+/** The cases. */
+static const Case CASES[] = {
+    // Right messages.
+    { "", 0, 0 },
+    { "\x08\x96\x01", 0, 3 },
+    { "\x08\x00\x08\x00", 0, 4 },
+    { "\x09" "12345678", 0, 9 },
+    { "\x0D" "1234", 0, 5 },
+    { "\x0A\x00", 0, 2 },
+    { "\x0A\x02hi\x10\x01", 0, 6 },
+    { "\x0B\x08\x01\x0C", 0, 4 },
+    { "\x0B\x0C\x0B\x0C", 0, 4 },
+    { "\x0B\x13\x14\x0A\x01x\x0C\x08\x07", 0, 9 },    // a group in a group, and fields after each
+
+    // Tags.
+    { "\x00\x01", INVALID_SYNTAX, 0 },    // field 0, of each wire type
+    { "\x01" "12345678", INVALID_SYNTAX, 0 },
+    { "\x02\x01\x01", INVALID_SYNTAX, 0 },
+    { "\x03\x04", INVALID_SYNTAX, 0 },
+    { "\x80\x00\x01", INVALID_SYNTAX, 0 },
+    { "\x0E", INVALID_SYNTAX, 0 },    // the wire types 6 and 7
+    { "\x0F", INVALID_SYNTAX, 0 },
+    { "\x08\x01\x0E", INVALID_SYNTAX, 2 },
+    { "\x88", UNEXPECTED_END, 1 },
+    { "\x88\x80\x80\x80\x00\x01", 0, 6 },                     // longer than it need be
+    { "\x88\x80\x80\x80\x80\x00\x01", INVALID_SYNTAX, 0 },    // 6 bytes
+    { "\x88\x80\x80\x80\x40\x01", INVALID_SYNTAX, 0 },        // a 35th bit
+    { "\xF8\xFF\xFF\xFF\x0F\x01", 0, 6 },                     // the greatest number
+    { "\xF8\xFF\xFF\xFF\x1F\x01", INVALID_SYNTAX, 0 },
+    { "\x88\x80\x80\x80\x80\x80\x80\x80\x80\x80\x01", INVALID_SYNTAX, 0 },    // no varint at all
+
+    // Varints.
+    { "\x08", UNEXPECTED_END, 1 },
+    { "\x08\x80", UNEXPECTED_END, 2 },
+    { "\x08\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01", 0, 11 },
+    { "\x08\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF", UNEXPECTED_END, 10 },
+    { "\x08\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x02", INVALID_SYNTAX, 1 },
+    { "\x08\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x81\x01", INVALID_SYNTAX, 1 },
+
+    // Numbers of fixed length.
+    { "\x09", UNEXPECTED_END, 1 },
+    { "\x09" "1234567", UNEXPECTED_END, 8 },
+    { "\x0D" "123", UNEXPECTED_END, 4 },
+
+    // Lengths.
+    { "\x0A", UNEXPECTED_END, 1 },
+    { "\x0A\x80", UNEXPECTED_END, 2 },
+    { "\x0A\x02" "a", UNEXPECTED_END, 3 },
+    { "\x0A\x80\x80\x80\x80\x10", UNEXPECTED_END, 6 },    // 4 GiB
+    { "\x0A\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01", UNEXPECTED_END, 11 },
+    { "\x0A\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x02", INVALID_SYNTAX, 1 },
+
+    // Groups.
+    { "\x0B\x14", MISMATCHED_TAG, 1 },
+    { "\x0B\x13\x0C\x14", MISMATCHED_TAG, 2 },
+    { "\x0C", INVALID_SYNTAX, 0 },
+    { "\x0B\x0C\x0C", INVALID_SYNTAX, 2 },
+    { "\x0B", UNEXPECTED_END, 1 },
+    { "\x0B\x0B\x0C", UNEXPECTED_END, 3 },
+    { "\x08\x01\x0B\x08", UNEXPECTED_END, 4 },
+};
+
+/** Every case, in order. */
+Slice<const Case> all() {
+    return CASES;
+}

@@ -92,13 +92,13 @@ enum : int32_t {
     INVALID_ESCAPE = 15,     // an unknown or damaged escape; std::encoding, std::json, std::toml and std::xml give it
     INVALID_SYNTAX = 16,     // a byte the grammar does not allow there; std's parsers give it
     UNEXPECTED_END = 17,     // a text that ends inside a value; std's parsers give it
-    TOO_DEEP = 18,           // more nesting than the reader or writer allows; std::json, std::toml and std::xml give it
+    TOO_DEEP = 18,           // too much nesting; std::json, std::toml, std::xml and std::protobuf give it
     DUPLICATE_KEY = 19,      // a key, table, column or attribute that is there twice; std's parsers give it
-    WRONG_TYPE = 20,         // a value not of the type asked for; std::json, std::toml, std::xml and std::ini give it
+    WRONG_TYPE = 20,         // a value not of the type asked for; std's parsers but std::csv give it
     NO_ROOM = 21,            // more than an array of the caller's holds, such as fields of a row; std::csv gives it
     WRONG_COUNT = 22,        // more or fewer values than there must be, such as fields of a row; std::csv gives it
     MISSING_KEY = 23,        // a key or name that is not there, such as a column's; std::csv gives it
-    MISMATCHED_TAG = 24,     // an end tag that is not its start tag's; std::xml gives it
+    MISMATCHED_TAG = 24,     // an end tag that is not its start tag's; std::xml and std::protobuf give it
     TOO_MANY = 25,           // more items in one place than a reader allows; std::xml gives it
 };
 

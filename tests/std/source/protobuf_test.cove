@@ -1,0 +1,658 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::protobuf's API (docs/std/protobuf.md): Reader and cut_delimited. The messages are copied into blocks of
+// their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
+import std::error {
+    Error, INVALID_ENCODING, INVALID_SYNTAX, OUT_OF_MEMORY, OUT_OF_RANGE, STD, TOO_DEEP, UNEXPECTED_END, WRONG_TYPE
+};
+import std::list { List };
+import std::mem;
+import std::protobuf { Reader, WireType, EGROUP, I32, I64, LEN, MAX_DEPTH, MAX_NUMBER, SGROUP, VARINT };
+import std::protobuf::wire;
+import std::string { Str, Builder };
+import std::test;
+import std::types;
+import std::libc::stdlib { free, malloc };
+import std::libc::string as cstring { memcmp, memcpy, memset };    // `as`, since std::string binds `string`
+import protobuf::cases { Case, Slice };
+
+enum : size_t {
+    WIDEST = 128,    // more than the sample and one byte
+};
+
+/**
+ * A message with every construct: varints short and long, both fixed sizes, a text, a message with one in it, a packed
+ * run, and groups, with a tag of two bytes.
+ */
+static const Str SAMPLE = "\x08\x96\x01\x10\xFB\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01\x19" "12345678\x25" "1234"
+                          "\x2A\x03" "abc\x1A\x09\x08\x01\x1A\x03\x08\x82\x01\x10\x03\x32\x04\x01\xAC\x02\x03"
+                          "\xA3\x06\x08\x05\x0B\x0C\xA4\x06\x08\x07";
+
+/** A copy of `text` in a block of its exact size, which the caller frees. */
+static Str exact_copy(Str text) {
+    char *block = malloc(text.len);
+
+    if (text.len > 0) {
+        memcpy(block, text.data, text.len);
+    }
+
+    return (Str){ block, text.len };
+}
+
+/** Frees what exact_copy gave. */
+static void drop(Str copy) {
+    free((void *)(uintptr_t)copy.data);    // through a uintptr_t, since a Str's bytes are const
+}
+
+/** Checks a reader's error and its place, that finish() gives the same again, and that nothing is left to read. */
+static void check_end(Reader *r, int32_t code, size_t offset, const char *what) {
+    Error e = r.finish();
+    test::checkf(e.is(code, code == 0 ? 0 : STD), "%s: got %s", what, e.message());
+    test::checkf(r.offset() == offset, "%s: ended at %zu, not %zu", what, r.offset(), offset);
+    test::check(!r.field(0) && r.type == EGROUP);
+    e = r.finish();
+    test::check(e.is(code, code == 0 ? 0 : STD) && r.offset() == offset);
+}
+
+/** Takes the current field by its wire type, twice, since it stays current. */
+static void take_any(Reader *r) {
+    switch (r.type) {
+    case VARINT:
+        test::check(r.take_uint64() == (uint64_t)r.take_int64());
+        break;
+    case I64:
+        test::check(r.take_fixed64() == (uint64_t)r.take_sfixed64());
+        break;
+    case I32:
+        test::check(r.take_fixed32() == (uint32_t)r.take_sfixed32());
+        break;
+    case LEN:
+        test::check(r.take_bytes() == r.take_bytes());
+        break;
+    default:
+        test::check(false);
+    }
+}
+
+/** Reads a level by field(), take_ and, for a group, enter(). */
+static void read_groups(Reader *r, size_t level) {
+    while (r.field(level)) {
+        if (r.type == SGROUP) {
+            size_t group = r.enter();
+            test::equal(group, level + 1);
+            read_groups(r, group);
+        } else {
+            take_any(r);
+        }
+    }
+}
+
+/** Reads a message by each of the reader's paths, which must all give the same error at the same place. */
+static void check_every_way(Str text, int32_t code, size_t offset) {
+    Str copy = exact_copy(text);
+    defer drop(copy);
+    Reader r = Reader::over(copy);
+    check_end(&r, code, offset, "finish alone");
+
+    r = Reader::over(copy);
+    read_groups(&r, 0);
+    check_end(&r, code, offset, "field and take_");
+
+    r = Reader::over(copy);
+    size_t passed = 0;
+
+    while (r.field(0)) {
+        Str whole = r.skip();
+        test::check(r.error().failed() || whole.data == copy.data + passed);    // the views lie end to end
+        passed += whole.len;
+    }
+
+    check_end(&r, code, offset, "field and skip");
+    test::check(code != 0 || passed == copy.len);
+
+    r = Reader::over(copy);
+
+    while (r.field(0)) {
+        if (r.type == SGROUP) {
+            size_t group = r.enter();
+            r.field(group);    // one field, and out again
+        }
+    }
+
+    check_end(&r, code, offset, "groups left early");
+}
+
+[[test]] void every_case_by_every_way() {
+    Slice<const Case> all = cases::all();
+
+    for (size_t i = 0; i < all.len; i++) {
+        check_every_way(all[i].text, all[i].code, all[i].offset);
+    }
+}
+
+[[test]] void groups_nest_100_deep() {
+    char text[2 * (MAX_DEPTH + 1)];
+
+    for (size_t depth = MAX_DEPTH - 1; depth <= MAX_DEPTH + 1; depth++) {
+        memset(text, 0x0B, depth);            // starts of groups of number 1
+        memset(text + depth, 0x0C, depth);    // and their ends
+        bool deep = depth > MAX_DEPTH;
+        check_every_way((Str){ text, 2 * depth }, deep ? TOO_DEEP : 0, deep ? MAX_DEPTH : 2 * depth);
+    }
+}
+
+/** The byte after a varint and its value, by its definition; SIZE_MAX for one that is wrong or cut off. */
+static (size_t, uint64_t) judge_varint(Str t, size_t at) {
+    uint128_t value = 0;
+
+    for (size_t i = 0; i < 10; i++) {    // 10: the bytes of the longest
+        if (at + i >= t.len) {
+            return SIZE_MAX, 0;
+        }
+
+        unsigned char byte = (unsigned char)t.data[at + i];
+        value += (uint128_t)(byte % 128) << 7 * i;
+
+        if (byte < 128) {
+            return value > UINT64_MAX ? SIZE_MAX : at + i + 1, (uint64_t)value;
+        }
+    }
+
+    return SIZE_MAX, 0;
+}
+
+/**
+ * A second reader, recursive and without any of the module's code: the byte after the fields from `at` on. They end at
+ * the end of the text, or for a group, whose number is not 0, after its end tag. SIZE_MAX for a wrong text.
+ */
+static size_t judge(Str t, size_t at, uint64_t group, size_t depth) {
+    while (at < t.len) {
+        size_t after, uint64_t tag = judge_varint(t, at);
+
+        if (after == SIZE_MAX || after - at > 5 || tag > UINT32_MAX || tag / 8 == 0) {
+            return SIZE_MAX;
+        }
+
+        uint64_t value = 0;
+        at = after;
+
+        switch (tag % 8) {
+        case 0:
+            at, _ = judge_varint(t, at);
+            break;
+        case 1:
+            at += 8;
+            break;
+        case 2:
+            at, value = judge_varint(t, at);
+            at = at == SIZE_MAX || value > t.len - at ? SIZE_MAX : at + value;
+            break;
+        case 3:
+            at = depth == 100 ? SIZE_MAX : judge(t, at, tag / 8, depth + 1);
+            break;
+        case 4:
+            return tag / 8 == group ? at : SIZE_MAX;
+        case 5:
+            at += 4;
+            break;
+        default:
+            return SIZE_MAX;
+        }
+
+        if (at == SIZE_MAX || at > t.len) {
+            return SIZE_MAX;
+        }
+    }
+
+    return group == 0 ? at : SIZE_MAX;
+}
+
+/** How many texts check_agreement saw, and how many of them were right. */
+static size_t judged;
+static size_t right;
+
+/** Checks that finish() and the judge agree on whether a text, in a block of its exact size, is right. */
+static void check_agreement(const char *text, size_t len) {
+    Str copy = exact_copy((Str){ text, len });
+    defer drop(copy);
+    Reader r = Reader::over(copy);
+    Error e = r.finish();
+    bool good = judge(copy, 0, 0, 0) == len;
+    judged++;
+    right += good;
+    test::checkf(good == !e.failed(), "text %zu: %s at %zu, but the judge says %d", judged, e.message(), r.offset(),
+                 good);
+    test::check(r.offset() <= len);
+}
+
+[[test]] void another_reader_agrees_on_every_change_of_the_sample() {
+    char changed[WIDEST];
+    test::require(SAMPLE.len < WIDEST);
+    check_agreement(SAMPLE.data, SAMPLE.len);
+    test::equal<size_t>(right, 1);
+
+    for (size_t at = 0; at < SAMPLE.len; at++) {
+        Str rest = SAMPLE[at:];
+        memcpy(changed, SAMPLE.data, at);
+        check_agreement(changed, at);    // cut short
+        memcpy(changed + at, rest.data + 1, rest.len - 1);
+        check_agreement(changed, SAMPLE.len - 1);    // a byte removed
+
+        for (int byte = 0; byte < 256; byte++) {
+            changed[at] = (char)byte;
+            memcpy(changed + at + 1, rest.data + 1, rest.len - 1);
+            check_agreement(changed, SAMPLE.len);    // a byte replaced
+            memcpy(changed + at + 1, rest.data, rest.len);
+            check_agreement(changed, SAMPLE.len + 1);    // a byte put in
+        }
+    }
+
+    test::checkf(right >= judged / 10 && right <= judged - judged / 10, "%zu of %zu are right", right, judged);
+}
+
+/** Two messages deep: field 1 holds a message whose field 1 holds one with `x`, and more follows at each level. */
+static const Str NESTED = "\x0A\x0A\x0A\x04\x08\x01\x08\x02\x10\x03\x10\x04\x10\x05\x10\x06";
+
+[[test]] void a_loop_may_be_left_at_every_field() {
+    // Leaves the innermost loop after `stop_inner` fields and the one around it after `stop_middle`.
+    for (int stop_middle = 0; stop_middle <= 4; stop_middle++) {
+        for (int stop_inner = 0; stop_inner <= 3; stop_inner++) {
+            Reader r = Reader::over(NESTED);
+            int outer = 0;
+
+            while (r.field(0)) {
+                outer++;
+
+                if (r.number == 2) {
+                    test::check(r.take_int32() == 5 || r.take_int32() == 6);
+                    continue;
+                }
+
+                size_t middle = r.enter();
+                test::equal<size_t>(middle, 1);
+
+                for (int i = 0; i < stop_middle && r.field(middle); i++) {
+                    if (r.type == LEN) {
+                        size_t inner = r.enter();
+                        test::equal<size_t>(inner, 2);
+
+                        for (int k = 0; k < stop_inner && r.field(inner); k++) {
+                            test::equal(r.take_int32(), k + 1);
+                        }
+                    } else {
+                        test::equal(r.take_int32(), i + 2);    // fields after the innermost message: 3 and 4
+                    }
+                }
+            }
+
+            test::equal(outer, 3);
+            check_end(&r, 0, NESTED.len, "left early");
+        }
+    }
+}
+
+[[test]] void a_loop_that_has_ended_stays_ended() {
+    Reader r = Reader::over("\x0A\x02\x08\x01\x10\x02");
+    test::check(r.field(0));
+    size_t part = r.enter();
+    test::check(r.field(part) && !r.field(part) && r.type == EGROUP);
+    test::check(!r.field(part) && !r.field(part));
+    test::check(r.field(0) && r.number == 2 && r.take_int32() == 2);
+    test::check(!r.field(part) && r.take_int32() == 2);    // a level that is not open changes nothing
+    check_end(&r, 0, 6, "after a loop's end");
+}
+
+[[test]] void the_inside_of_a_message_is_checked_once_it_is_entered() {
+    Str text = "\x08\x01\x0A\x02\x08\x80\x10\x01";    // the varint in field 1's message has no end
+    Reader r = Reader::over(text);
+    check_end(&r, 0, text.len, "not entered");
+
+    r = Reader::over(text);
+    test::check(r.field(0) && r.field(0) && r.enter() == 1);
+    check_end(&r, UNEXPECTED_END, 6, "entered");    // at the message's end, not the text's
+
+    r = Reader::over("\x0A\x03\x12\x02x\x08\x01");    // a text one byte longer than the message around it
+    test::check(r.field(0));
+    size_t part = r.enter();
+    test::check(!r.field(part));
+    check_end(&r, UNEXPECTED_END, 5, "past the message");
+
+    r = Reader::over("\x0A\x01\x0B\x0C");    // a group whose end lies outside the message
+    test::check(r.field(0));
+    part = r.enter();
+    test::check(r.field(part) && r.type == SGROUP);
+    check_end(&r, UNEXPECTED_END, 3, "a group past the message");
+}
+
+[[test]] void each_take_reads_as_the_protocol_says() {
+    Reader r = Reader::over("\x08\xFB\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01");    // -5
+    test::check(r.field(0) && r.take_int32() == -5 && r.take_int64() == -5);
+    test::check(r.take_uint32() == UINT32_MAX - 4 && r.take_uint64() == UINT64_MAX - 4);
+
+    r = Reader::over("\x08\x87\x80\x80\x80\x10");    // 2^32 + 7
+    test::check(r.field(0) && r.take_int32() == 7 && r.take_uint32() == 7);
+    test::equal(r.take_int64(), ((int64_t)1 << 32) + 7);
+
+    r = Reader::over("\x08\x82\x80\x80\x80\x10");    // 0x100000002
+    test::check(r.field(0) && r.take_sint32() == 1);
+    test::equal(r.take_sint64(), ((int64_t)1 << 31) + 1);
+
+    r = Reader::over("\x08\xFF\xFF\xFF\xFF\x0F");
+    test::check(r.field(0) && r.take_sint32() == INT32_MIN);
+
+    r = Reader::over("\x08\x80\x80\x80\x80\x20\x10\x00");    // 2^33, then 0
+    test::check(r.field(0) && r.take_bool());
+    test::check(r.field(0) && !r.take_bool());
+    check_end(&r, 0, 8, "bool");
+}
+
+[[test]] void floating_numbers_keep_every_bit() {
+    static const uint64_t BITS[] = { 0x7FF8000000000123, 0x7FF0000000000001, 0x8000000000000000, 0x7FF0000000000000,
+                                     0x3FF8000000000000 };
+
+    for (size_t i = 0; i < sizeof(BITS) / sizeof(BITS[0]); i++) {
+        char text[14] = { 0x09 };    // a double in field 1 and a float in field 1
+        uint32_t narrow = (uint32_t)(BITS[i] >> 32) | (uint32_t)(BITS[i] & 0x123);
+        memcpy(text + 1, &BITS[i], sizeof(BITS[i]));
+        text[9] = 0x0D;
+        memcpy(text + 10, &narrow, sizeof(narrow));
+        Reader r = Reader::over((Str){ text, sizeof(text) });
+        r.field(0);
+        double wide = r.take_double();
+        r.field(0);
+        float small = r.take_float();
+        check_end(&r, 0, sizeof(text), "floating");
+        test::check(memcmp(&wide, text + 1, sizeof(wide)) == 0 && memcmp(&small, text + 10, sizeof(small)) == 0);
+    }
+}
+
+[[test]] void a_take_of_another_type_is_an_error_at_the_fields_tag() {
+    Reader r = Reader::over("\x08\x01\x12\x01x\x18\x02");
+    test::check(r.field(0) && r.field(0));
+    test::equal(r.take_int32(), 0);
+    test::check(r.number == 2 && r.type == EGROUP);
+    test::check(!r.field(0));
+    check_end(&r, WRONG_TYPE, 2, "int32 of a text");
+
+    // Each wire type by the take_ functions of every other, by enter() and by item().
+    static const Str FIELDS[] = { "\x08\x01", "\x09" "12345678", "\x0A\x01x", "\x0D" "1234", "\x0B\x0C" };
+    static const WireType TYPES[] = { VARINT, I64, LEN, I32, SGROUP };
+    static const bool FITS[][8] = {
+        { true, false, false, false, false, true, false, false },
+        { false, true, false, false, false, false, true, false },
+        { false, false, true, false, true, true, false, false },
+        { false, false, false, true, false, false, false, true },
+        { false, false, false, false, true, false, false, false },
+    };
+
+    for (size_t i = 0; i < sizeof(FIELDS) / sizeof(FIELDS[0]); i++) {
+        for (int how = 0; how < 8; how++) {
+            r = Reader::over(FIELDS[i]);
+            test::check(r.field(0) && r.type == TYPES[i]);
+            bool fits = false;
+
+            switch (how) {
+            case 0:
+                fits = r.take_uint64() != 0;
+                break;
+            case 1:
+                fits = r.take_fixed64() != 0;
+                break;
+            case 2:
+                fits = r.take_bytes().len != 0;
+                break;
+            case 3:
+                fits = r.take_fixed32() != 0;
+                break;
+            case 4:
+                fits = r.enter() != 0;
+                break;
+            case 5:
+                fits = r.item(VARINT);
+                break;
+            case 6:
+                fits = r.item(I64);
+                break;
+            case 7:
+                fits = r.item(I32);
+                break;
+            }
+
+            // A run of one byte, `x`, is a varint, and too short for the other two.
+            bool cut = TYPES[i] == LEN && how > 5;
+            test::checkf(fits == FITS[i][how], "field %zu, how %d", i, how);
+            test::checkf(r.error().is(cut ? UNEXPECTED_END : WRONG_TYPE, STD) == !fits, "field %zu, how %d", i, how);
+        }
+    }
+}
+
+[[test]] void without_a_current_field_nothing_can_be_taken() {
+    for (int place = 0; place < 4; place++) {
+        for (int how = 0; how < 6; how++) {
+            Reader r = Reader::over("\x0A\x02\x08\x01");
+            size_t tag = 0;
+
+            if (place > 0) {
+                r.field(0);
+            }
+
+            if (place > 1) {
+                test::check(r.enter() == 1);
+            }
+
+            if (place > 2) {    // after the loop's end
+                while (r.field(1)) {}
+
+                tag = 2;    // the tag of the field read last
+            }
+
+            if (place == 1) {
+                r.skip();    // which keeps the field
+                while (r.field(0)) {}
+            }
+
+            switch (how) {
+            case 0:
+                test::check(r.take_uint64() == 0);
+                break;
+            case 1:
+                test::check(r.take_double() == 0);
+                break;
+            case 2:
+                test::check(r.take_string() == "");
+                break;
+            case 3:
+                test::check(r.enter() == 0);
+                break;
+            case 4:
+                test::check(!r.item(VARINT));
+                break;
+            case 5:
+                test::check(r.skip() == "");
+                break;
+            }
+
+            check_end(&r, WRONG_TYPE, tag, "no current field");
+        }
+    }
+}
+
+[[test]] void a_string_is_checked_and_bytes_are_not() {
+    Str text = "\x08\x01\x0A\x03" "a\xFF" "b";
+    Reader r = Reader::over(text);
+    test::check(r.field(0) && r.field(0));
+    test::check(r.take_bytes() == "a\xFF" "b");
+    test::check(r.take_string() == "");
+    check_end(&r, INVALID_ENCODING, 5, "a wrong byte");
+
+    r = Reader::over("\x0A\x0C" "0123456789\xC3\xA9");
+    test::check(r.field(0) && r.take_string() == "0123456789é");
+    r = Reader::over("\x0A\x0B" "0123456789\xC3");
+    test::check(r.field(0) && r.take_string() == "");
+    check_end(&r, INVALID_ENCODING, 12, "half a character");
+}
+
+[[test]] void item_reads_single_values_and_runs_alike() {
+    // Field 4: a run of 300 and 7, one value 8, an empty run, a run of 9; field 5 is none of it.
+    Reader r = Reader::over("\x22\x03\xAC\x02\x07\x20\x08\x22\x00\x28\x63\x22\x01\x09");
+    List<int32_t> tags = {};
+    defer tags.free();
+
+    while (r.field(0)) {
+        if (r.number == 4) {
+            while (r.item(VARINT)) {
+                test::succeeded(tags.push(r.take_int32()));
+            }
+
+            test::check(!r.item(VARINT) && !r.item(VARINT) && !r.error().failed());    // the end stays the end
+        }
+    }
+
+    check_end(&r, 0, 14, "items");
+    test::require(tags.len() == 4);
+    test::check(tags[0] == 300 && tags[1] == 7 && tags[2] == 8 && tags[3] == 9);
+}
+
+[[test]] void item_reads_fixed_numbers() {
+    char text[34] = { 0x0A, 12 };
+    float narrow[] = { 1.5, -2, 0.25 };
+    double wide[] = { 2.5, -1e300 };
+    memcpy(text + 2, narrow, sizeof(narrow));
+    text[14] = 0x12;
+    text[15] = 16;
+    memcpy(text + 16, wide, sizeof(wide));
+    text[32] = 0x18;
+    text[33] = 1;
+    Reader r = Reader::over((Str){ text, sizeof(text) });
+    size_t i = 0;
+
+    for (r.field(0); r.item(I32); i++) {
+        test::check(r.take_float() == narrow[i] && r.take_float() == narrow[i]);    // twice gives the same
+    }
+
+    test::equal<size_t>(i, 3);
+    i = 0;
+
+    for (r.field(0); r.item(I64); i++) {
+        test::check(r.take_double() == wide[i]);
+    }
+
+    test::equal<size_t>(i, 2);
+    test::check(r.field(0) && r.take_int32() == 1);
+    check_end(&r, 0, sizeof(text), "fixed runs");
+}
+
+[[test]] void a_run_may_be_left_and_is_checked_as_far_as_it_is_read() {
+    Str text = "\x22\x03\x01\x02\x80\x28\x05";    // the third value of the run has no end
+    Reader r = Reader::over(text);
+    test::check(r.field(0) && r.item(VARINT) && r.take_int32() == 1);
+    test::check(r.skip() == "\x22\x03\x01\x02\x80");
+    test::check(r.field(0) && r.number == 5 && r.take_int32() == 5);
+    check_end(&r, 0, text.len, "a run left early");
+
+    r = Reader::over(text);
+    r.field(0);
+    int values = 0;
+
+    while (r.item(VARINT)) {
+        values++;
+    }
+
+    test::equal(values, 2);
+    check_end(&r, UNEXPECTED_END, 5, "a cut varint");
+
+    r = Reader::over("\x0A\x06" "123456\x08\x01");
+    test::check(r.field(0) && r.item(I32) && !r.item(I32));
+    check_end(&r, UNEXPECTED_END, 8, "a cut fixed number");
+}
+
+[[test]] void item_asks_for_a_wire_type_that_can_be_packed() {
+    if (!test::debug_checks()) {
+        return;
+    }
+
+    Reader r = Reader::over("\x0A\x01x");
+    r.field(0);
+    test::expect_abort("only numbers are packed");
+    r.item(LEN);
+}
+
+/** Enters `depth` messages, each the only field of the one around it, whose lengths are `lens` from the innermost. */
+static void check_nested_messages(size_t depth) {
+    char text[3 * (MAX_DEPTH + 1)];    // 3: a tag and a length of up to two bytes
+    size_t starts[MAX_DEPTH + 1];
+    char *p = text + sizeof(text);
+    char *end = p;
+
+    for (size_t i = depth; i-- > 0;) {
+        size_t len = (size_t)(end - p);
+        p -= wire::varint_size(len);
+        (void)wire::write_varint(p, len);    // up to where the body starts
+        p--;
+        *p = 0x0A;
+        starts[i] = (size_t)(end - p);
+    }
+
+    Str message = { p, (size_t)(end - p) };
+    Reader r = Reader::over(message);
+    size_t level = 0;
+
+    for (size_t i = 0; i < depth; i++) {
+        test::check(r.field(level));
+        level = r.enter();
+        test::equal(level, i < MAX_DEPTH ? i + 1 : 0);
+    }
+
+    bool deep = depth > MAX_DEPTH;
+    check_end(&r, deep ? TOO_DEEP : 0, deep ? message.len - starts[MAX_DEPTH] : message.len, "nested messages");
+}
+
+[[test]] void messages_nest_100_deep() {
+    check_nested_messages(MAX_DEPTH);
+    check_nested_messages(MAX_DEPTH + 1);
+}
+
+[[test]] void a_message_of_no_bytes_or_of_2_gib() {
+    Reader r = Reader::over((Str){});
+    test::check(!r.field(0) && r.number == 0);
+    check_end(&r, 0, 0, "no bytes");
+
+    r = Reader::over((Str){ "\x08\x01", (size_t)1 << 31 });    // refused before a byte is read
+    test::check(!r.field(0));
+    check_end(&r, OUT_OF_RANGE, 0, "2 GiB");
+}
+
+[[test]] void cut_delimited_takes_one_message_off() {
+    static const struct {
+        Str stream;
+        Str message;
+        size_t rest;    // where it starts
+        int32_t code;
+    } ROWS[] = {
+        { "\x02\x08\x01\x00", "\x08\x01", 3, 0 },
+        { "\x00", "", 1, 0 },
+        { "\x80\x00", "", 2, 0 },
+        { "", "", 0, UNEXPECTED_END },
+        { "\x80", "", 0, UNEXPECTED_END },
+        { "\x02\x08", "", 0, UNEXPECTED_END },
+        { "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF", "", 0, UNEXPECTED_END },    // 9 bytes: a tenth may end it
+        { "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF", "", 0, INVALID_SYNTAX },
+        { "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x02", "", 0, INVALID_SYNTAX },
+        { "\x80\x80\x80\x80\x08", "", 0, OUT_OF_RANGE },
+        { "\xFF\xFF\xFF\xFF\x07", "", 0, UNEXPECTED_END },    // 2 GiB less a byte
+    };
+
+    for (size_t i = 0; i < sizeof(ROWS) / sizeof(ROWS[0]); i++) {
+        Str copy = exact_copy(ROWS[i].stream);
+        defer drop(copy);
+        Str message, Str rest, Error e = protobuf::cut_delimited(copy);
+        test::checkf(e.is(ROWS[i].code, ROWS[i].code == 0 ? 0 : STD), "row %zu: %s", i, e.message());
+        test::check(message == ROWS[i].message);
+        test::check(rest.data == copy.data + ROWS[i].rest && rest.len == copy.len - ROWS[i].rest);
+    }
+
+    Str message, Str rest, Error e = protobuf::cut_delimited((Str){});
+    test::check(message == "" && rest == "" && e.is(UNEXPECTED_END, STD));
+}

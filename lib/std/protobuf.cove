@@ -1,0 +1,1264 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * The binary format of Protocol Buffers, read field by field, without a schema. `Reader` steps through a
+ * message and allocates nothing. The program names each field's number and type itself. `cut_delimited` splits a stream
+ * into messages.
+ *
+ * Example:
+ * ```cove
+ * import std::protobuf;
+ *
+ * (protobuf::Str, protobuf::Error) read_name(protobuf::Str item) {
+ *     protobuf::Reader r = protobuf::Reader::over(item);
+ *     protobuf::Str name = "";
+ *
+ *     while (r.field(0)) {
+ *         name = r.number == 1 ? r.take_string() : name;    // `string name = 1;` in the schema
+ *     }
+ *
+ *     return name, r.finish();
+ * }
+ * ```
+ *
+ * See: [the std::protobuf guide](https://covelang.org/std/protobuf/),
+ * [std::protobuf](https://covelang.org/api/std/protobuf/).
+ */
+import std::error { Error };
+import std::libc::assert;
+import std::libc::string as cstring { memcpy };    // `as`, since std::string binds `string`
+import std::protobuf::wire;
+import std::string { Str };
+import std::text::utf8 { Utf8 };
+import std::types { size_t, int32_t, int64_t, uint32_t, uint64_t, INT32_MAX, UINT32_MAX };
+
+// Importers get the types of the API: Error, that of the bytes read, and the number types.
+export { Str, Error, size_t, int32_t, int64_t, uint32_t, uint64_t };
+
+enum : size_t {
+    /**
+     * The messages and groups that may be open in each other, in a `Reader` and in a `Writer`: 100, the limit of
+     * protobuf's C++ and Java, so that what one writes the other reads.
+     */
+    MAX_DEPTH = 100,
+};
+
+enum : uint32_t {
+    MAX_NUMBER = (1 << 29) - 1,    // the greatest number of a field: a tag has 32 bits, 3 of them the wire type
+};
+
+/**
+ * How a field's value is stored, which its tag says. It does not say the type in the `.proto` file: `LEN` may be a
+ * text, a message or a packed run of numbers.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::protobuf { Reader, WireType };
+ *
+ * Reader r = Reader::over("\x08\x96\x01");
+ * bool found = r.field(0);
+ * WireType type = r.type;
+ *
+ * assert(found && type == protobuf::VARINT);
+ * ```
+ */
+enum WireType : uint8_t {
+    VARINT,    // a varint: `int32`, `int64`, `uint32`, `uint64`, `sint32`, `sint64`, `bool` and enums
+    I64,       // 8 bytes: `fixed64`, `sfixed64` and `double`
+    LEN,       // a length and that many bytes: `string`, `bytes`, messages and packed runs of numbers
+    SGROUP,    // the start of a group, whose fields follow up to its end
+    EGROUP,    // the end of a group; in `Reader.type`, that there is no current field
+    I32,       // 4 bytes: `fixed32`, `sfixed32` and `float`
+}
+
+/** What a `Reader`'s next `item` does. */
+enum _Items : uint8_t {
+    _ONE,     // it has not been asked about the current field
+    _RUN,     // it is inside a packed run
+    _NONE,    // it has given all of the field's values
+}
+
+/** Marks an `_outer` entry of a `Reader` as a group's. No offset has this bit, since a text is shorter than 2 GiB. */
+static constexpr uint32_t GROUP = 0x80000000;
+
+/**
+ * A reader of one message. It steps through the fields from the start and allocates nothing, so it needs no `free`. The
+ * bytes must outlive it, and every view it gives points into them.
+ *
+ * `field(level)` reads a whole field. `number` and `type` describe it, and a `take_` function gives its value. The
+ * program names the function by the field's type in the `.proto` file, since the bytes cannot tell, for one, `int32`
+ * from `sint32`. A field that the program does not take needs no call.
+ *
+ * `enter()` opens a nested message or group and returns its level, which the loop over its fields gives to `field`. The
+ * outermost message is level 0. A program may leave a loop at any time: the loop around it names its own level, and the
+ * reader first reads and checks what is left of the deeper ones.
+ *
+ * It keeps its first error. After that, `field` and `item` give false and each `take_` function a zero value, so a loop
+ * ends by itself. `finish()` returns the error: a program that does not call it cannot tell a broken message from a
+ * short one.
+ *
+ * A `LEN` field that the program neither enters nor takes is checked only for its length. The bytes do not say whether
+ * it is a text, a message or numbers, so damage inside it is not found.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::protobuf { Reader };
+ * import std::types { size_t, int32_t };
+ *
+ * Reader r = Reader::over("\x0A\x04\x08\x02\x08\x03\x10\x07");    // a message in field 1, and field 2: 7
+ * int32_t sum = 0;
+ *
+ * while (r.field(0)) {
+ *     if (r.number == 1) {
+ *         size_t part = r.enter();
+ *
+ *         while (r.field(part)) {
+ *             sum += r.take_int32();
+ *         }
+ *     }
+ * }
+ *
+ * protobuf::Error e = r.finish();
+ * assert(!e.failed() && sum == 5);
+ * ```
+ */
+struct Reader {
+    uint32_t number;               // the number of the field read last, also after an error
+    WireType type;                 // the current field's wire type; `EGROUP` when there is no current field
+    _Items _items;                 // what the next `item` does
+    uint32_t depth;                // the messages and groups that are open, not counting the outermost message
+    Error _error;                  // the first error, or success
+    uint64_t _value;               // the current number, or the length of a `LEN` field
+    const char *_bytes;            // the bytes of a `LEN` field; in a packed run, the next value
+    const char *_at;               // the byte after the current field; after an error, its place
+    const char *_end;              // the end of the innermost message; after an error `_at`, so that every step ends
+    const char *_field;            // the current field's tag
+    const char *_text;             // the start of the text
+    uint32_t _outer[MAX_DEPTH];    // for each open level: the end of the message around it, or `GROUP` and its number
+}
+
+impl Reader {
+    /**
+     * A reader of a message.
+     *
+     * Parameters:
+     * - `text`: the whole message, which must outlive the reader; empty for a message without fields. One of 2 GiB or
+     *   more, which the format does not allow, fails with `OUT_OF_RANGE`.
+     *
+     * Returns:
+     * - `Self`: a reader before the first field.
+     *
+     * Cost:
+     * Stores of 72 bytes; the reader has 472, whose rest `enter` fills as messages nest.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     *
+     * Reader r = Reader::over("\x08\x01\x10\x02");
+     * int fields = 0;
+     *
+     * while (r.field(0)) {
+     *     fields++;
+     * }
+     *
+     * protobuf::Error e = r.finish();
+     * assert(!e.failed() && fields == 2);
+     * ```
+     */
+    static inline Self over(Str text) {
+        const char *start = text.data ?? "";    // a null pointer takes no offset, not even 0
+        Self r;                                 // not cleared, since `_outer` would cost a sixth of a small message
+        r.number = 0;
+        r.type = EGROUP;
+        r._items = _ONE;
+        r.depth = 0;
+        r._error = (Error){};
+        r._value = 0;
+        r._bytes = start;
+        r._at = start;
+        r._end = start + text.len;
+        r._field = start;
+        r._text = start;
+
+        if (text.len > INT32_MAX) {
+            r._fail(error::OUT_OF_RANGE, start);
+        }
+
+        return r;
+    }
+
+    /**
+     * Keeps an error, unless one is kept already, and ends the reading.
+     *
+     * Parameters:
+     * - `code`: the code in `error::STD`.
+     * - `p`: the byte that the error is about.
+     *
+     * Returns:
+     * - `bool`: false.
+     *
+     * Cost:
+     * A test and six stores.
+     */
+    [[discardable, gnu::cold, gnu::noinline]] bool _fail(int32_t code, const char *p) {
+        if (!self._error.failed()) {
+            self._error = error::from_std(code);
+            self._at = p;
+        }
+
+        self._end = self._at;
+        self.type = EGROUP;
+        self._items = _ONE;
+
+        return false;
+    }
+
+    /**
+     * Keeps `WRONG_TYPE` at the tag of the field read last.
+     *
+     * Cost:
+     * What `_fail` costs.
+     */
+    [[gnu::cold, gnu::noinline]] void _refuse() {
+        self._fail(error::WRONG_TYPE, self._field);
+    }
+
+    /**
+     * Keeps the error of a varint that `wire::read_varint` could not read: `UNEXPECTED_END` at the end when it is cut
+     * off there, else `INVALID_SYNTAX` at its start.
+     *
+     * Parameters:
+     * - `p`: its first byte.
+     * - `end`: the end of what may be read.
+     *
+     * Cost:
+     * A test of at most 10 bytes, and what `_fail` costs.
+     */
+    [[gnu::cold, gnu::noinline]] void _refuse_varint(const char *p, const char *end) {
+        size_t len = 0;
+
+        while (len < wire::MAX_VARINT && p + len < end && (p[len] & 0x80) != 0) {
+            len++;
+        }
+
+        bool cut = len < wire::MAX_VARINT && p + len == end;
+        self._fail(cut ? error::UNEXPECTED_END : error::INVALID_SYNTAX, cut ? end : p);
+    }
+
+    /**
+     * Reads a number into `_value`: a field's value, a length, or a value of a packed run.
+     *
+     * Parameters:
+     * - `p`: its first byte, at most `end`.
+     * - `end`: the end of the message or run that it is in.
+     * - `type`: `VARINT`, `I64` or `I32`.
+     *
+     * Returns:
+     * - `const char *`: the byte after it; null on a failure, which is kept.
+     *
+     * Cost:
+     * A `wire::read_varint`, or a compare and a load; and a store.
+     */
+    inline const char *_number(const char *p, const char *end, WireType type) {
+        if (type == VARINT) {
+            const char *after, uint64_t value = wire::read_varint(p, end);
+
+            if (__builtin_expect(after == nullptr, 0)) {
+                self._refuse_varint(p, end);
+
+                return nullptr;
+            }
+
+            self._value = value;
+
+            return after;
+        }
+
+        size_t size = type == I64 ? sizeof(uint64_t) : sizeof(uint32_t);
+
+        if (__builtin_expect((size_t)(end - p) < size, 0)) {
+            self._fail(error::UNEXPECTED_END, end);
+
+            return nullptr;
+        }
+
+        self._value = 0;    // the upper half of a 4-byte number
+        memcpy(&self._value, p, size);
+
+        return p + size;
+    }
+
+    /**
+     * Ends the innermost message, or finds that a group in it has no end.
+     *
+     * Parameters:
+     * - `p`: the message's end.
+     *
+     * Returns:
+     * - `bool`: false.
+     *
+     * Cost:
+     * Three compares, two loads and four stores.
+     */
+    [[discardable]] inline bool _close(const char *p) {
+        self.type = EGROUP;
+        self._items = _ONE;
+
+        if (self.depth == 0 || self._error.failed()) {
+            return false;
+        }
+
+        uint32_t outer = self._outer[self.depth - 1];
+
+        if (outer >= GROUP) {
+            return self._fail(error::UNEXPECTED_END, p);
+        }
+
+        self._end = self._text + outer;
+        self.depth--;
+
+        return false;
+    }
+
+    /**
+     * Reads a group's start or end, or refuses a wire type that does not exist. A group is open once its start is read,
+     * so the next `field` of the level around it finds the level too great and reads the group through.
+     *
+     * Parameters:
+     * - `p`: the tag's first byte.
+     * - `after`: the byte after the tag.
+     * - `tag`: the tag.
+     *
+     * Returns:
+     * - `bool`: whether it is a start.
+     *
+     * Cost:
+     * A call, up to four compares and three stores.
+     */
+    [[gnu::noinline]] bool _group(const char *p, const char *after, uint32_t tag) {
+        uint32_t depth = self.depth;
+        uint32_t mark = GROUP | tag >> 3;    // 3: the bits of the wire type
+
+        if (self.type == SGROUP) {
+            if (depth == MAX_DEPTH) {
+                return self._fail(error::TOO_DEEP, p);
+            }
+
+            self._outer[depth] = mark;
+            self.depth = depth + 1;
+            self._at = after;
+
+            return true;
+        }
+
+        if (self.type != EGROUP || depth == 0 || self._outer[depth - 1] < GROUP) {
+            return self._fail(error::INVALID_SYNTAX, p);
+        }
+
+        if (self._outer[depth - 1] != mark) {
+            return self._fail(error::MISMATCHED_TAG, p);
+        }
+
+        self.depth = depth - 1;
+        self._at = after;
+
+        return false;
+    }
+
+    /**
+     * Reads the next field of the innermost message or group.
+     *
+     * Returns:
+     * - `bool`: whether there was one; false at the end of the message or group, which it closes, and after an error.
+     *
+     * Cost:
+     * What `field` costs, without its compare of the level.
+     */
+    [[discardable, gnu::always_inline]] inline bool _read() {
+        // Always inlined: see field.
+        const char *p = self._at;
+        const char *end = self._end;
+
+        if (p >= end) {
+            return self._close(p);
+        }
+
+        uint64_t tag = (unsigned char)*p;
+        const char *value = p + 1;
+
+        if (tag >= 0x80) {    // a tag of more than one byte: a number above 15
+            value, tag = wire::read_varint(p, end);
+
+            if (value == nullptr) {
+                self._refuse_varint(p, end);
+
+                return false;
+            }
+        }
+
+        if (__builtin_expect(tag < 8 || tag > UINT32_MAX || value - p > 5, 0)) {    // 8: field 1; 5: the longest tag
+            return self._fail(error::INVALID_SYNTAX, p);
+        }
+
+        WireType type = (WireType)(tag & 7);    // the low 3 bits
+        self.number = (uint32_t)tag >> 3;
+        self.type = type;
+        self._items = _ONE;
+        self._field = p;
+
+        if (type != VARINT && type != LEN && type != I64 && type != I32) {
+            return self._group(p, value, (uint32_t)tag);
+        }
+
+        [[inline]] const char *after = self._number(value, end, type == LEN ? VARINT : type);
+
+        if (__builtin_expect(after == nullptr, 0)) {
+            return false;
+        }
+
+        if (type == LEN) {
+            if (__builtin_expect(self._value > (size_t)(end - after), 0)) {
+                return self._fail(error::UNEXPECTED_END, end);
+            }
+
+            self._bytes = after;
+            after += self._value;
+        }
+
+        self._at = after;
+
+        return true;
+    }
+
+    /**
+     * Reads what is left of the messages and groups that are deeper than a level.
+     *
+     * Parameters:
+     * - `level`: the level to come back to.
+     *
+     * Returns:
+     * - `bool`: whether `level` is now the innermost one; false for one that is no longer open.
+     *
+     * Cost:
+     * O(n) in the bytes that are left of them, where a `LEN` field is one step.
+     */
+    [[discardable, gnu::noinline]] bool _leave(size_t level) {
+        while (self.depth > level && !self._error.failed()) {
+            self._read();
+        }
+
+        return self.depth == level;
+    }
+
+    /**
+     * Reads the next field of an open message or group. It reads the whole field, so one that the program does not
+     * need takes no further call. When a loop over a deeper message was left early, it first reads and checks what is
+     * left of that one.
+     *
+     * Parameters:
+     * - `level`: the message or group: 0 for the outermost message, else what `enter()` returned for it.
+     *
+     * Returns:
+     * - `bool`: whether there was a field; false at the end of the message or group, and after an error. There is then
+     *   no current field. A level that is no longer open gives false too, and changes nothing.
+     *
+     * Cost:
+     * A compare of the level, and for a field a few compares, loads and stores: about 3 ns, whatever the length of a
+     * text or message in it. After a loop that was left early, O(n) in the bytes left of the deeper messages.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     * import std::types { size_t };
+     *
+     * Reader r = Reader::over("\x0A\x04\x08\x02\x08\x03\x10\x07");    // a message with two fields, then field 2
+     * r.field(0);
+     * size_t part = r.enter();
+     * bool found = r.field(part);    // the first field in it; the second is not read
+     *
+     * bool next = r.field(0);    // goes on after the message
+     * assert(found && next && r.number == 2);
+     * ```
+     */
+    [[discardable, gnu::always_inline]] inline bool field(size_t level) {
+        // Always inlined, as are _read, item and wire::read_varint, since clang declines them on `inline` alone: they
+        // are large, but nearly all of each folds away or predicts well where it is called. Reading many small
+        // messages then takes 1.4 times as long. A caller cannot force it, since [[inline]] does not go before the
+        // condition of a `while`.
+        if (__builtin_expect(self.depth != level, 0) && !self._leave(level)) {
+            return false;
+        }
+
+        return self._read();
+    }
+
+    /**
+     * Opens the message in the `LEN` field just read, or the group just read. There is no current field then until
+     * `field` reads the first one in it.
+     *
+     * Returns:
+     * - `size_t`: the level to give `field` for its fields; 0 on an error, which the reader keeps, so that the loop
+     *   ends at once. A field of another wire type is `WRONG_TYPE`, and more than `MAX_DEPTH` levels are `TOO_DEEP`.
+     *
+     * Cost:
+     * Three compares and five stores.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     * import std::types { size_t };
+     *
+     * Reader r = Reader::over("\x0A\x02\x08\x05");    // field 1: a message whose field 1 is 5
+     * r.field(0);
+     * size_t part = r.enter();
+     * bool found = r.field(part);
+     *
+     * assert(part == 1 && found && r.take_int32() == 5);
+     * ```
+     */
+    inline size_t enter() {
+        uint32_t depth = self.depth;
+
+        if (self.type == SGROUP) {    // open since its start was read
+            self.type = EGROUP;
+
+            return depth;
+        }
+
+        if (__builtin_expect(self.type != LEN, 0)) {
+            self._refuse();
+
+            return 0;
+        }
+
+        if (__builtin_expect(depth == MAX_DEPTH, 0)) {
+            self._fail(error::TOO_DEEP, self._field);
+
+            return 0;
+        }
+
+        self._outer[depth] = (uint32_t)(self._end - self._text);
+        self._end = self._at;
+        self._at = self._bytes;
+        self.depth = depth + 1;
+        self.type = EGROUP;
+
+        return depth + 1;
+    }
+
+    /**
+     * Steps through the values of a repeated number. A writer may send them one field each, or packed: many in one
+     * `LEN` field. A program must read both, and `item` gives them alike. A `take_` function takes each value.
+     *
+     * A run holds no fields, so `item` needs no level, and a program may leave its loop at any time.
+     *
+     * Parameters:
+     * - `type`: the wire type of the numbers, which a run does not say: `VARINT`, `I64` or `I32`. Debug builds assert
+     *   that it is one of them.
+     *
+     * Returns:
+     * - `bool`: whether there is a value. For a field of wire type `type` it is true once. For a `LEN` field it is true
+     *   for each value of the run. For any other the reader keeps `WRONG_TYPE`.
+     *
+     * Cost:
+     * A few compares, and for a value of a run a `wire::read_varint` or a load of 4 or 8 bytes.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     * import std::types { int32_t };
+     *
+     * Reader r = Reader::over("\x22\x03\x01\x02\x03\x20\x04");    // field 4: a run of 1, 2 and 3, then one value, 4
+     * int32_t sum = 0;
+     *
+     * while (r.field(0)) {
+     *     while (r.item(protobuf::VARINT)) {
+     *         sum += r.take_int32();
+     *     }
+     * }
+     *
+     * protobuf::Error e = r.finish();
+     * assert(!e.failed() && sum == 10);
+     * ```
+     */
+    [[discardable, gnu::always_inline]] inline bool item(WireType type) {
+        // Always inlined: see field.
+        assert((type == VARINT || type == I64 || type == I32) && "only numbers are packed");
+
+        if (self._items == _ONE) {
+            if (self.type == type) {
+                self._items = _NONE;
+
+                return true;
+            }
+
+            if (self.type != LEN) {
+                self._refuse();
+
+                return false;
+            }
+
+            self._items = _RUN;
+        }
+
+        if (self._items == _NONE) {
+            return false;
+        }
+
+        if (self._bytes >= self._at) {
+            self._items = _NONE;
+            self.type = EGROUP;
+
+            return false;
+        }
+
+        self.type = type;    // so that the `take_` functions read a value as they do a field
+        [[inline]] const char *after = self._number(self._bytes, self._at, type);
+
+        if (__builtin_expect(after == nullptr, 0)) {
+            return false;
+        }
+
+        self._bytes = after;
+
+        return true;
+    }
+
+    /**
+     * The current number.
+     *
+     * Parameters:
+     * - `type`: the wire type that it must have.
+     *
+     * Returns:
+     * - `uint64_t`: its bits; 0 when it has another, which the reader keeps as `WRONG_TYPE`.
+     *
+     * Cost:
+     * A compare and a load.
+     */
+    inline uint64_t _take(WireType type) {
+        if (__builtin_expect(self.type != type, 0)) {
+            self._refuse();
+
+            return 0;
+        }
+
+        return self._value;
+    }
+
+    /**
+     * The value of an `int32` field, or of an enum. Of a number that needs more bits it takes the low 32, as the
+     * protocol says, so that a program built before the field became an `int64` still reads it.
+     *
+     * Returns:
+     * - `int32_t`: the number; 0 when the field has another wire type, which the reader keeps as `WRONG_TYPE`.
+     *
+     * Cost:
+     * A compare and a load.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     * import std::types { int32_t };
+     *
+     * Reader r = Reader::over("\x08\x87\x80\x80\x80\x10");    // field 1: 2^32 + 7
+     * r.field(0);
+     * int32_t count = r.take_int32();
+     * protobuf::Error e = r.finish();
+     *
+     * assert(!e.failed() && count == 7);
+     * ```
+     */
+    inline int32_t take_int32() {
+        return (int32_t)self._take(VARINT);
+    }
+
+    /**
+     * The value of an `int64` field.
+     *
+     * Returns:
+     * - `int64_t`: the number; 0 when the field has another wire type, which the reader keeps as `WRONG_TYPE`.
+     *
+     * Cost:
+     * A compare and a load.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     * import std::types { int64_t };
+     *
+     * Reader r = Reader::over("\x08\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01");    // field 1: -1, in 10 bytes
+     * r.field(0);
+     * int64_t change = r.take_int64();
+     * protobuf::Error e = r.finish();
+     *
+     * assert(!e.failed() && change == -1);
+     * ```
+     */
+    inline int64_t take_int64() {
+        return (int64_t)self._take(VARINT);
+    }
+
+    /**
+     * The value of a `uint32` field. Of a number that needs more bits it takes the low 32, as `take_int32` does.
+     *
+     * Returns:
+     * - `uint32_t`: the number; 0 when the field has another wire type, which the reader keeps as `WRONG_TYPE`.
+     *
+     * Cost:
+     * A compare and a load.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     * import std::types { uint32_t };
+     *
+     * Reader r = Reader::over("\x08\x96\x01");    // field 1: 150
+     * r.field(0);
+     * uint32_t width = r.take_uint32();
+     * protobuf::Error e = r.finish();
+     *
+     * assert(!e.failed() && width == 150);
+     * ```
+     */
+    inline uint32_t take_uint32() {
+        return (uint32_t)self._take(VARINT);
+    }
+
+    /**
+     * The value of a `uint64` field.
+     *
+     * Returns:
+     * - `uint64_t`: the number; 0 when the field has another wire type, which the reader keeps as `WRONG_TYPE`.
+     *
+     * Cost:
+     * A compare and a load.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     * import std::types { uint64_t };
+     *
+     * Reader r = Reader::over("\x08\x80\x80\x80\x80\x10");    // field 1: 2^32
+     * r.field(0);
+     * uint64_t size = r.take_uint64();
+     * protobuf::Error e = r.finish();
+     *
+     * assert(!e.failed() && size == (uint64_t)1 << 32);
+     * ```
+     */
+    inline uint64_t take_uint64() {
+        return self._take(VARINT);
+    }
+
+    /**
+     * The value of a `sint32` field, whose numbers near 0 are short, also those below it. The bytes do not tell it from
+     * an `int32`, which `take_int32` reads. Of a number that needs more bits it takes the low 32 before it undoes the
+     * zigzag code.
+     *
+     * Returns:
+     * - `int32_t`: the number; 0 when the field has another wire type, which the reader keeps as `WRONG_TYPE`.
+     *
+     * Cost:
+     * A compare, a load and a `wire::unzigzag`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     * import std::types { int32_t };
+     *
+     * Reader r = Reader::over("\x08\x03");    // field 1: the code of -2
+     * r.field(0);
+     * int32_t offset = r.take_sint32();
+     * protobuf::Error e = r.finish();
+     *
+     * assert(!e.failed() && offset == -2);
+     * ```
+     */
+    inline int32_t take_sint32() {
+        return (int32_t)wire::unzigzag((uint32_t)self._take(VARINT));
+    }
+
+    /**
+     * The value of a `sint64` field, whose numbers near 0 are short, also those below it. The bytes do not tell it from
+     * an `int64`, which `take_int64` reads.
+     *
+     * Returns:
+     * - `int64_t`: the number; 0 when the field has another wire type, which the reader keeps as `WRONG_TYPE`.
+     *
+     * Cost:
+     * A compare, a load and a `wire::unzigzag`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     * import std::types { int64_t };
+     *
+     * Reader r = Reader::over("\x08\x03");    // field 1: the code of -2
+     * r.field(0);
+     * int64_t offset = r.take_sint64();
+     * protobuf::Error e = r.finish();
+     *
+     * assert(!e.failed() && offset == -2);
+     * ```
+     */
+    inline int64_t take_sint64() {
+        return wire::unzigzag(self._take(VARINT));
+    }
+
+    /**
+     * The value of a `bool` field. Any number but 0 is true, as the protocol says.
+     *
+     * Returns:
+     * - `bool`: whether it is true; false when the field has another wire type, which the reader keeps as `WRONG_TYPE`.
+     *
+     * Cost:
+     * Two compares and a load.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     *
+     * Reader r = Reader::over("\x08\x01");    // field 1: true
+     * r.field(0);
+     * bool ready = r.take_bool();
+     * protobuf::Error e = r.finish();
+     *
+     * assert(!e.failed() && ready);
+     * ```
+     */
+    inline bool take_bool() {
+        return self._take(VARINT) != 0;
+    }
+
+    /**
+     * The value of a `fixed32` field.
+     *
+     * Returns:
+     * - `uint32_t`: the number; 0 when the field has another wire type, which the reader keeps as `WRONG_TYPE`.
+     *
+     * Cost:
+     * A compare and a load.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     * import std::types { uint32_t };
+     *
+     * Reader r = Reader::over("\x0D\x07\x00\x00\x00");    // field 1: 7
+     * r.field(0);
+     * uint32_t color = r.take_fixed32();
+     * protobuf::Error e = r.finish();
+     *
+     * assert(!e.failed() && color == 7);
+     * ```
+     */
+    inline uint32_t take_fixed32() {
+        return (uint32_t)self._take(I32);
+    }
+
+    /**
+     * The value of a `fixed64` field.
+     *
+     * Returns:
+     * - `uint64_t`: the number; 0 when the field has another wire type, which the reader keeps as `WRONG_TYPE`.
+     *
+     * Cost:
+     * A compare and a load.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     * import std::types { uint64_t };
+     *
+     * Reader r = Reader::over("\x09\x07\x00\x00\x00\x00\x00\x00\x00");    // field 1: 7
+     * r.field(0);
+     * uint64_t key = r.take_fixed64();
+     * protobuf::Error e = r.finish();
+     *
+     * assert(!e.failed() && key == 7);
+     * ```
+     */
+    inline uint64_t take_fixed64() {
+        return self._take(I64);
+    }
+
+    /**
+     * The value of an `sfixed32` field.
+     *
+     * Returns:
+     * - `int32_t`: the number; 0 when the field has another wire type, which the reader keeps as `WRONG_TYPE`.
+     *
+     * Cost:
+     * A compare and a load.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     * import std::types { int32_t };
+     *
+     * Reader r = Reader::over("\x0D\xFE\xFF\xFF\xFF");    // field 1: -2
+     * r.field(0);
+     * int32_t x = r.take_sfixed32();
+     * protobuf::Error e = r.finish();
+     *
+     * assert(!e.failed() && x == -2);
+     * ```
+     */
+    inline int32_t take_sfixed32() {
+        return (int32_t)self._take(I32);
+    }
+
+    /**
+     * The value of an `sfixed64` field.
+     *
+     * Returns:
+     * - `int64_t`: the number; 0 when the field has another wire type, which the reader keeps as `WRONG_TYPE`.
+     *
+     * Cost:
+     * A compare and a load.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     * import std::types { int64_t };
+     *
+     * Reader r = Reader::over("\x09\xFE\xFF\xFF\xFF\xFF\xFF\xFF\xFF");    // field 1: -2
+     * r.field(0);
+     * int64_t time = r.take_sfixed64();
+     * protobuf::Error e = r.finish();
+     *
+     * assert(!e.failed() && time == -2);
+     * ```
+     */
+    inline int64_t take_sfixed64() {
+        return (int64_t)self._take(I64);
+    }
+
+    /**
+     * The value of a `float` field, with every bit as it was written, those of a NaN too.
+     *
+     * Returns:
+     * - `float`: the number; 0 when the field has another wire type, which the reader keeps as `WRONG_TYPE`.
+     *
+     * Cost:
+     * A compare and a load.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     *
+     * Reader r = Reader::over("\x0D\x00\x00\xC0\x3F");    // field 1: 1.5
+     * r.field(0);
+     * float scale = r.take_float();
+     * protobuf::Error e = r.finish();
+     *
+     * assert(!e.failed() && scale == 1.5);
+     * ```
+     */
+    inline float take_float() {
+        uint32_t bits = self.take_fixed32();
+        float value;
+        memcpy(&value, &bits, sizeof(value));
+
+        return value;
+    }
+
+    /**
+     * The value of a `double` field, with every bit as it was written, those of a NaN too.
+     *
+     * Returns:
+     * - `double`: the number; 0 when the field has another wire type, which the reader keeps as `WRONG_TYPE`.
+     *
+     * Cost:
+     * A compare and a load.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     *
+     * Reader r = Reader::over("\x09\x00\x00\x00\x00\x00\x00\x04\x40");    // field 1: 2.5
+     * r.field(0);
+     * double price = r.take_double();
+     * protobuf::Error e = r.finish();
+     *
+     * assert(!e.failed() && price == 2.5);
+     * ```
+     */
+    inline double take_double() {
+        uint64_t bits = self.take_fixed64();
+        double value;
+        memcpy(&value, &bits, sizeof(value));
+
+        return value;
+    }
+
+    /**
+     * The bytes of a `bytes` field, or of any other `LEN` field as they stand. It does not check that they are UTF-8,
+     * which `take_string` does.
+     *
+     * Returns:
+     * - `Str`: a view of them in the message; empty when the field has another wire type, which the reader keeps as
+     *   `WRONG_TYPE`.
+     *
+     * Cost:
+     * A compare and two loads.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     *
+     * Reader r = Reader::over("\x0A\x03\xFF\x00\x01");
+     * r.field(0);
+     * protobuf::Str hash = r.take_bytes();
+     *
+     * assert(hash == "\xFF\x00\x01");
+     * ```
+     */
+    inline Str take_bytes() {
+        if (__builtin_expect(self.type != LEN, 0)) {
+            self._refuse();
+
+            return "";
+        }
+
+        return (Str){ self._bytes, self._value };
+    }
+
+    /**
+     * The text of a `string` field, which the protocol requires to be UTF-8.
+     *
+     * Returns:
+     * - `Str`: a view of it in the message; empty when it is not UTF-8, which the reader keeps as `INVALID_ENCODING` at
+     *   its first wrong byte, or when the field has another wire type, which it keeps as `WRONG_TYPE`.
+     *
+     * Cost:
+     * O(n) in the text's bytes: a `utf8::is_valid`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     *
+     * Reader r = Reader::over("\x0A\x05p\xC3\xAAra");
+     * r.field(0);
+     * protobuf::Str name = r.take_string();
+     *
+     * assert(name == "pêra");
+     * ```
+     */
+    inline Str take_string() {
+        Str text = self.take_bytes();
+
+        if (__builtin_expect(!utf8::is_valid(text), 0)) {
+            Utf8 valid, _ = utf8::validate(text);
+            self._fail(error::INVALID_ENCODING, text.data + valid.bytes.len);
+
+            return "";
+        }
+
+        return text;
+    }
+
+    /**
+     * The whole field just read, its tag included, for `Writer::write_raw`: so a program can pass on the fields it does
+     * not know. A group is read and checked to its end, and there is no current field after it. Any other field stays
+     * current.
+     *
+     * Returns:
+     * - `Str`: a view of it in the message; empty after an error, and when there is no current field, which the reader
+     *   keeps as `WRONG_TYPE`.
+     *
+     * Cost:
+     * A few compares; for a group, O(n) in its bytes.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     *
+     * Reader r = Reader::over("\x08\x01\x12\x02hi");
+     * r.field(0);
+     * r.field(0);
+     *
+     * assert(r.skip() == "\x12\x02hi");
+     * ```
+     */
+    [[discardable]] Str skip() {
+        const char *start = self._field;
+
+        if (self.type == EGROUP) {
+            self._refuse();
+        } else if (self.type == SGROUP) {
+            self._leave(self.depth - 1);
+        }
+
+        return self._error.failed() ? "" : (Str){ start, (size_t)(self._at - start) };
+    }
+
+    /**
+     * The first error so far, while the rest is still unread. `finish()` gives the error of the whole message.
+     *
+     * Returns:
+     * - `Error`: the error, or success.
+     *
+     * Cost:
+     * A load.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     *
+     * Reader r = Reader::over("\x08\x01");
+     * r.field(0);
+     * double wrong = r.take_double();    // the field is a varint
+     *
+     * assert(wrong == 0 && r.error().is(error::WRONG_TYPE, error::STD));
+     * ```
+     */
+    Error error() const {
+        return self._error;
+    }
+
+    /**
+     * How far the reader has come, or where the error is, in bytes from the start of the outermost message.
+     *
+     * Returns:
+     * - `size_t`: the offset of the first byte after the field read last; after an error, that of the byte it is about.
+     *
+     * Cost:
+     * Two loads and a subtract.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     *
+     * Reader r = Reader::over("\x08\x01\x12\x05hi");    // a text of 5 bytes, of which 2 are there
+     * protobuf::Error e = r.finish();
+     *
+     * assert(e.is(error::UNEXPECTED_END, error::STD) && r.offset() == 6);
+     * ```
+     */
+    size_t offset() const {
+        return (size_t)(self._at - self._text);
+    }
+
+    /**
+     * Reads and checks the rest of the message, and gives the first error of all. Call it once the loops have ended. A
+     * loop ends at an error as it does at the message's end, and only this call tells the two apart.
+     *
+     * Returns:
+     * - `Error`: `INVALID_SYNTAX`, `UNEXPECTED_END`, `MISMATCHED_TAG` or `TOO_DEEP` for bytes that are no message,
+     *   `WRONG_TYPE` or `INVALID_ENCODING` for a field that a call could not read, `OUT_OF_RANGE` for 2 GiB or more, or
+     *   success. `offset()` says where.
+     *
+     * Cost:
+     * O(n) in the bytes left, where a `LEN` field is one step.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::protobuf { Reader };
+     *
+     * Reader r = Reader::over("\x08");    // a tag without its value
+     *
+     * while (r.field(0)) {}
+     *
+     * protobuf::Error e = r.finish();
+     * assert(e.is(error::UNEXPECTED_END, error::STD));
+     * ```
+     */
+    [[discardable]] Error finish() {
+        while (self.field(0)) {}
+
+        return self._error;
+    }
+}
+
+/**
+ * Takes the first message off a stream of messages, each with its length before it as a varint. Files and sockets hold
+ * them so, since a message does not say where it ends. `Writer::begin_delimited` writes one.
+ *
+ * Parameters:
+ * - `stream`: the bytes that are there.
+ *
+ * Returns:
+ * - `Str`: the message, a view into `stream`; empty on an error.
+ * - `Str`: what follows it; all of `stream` on an error.
+ * - `Error`: `UNEXPECTED_END` when `stream` holds only a part of the message, or is empty: read more bytes and try
+ *   again. `INVALID_SYNTAX` for a length that is no varint, and `OUT_OF_RANGE` for one of 2 GiB or more.
+ *
+ * Cost:
+ * A `wire::read_varint` and two compares.
+ *
+ * Example:
+ * ```cove
+ * import std::error;
+ * import std::libc::assert;
+ * import std::protobuf;
+ *
+ * protobuf::Str rest = "\x02\x08\x01\x02\x08\x02\x02";    // two messages, and the length of a third
+ * protobuf::Str message = "";
+ * protobuf::Error e = {};
+ * int messages = 0;
+ *
+ * while (!e.failed()) {
+ *     message, rest, e = protobuf::cut_delimited(rest);
+ *     messages += message == "\x08\x01" || message == "\x08\x02";
+ * }
+ *
+ * assert(messages == 2);
+ * assert(e.is(error::UNEXPECTED_END, error::STD) && rest == "\x02");    // the third has not arrived yet
+ * ```
+ */
+(Str, Str, Error) cut_delimited(Str stream) {
+    const char *first = stream.data ?? "";    // a null pointer takes no offset, not even 0
+    const char *end = first + stream.len;
+    const char *start, uint64_t len = wire::read_varint(first, end);
+
+    if (start == nullptr) {    // a varint of fewer than 10 bytes is only wrong when it is cut off
+        int32_t code = stream.len < wire::MAX_VARINT ? error::UNEXPECTED_END : error::INVALID_SYNTAX;
+
+        return "", stream, error::from_std(code);
+    }
+
+    if (len > INT32_MAX) {
+        return "", stream, error::from_std(error::OUT_OF_RANGE);
+    }
+
+    size_t left = (size_t)(end - start);
+
+    if (len > left) {
+        return "", stream, error::from_std(error::UNEXPECTED_END);
+    }
+
+    return (Str){ start, len }, (Str){ start + len, left - len }, (Error){};
+}
