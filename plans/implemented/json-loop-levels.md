@@ -277,3 +277,22 @@ All cases are unit tests in `json_test.cove`.
 
 [^cost]: Release profile, the best of 9 interleaved rounds, Ryzen 9 7900, clang 20. Both sides had the shared string search of the plan `std-xml`. Against today's code, the prototype with both changes took 0.98 of the time for the four fields and 0.98 to 1.00 for all steps.
     Work that calls neither function, such as `Document::parse`, moved by up to 5% on twitter.json between the two builds, only from where the code lies in memory. So differences of a few percent mean little here.
+
+---
+
+## Implementation Notes
+
+- **`docs/performance/results.md` is unchanged.** The full `make bench-compare` run and the full `make test` are the coordinator's, as this run's rules say. The same-answer tests of `bench/compare` for JSON pass with the new loops.
+- **Size:** `lib/` grew by 13 lines of code, and by 54 lines with comments.
+- **Speed.** The time of the new code as a share of the old, on a Ryzen 9 7900 with clang 20, old and new in turn:
+
+    | Work | canada | citm_catalog | twitter | records |
+    |---|---|---|---|---|
+    | all steps of `Reader` | 1.00 | 1.00 to 1.01 | 1.01 | 0.99 to 1.00 |
+    | four fields, `skip()`, in a program of its own | | | 1.00 to 1.01 | |
+    | the same, `skip_unchecked()` | | | 1.01 | |
+
+- **The four-fields rows of `bench/compare` were 2 to 3% slower,** by the medians of 11 and 13 runs. The fastest runs of `skip()` were 3% slower in one series and 4% in the other, which passes the plan's limit of 3%. With `-falign-functions=64` on both sides, the shares were 0.99 and 1.00. So the difference comes from where the code lies in memory. `key()` has one compare more, and is inlined no differently.
+- **`gnu::cold` gained about 1% here,** less than the 2 to 5% of the prototype. The comment on `_return_to` says 1 to 5%.
+- **`depth` has a doc comment of its own** above the field, since its rules do not fit on one line. `cove fmt` then aligned the comments of the fields before it anew.
+- **Hover on `key` and `depth` in VS Code was not looked at.** The run had no editor. The doc-comment layout check and the API reference show their texts.

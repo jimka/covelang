@@ -14,7 +14,7 @@
  *     json::Reader r = json::Reader::over(text);
  *     json::int64_t port = 80;
  *
- *     for (r.enter_object(); r.key();) {
+ *     for (json::size_t top = r.enter_object(); r.key(top);) {
  *         port = r.is("port") ? r.take_int() : port;
  *     }
  *
@@ -101,23 +101,25 @@ enum _State : uint8_t {
  * cannot tell a broken document from a short one. A reader checks everything that JSON's grammar asks for, but not
  * whether an object has a key twice, which `tree::Document` does.
  *
- * An object or array that the program has entered must be read to its end, until `key()` or `item()` gives false. To
- * leave its loop early, first read its rest with `while (r.key()) {}` or `while (r.item()) {}`; a loop that is just
- * left makes the loop around it go on inside the inner object or array.
+ * `enter_object()` and `enter_array()` return the level that they opened: the number of objects and arrays that are
+ * open, the new one included. `key(level)` and `item(level)` take it. So a program may leave a loop at any time. The
+ * loop around it names its own level, and the reader first reads and checks what is left of the deeper ones.
  *
  * Example:
  * ```cove
  * import std::json { Reader };
  * import std::libc::assert;
- * import std::types { int64_t };
+ * import std::types { size_t, int64_t };
  *
  * Reader r = Reader::over("{\"sizes\": [2, 3, 5], \"unit\": \"cm\"}");
  * int64_t sum = 0;
- * r.enter_object();
+ * size_t top = r.enter_object();
  *
- * while (r.key()) {
- *     if (r.is("sizes") && r.enter_array()) {
- *         while (r.item()) {
+ * while (r.key(top)) {
+ *     if (r.is("sizes")) {
+ *         size_t sizes = r.enter_array();
+ *
+ *         while (r.item(sizes)) {
  *             sum += r.take_int();
  *         }
  *     }
@@ -128,12 +130,18 @@ enum _State : uint8_t {
  * ```
  */
 struct Reader {
-    Str raw;                              // the last key, string, number or word as it stands in the text, no quotes
-    Kind kind;                            // what the last step read
-    bool escaped;                         // whether `raw` holds escapes
-    bool _in_object;                      // whether the innermost open level is an object
-    _State _state;                        // what the next step may find
-    uint32_t _depth;                      // the open objects and arrays
+    Str raw;            // the last key, string, number or word as it stands in the text, no quotes
+    Kind kind;          // what the last step read
+    bool escaped;       // whether `raw` holds escapes
+    bool _in_object;    // whether the innermost open level is an object
+    _State _state;      // what the next step may find
+    /**
+     * The number of objects and arrays that are open. Right after a step that gave `OBJECT` or `ARRAY` it is that one's
+     * level, which a program that reads with `next()` keeps in a variable for `key(level)` or `item(level)`. Do not
+     * pass `depth` itself: it always names the innermost one, also when the program has left that one's loop.
+     */
+    uint32_t depth;
+
     const char *_at;                      // the next byte to read; after a failure the byte of the error
     const char *_end;                     // the text's end; after a failure `_at`, so that every step ends at once
     const char *_text;                    // the text's start
@@ -303,15 +311,15 @@ impl Reader {
      * A compare, a load, a few bit operations and five stores.
      */
     inline Kind _push(const char *p, bool object) {
-        if (self._depth == MAX_DEPTH) {
+        if (self.depth == MAX_DEPTH) {
             return self._fail(error::TOO_DEEP, p);
         }
 
-        uint32_t level = self._depth;
+        uint32_t level = self.depth;
         uint64_t bit = (uint64_t)1 << level % 64;    // 64: the bits of a word, here and below
         uint64_t word = self._objects[level / 64];
         self._objects[level / 64] = self._in_object ? word | bit : word & ~bit;
-        self._depth = level + 1;
+        self.depth = level + 1;
         self._in_object = object;
         self._state = object ? _FIRST_KEY : _FIRST_VALUE;
         self._at = p + 1;
@@ -333,8 +341,8 @@ impl Reader {
      */
     inline Kind _pop(const char *p) {
         Kind k = self._in_object ? OBJECT_END : ARRAY_END;
-        uint32_t level = self._depth - 1;
-        self._depth = level;
+        uint32_t level = self.depth - 1;
+        self.depth = level;
         self._in_object = (self._objects[level / 64] >> level % 64 & 1) != 0;
         self._state = _AFTER;
         self._at = p + 1;
@@ -552,7 +560,7 @@ impl Reader {
             return k;
         }
         default: {    // _AFTER
-            if (p >= end && self._depth == 0) {
+            if (p >= end && self.depth == 0) {
                 self._at = p;
                 self.raw = "";
                 self.escaped = false;
@@ -560,7 +568,7 @@ impl Reader {
                 return END;
             }
 
-            if (p >= end || self._depth == 0) {
+            if (p >= end || self.depth == 0) {
                 return self._unexpected(p);
             }
 
@@ -620,12 +628,12 @@ impl Reader {
     }
 
     /**
-     * Reads the start of the next value, which must be an object. Its members are then read with `key()`, until that
-     * gives false. An object that is entered must be read to its end: leaving its loop early makes the loop around it
-     * go on inside this object. To leave early, first read the rest with `while (r.key()) {}`.
+     * Reads the start of the next value, which must be an object, and gives its level. `key(level)` then reads its
+     * members. The loop over them may be left at any time.
      *
      * Returns:
-     * - `bool`: whether an object was entered; false keeps `WRONG_TYPE` for another value, or the text's own error.
+     * - `size_t`: the object's level, from 1 on; 0 on an error, which the reader keeps: `WRONG_TYPE` for another value,
+     *   or the text's own error.
      *
      * Cost:
      * A `next()` and a compare.
@@ -634,46 +642,45 @@ impl Reader {
      * ```cove
      * import std::json { Reader };
      * import std::libc::assert;
-     * import std::types { int64_t };
+     * import std::types { size_t };
      *
-     * // The first job that is done. Its loop is left early, and the outer one goes on after it.
+     * // Counts the jobs that are done. Each job's loop is left early, and the outer one goes on with the next job.
      * Reader r = Reader::over("[{\"done\": true, \"id\": 4}, {\"done\": false, \"id\": 5}]");
-     * int64_t jobs = 0;
-     * r.enter_array();
+     * size_t done = 0;
+     * size_t jobs = r.enter_array();
      *
-     * while (r.item()) {
-     *     r.enter_object();
-     *     jobs++;
+     * while (r.item(jobs)) {
+     *     size_t job = r.enter_object();
      *
-     *     while (r.key()) {
-     *         if (r.is("done") && r.take_bool()) {
-     *             while (r.key()) {}    // the rest of this object
+     *     while (r.key(job)) {
+     *         if (r.is("done")) {
+     *             done += r.take_bool();
      *             break;
      *         }
      *     }
      * }
      *
      * json::Error e = r.finish();
-     * assert(!e.failed() && jobs == 2);
+     * assert(!e.failed() && done == 1);
      * ```
      */
-    [[discardable]] bool enter_object() {
+    [[discardable]] size_t enter_object() {
         if (self.next() != OBJECT) {
             self._refuse();
 
-            return false;
+            return 0;
         }
 
-        return true;
+        return self.depth;
     }
 
     /**
-     * Reads the start of the next value, which must be an array. Its items are then read after `item()`, until that
-     * gives false. An array that is entered must be read to its end: leaving its loop early makes the loop around it go
-     * on inside this array. To leave early, first read the rest with `while (r.item()) {}`.
+     * Reads the start of the next value, which must be an array, and gives its level. Its items are then read after
+     * `item(level)`. The loop over them may be left at any time.
      *
      * Returns:
-     * - `bool`: whether an array was entered; false keeps `WRONG_TYPE` for another value, or the text's own error.
+     * - `size_t`: the array's level, from 1 on; 0 on an error, which the reader keeps: `WRONG_TYPE` for another value,
+     *   or the text's own error.
      *
      * Cost:
      * A `next()` and a compare.
@@ -683,66 +690,97 @@ impl Reader {
      * import std::error;
      * import std::json { Reader };
      * import std::libc::assert;
+     * import std::types { size_t };
      *
      * Reader r = Reader::over("[[1, 2], [], 3]");
-     * r.enter_array();
-     * assert(r.item() && r.enter_array());
+     * size_t rows = r.enter_array();
+     * assert(rows == 1 && r.item(rows));
      *
-     * while (r.item()) {}    // the rest of the inner array
+     * size_t row = r.enter_array();
+     * assert(row == 2 && r.item(row));
      *
-     * assert(r.item() && r.enter_array() && !r.item());
-     * assert(r.item() && !r.enter_array());    // 3 is no array
+     * assert(r.item(rows) && r.enter_array() == 2);    // the rest of the first row is read first
+     * assert(r.item(rows) && r.enter_array() == 0);    // 3 is no array
      *
      * json::Error e = r.finish();
      * assert(e.is(error::WRONG_TYPE, error::STD) && r.offset() == 13);
      * ```
      */
-    [[discardable]] bool enter_array() {
+    [[discardable]] size_t enter_array() {
         if (self.next() != ARRAY) {
             self._refuse();
 
-            return false;
+            return 0;
         }
 
-        return true;
+        return self.depth;
     }
 
     /**
-     * Ends the reading after a `key()` outside an object or an `item()` outside an array, a mistake of the program that
-     * fails an `assert`; a build without asserts keeps `WRONG_TYPE`. After an error it does nothing.
+     * Reads what is left of the objects and arrays that are open inside `level`, and checks it.
+     *
+     * Parameters:
+     * - `level`: a level that is not the innermost open one; 0, or one that is not open, reads nothing.
+     *
+     * Returns:
+     * - `bool`: whether `level` is now the innermost open one; false for a level that is not open, and on an error.
      *
      * Cost:
-     * A compare, an `assert` and what `_fail` costs.
+     * A `next()` for each key, value and bracket left in them.
      */
-    [[gnu::cold, gnu::noinline]] void _misplaced() {
-        // An inner object or array whose loop was left early is the usual reason; see enter_object.
+    [[gnu::cold, gnu::noinline]] bool _return_to(size_t level) {
+        // `cold` marks the branch to this in key() and item() as rare. Without it their loops ran 1 to 5% slower.
+        while (level != 0 && self.depth > level && self.next() != END) {}
+
+        return level != 0 && self.depth == level;
+    }
+
+    /**
+     * Ends the reading after a `key()` for an array's level or an `item()` for an object's, a mistake of the program
+     * that fails an `assert`; a build without asserts keeps `WRONG_TYPE`. After an error it does nothing.
+     *
+     * Parameters:
+     * - `level`: the level that was asked for; 0, which a failed `enter_` function gives, is no mistake.
+     *
+     * Cost:
+     * Two compares, an `assert` and what `_fail` costs.
+     */
+    [[gnu::cold, gnu::noinline]] void _misplaced(size_t level) {
+        if (level == 0) {
+            return;
+        }
+
         assert(self._error.failed() && "key() is for a member of an object, and item() for an item of an array");
         self._fail(error::WRONG_TYPE, self._at);
     }
 
     /**
-     * Reads the next key of the object that was entered last. It first skips the value of the key before, checked as
-     * `skip()` checks it, if the program has not read it. An object must be read until this gives false: a loop left
-     * early makes the loop around it go on inside this object. Before leaving, read the rest: `while (r.key()) {}`.
+     * Reads the next key of the object at `level`. It first reads and checks what the program left: the rest of the
+     * objects and arrays inside that object, and the value of the key before.
+     *
+     * Parameters:
+     * - `level`: what `enter_object()` gave, or `depth` right after an `OBJECT`. Once the object has ended, a later
+     *   one may have the same level, so use it only in the loop over its own object.
      *
      * Returns:
-     * - `bool`: true with the key in `raw`; false at the object's end, which it reads, and on an error. Outside an
-     *   object it fails an `assert`; without asserts it keeps `WRONG_TYPE` and gives false.
+     * - `bool`: true with the key in `raw`; false at the object's end, which it reads, and on an error. A level that is
+     *   not open, 0 included, gives false, reads nothing and adds no error. An array's level fails an `assert`; without
+     *   asserts it keeps `WRONG_TYPE` and gives false.
      *
      * Cost:
-     * A `next()`, and a `skip()` for a value that was not read.
+     * A compare and a `next()`, and a `next()` for each key, value and bracket that the program left.
      *
      * Example:
      * ```cove
      * import std::json { Reader };
      * import std::libc::assert;
-     * import std::types { int64_t };
+     * import std::types { size_t, int64_t };
      *
      * Reader r = Reader::over("{\"tags\": [\"a\", \"b\"], \"width\": 80}");
      * int64_t width = 0;
-     * r.enter_object();
+     * size_t top = r.enter_object();
      *
-     * while (r.key()) {
+     * while (r.key(top)) {
      *     if (r.is("width")) {
      *         width = r.take_int();
      *     }
@@ -752,9 +790,13 @@ impl Reader {
      * assert(!e.failed() && width == 80);
      * ```
      */
-    bool key() {
+    bool key(size_t level) {
+        if (self.depth != level && !self._return_to(level)) {
+            return false;
+        }
+
         if (!self._in_object) {
-            self._misplaced();
+            self._misplaced(level);
 
             return false;
         }
@@ -767,17 +809,20 @@ impl Reader {
     }
 
     /**
-     * Whether the array that was entered last has another item, which is then the next value. It first skips the item
-     * before, checked as `skip()` checks it, if the program has not read it. An array must be read until this gives
-     * false: a loop left early makes the loop around it go on inside this array. Before leaving, read the rest:
-     * `while (r.item()) {}`.
+     * Whether the array at `level` has another item, which is then the next value. It first reads and checks what the
+     * program left: the rest of the objects and arrays inside that array, and the item before.
+     *
+     * Parameters:
+     * - `level`: what `enter_array()` gave, or `depth` right after an `ARRAY`. Once the array has ended, a later one
+     *   may have the same level, so use it only in the loop over its own array.
      *
      * Returns:
      * - `bool`: true when an item must come next, which the next read checks; false at the array's end, which it reads,
-     *   and on an error. Outside an array it fails an `assert`; without asserts it keeps `WRONG_TYPE` and gives false.
+     *   and on an error. A level that is not open, 0 included, gives false, reads nothing and adds no error. An
+     *   object's level fails an `assert`; without asserts it keeps `WRONG_TYPE` and gives false.
      *
      * Cost:
-     * A few compares and a store, and a `skip()` for an item that was not read.
+     * A few compares and a store, and a `next()` for each key, value and bracket that the program left.
      *
      * Example:
      * ```cove
@@ -787,9 +832,9 @@ impl Reader {
      *
      * Reader r = Reader::over("[1, [2, 3], {}]");
      * size_t items = 0;
-     * r.enter_array();
+     * size_t array = r.enter_array();
      *
-     * while (r.item()) {
+     * while (r.item(array)) {
      *     items++;    // the item itself is not read, so the next call skips it
      * }
      *
@@ -797,9 +842,13 @@ impl Reader {
      * assert(!e.failed() && items == 3);
      * ```
      */
-    bool item() {
-        if (self._in_object || self._depth == 0) {
-            self._misplaced();
+    bool item(size_t level) {
+        if (self.depth != level && !self._return_to(level)) {
+            return false;
+        }
+
+        if (self._in_object || level == 0) {
+            self._misplaced(level);
 
             return false;
         }
@@ -852,13 +901,13 @@ impl Reader {
      * ```cove
      * import std::json { Reader };
      * import std::libc::assert;
-     * import std::types { int64_t };
+     * import std::types { size_t, int64_t };
      *
      * Reader r = Reader::over("[7, null]");
      * int64_t scores[2] = { -1, -1 };    // -1: no score
-     * r.enter_array();
+     * size_t array = r.enter_array();
      *
-     * for (int i = 0; i < 2 && r.item(); i++) {
+     * for (int i = 0; i < 2 && r.item(array); i++) {
      *     scores[i] = r.take_null() ? -1 : r.take_int();
      * }
      *
@@ -1114,11 +1163,12 @@ impl Reader {
      * ```cove
      * import std::json { Reader };
      * import std::libc::assert;
+     * import std::types { size_t };
      *
      * Reader r = Reader::over("[59.33, 18]");
-     * r.enter_array();
-     * double latitude = r.item() ? r.take_double() : 0;
-     * double longitude = r.item() ? r.take_double() : 0;    // an integer is a number too
+     * size_t place = r.enter_array();
+     * double latitude = r.item(place) ? r.take_double() : 0;
+     * double longitude = r.item(place) ? r.take_double() : 0;    // an integer is a number too
      *
      * assert(latitude == 59.33 && longitude == 18.0);
      * ```
@@ -1145,11 +1195,12 @@ impl Reader {
      * import std::error;
      * import std::json { Reader };
      * import std::libc::assert;
+     * import std::types { size_t };
      *
      * Reader r = Reader::over("[true, 1]");
-     * r.enter_array();
-     * bool first = r.item() && r.take_bool();
-     * bool second = r.item() && r.take_bool();
+     * size_t array = r.enter_array();
+     * bool first = r.item(array) && r.take_bool();
+     * bool second = r.item(array) && r.take_bool();
      * json::Error e = r.finish();
      *
      * assert(first && !second);
@@ -1209,9 +1260,9 @@ impl Reader {
      * A `next()` for each key, value and bracket left in it.
      */
     void _skip_rest() {
-        uint32_t depth = self._depth;
+        uint32_t depth = self.depth;
 
-        while (self._depth >= depth && self.next() != END) {}
+        while (self.depth >= depth && self.next() != END) {}
     }
 
     /**
@@ -1228,12 +1279,13 @@ impl Reader {
      * ```cove
      * import std::json { Reader };
      * import std::libc::assert;
+     * import std::types { size_t };
      *
      * Reader r = Reader::over("{\"id\": 1, \"params\": [1, {\"x\": 2}]}");
      * json::Str params = "";
-     * r.enter_object();
+     * size_t top = r.enter_object();
      *
-     * while (r.key()) {
+     * while (r.key(top)) {
      *     params = r.is("params") ? r.skip() : params;    // kept for whoever knows what `id` 1 takes
      * }
      *
@@ -1423,14 +1475,15 @@ impl Reader {
      * import std::json { Reader };
      * import std::libc::assert;
      * import std::mem::arena { Arena };
+     * import std::types { size_t };
      *
      * Arena arena, arena::Error e = Arena::reserve(1 << 20);
      * defer arena.release();
      * assert(!e.failed());
      *
      * Reader r = Reader::over("{\"a\\/b\": 1}");
-     * r.enter_object();
-     * assert(r.key() && r.text(&arena) == "a/b");
+     * size_t top = r.enter_object();
+     * assert(r.key(top) && r.text(&arena) == "a/b");
      * ```
      */
     Str text(Arena *arena) const {
@@ -1460,13 +1513,14 @@ impl Reader {
      * import std::json { Reader };
      * import std::libc::assert;
      * import std::string { Builder };
+     * import std::types { size_t };
      *
      * Builder names = {};
      * defer names.free();
      * Reader r = Reader::over("[\"ada\", \"g\\u00f6del\"]");
-     * r.enter_array();
+     * size_t array = r.enter_array();
      *
-     * while (r.item() && r.next() == json::STRING) {
+     * while (r.item(array) && r.next() == json::STRING) {
      *     r.append_to(&names);
      *     names.append_byte(';');
      * }
@@ -1502,11 +1556,11 @@ impl Reader {
      * import std::error;
      * import std::json { Reader };
      * import std::libc::assert;
-     * import std::types { int64_t };
+     * import std::types { size_t, int64_t };
      *
      * Reader r = Reader::over("{\"id\": 7, \"body\": [1, 2");
-     * r.enter_object();
-     * int64_t id = r.key() && r.is("id") ? r.take_int() : 0;
+     * size_t top = r.enter_object();
+     * int64_t id = r.key(top) && r.is("id") ? r.take_int() : 0;
      * json::Error so_far = r.error();
      * assert(!so_far.failed() && id == 7);
      *
