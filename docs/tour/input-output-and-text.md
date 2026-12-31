@@ -34,9 +34,9 @@ Each function that can fail returns its values, then an `io::Error` ([std::error
 ```cove
 json::Reader r = json::Reader::over(text);
 int64_t port = 80;
-r.enter_object();
+size_t top = r.enter_object();
 
-while (r.key()) {
+while (r.key(top)) {
     if (r.is("port")) {
         port = r.take_int();
     }

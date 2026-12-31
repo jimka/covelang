@@ -18,9 +18,11 @@ the price, and the guide says so.
 not read, so an old program reads a new document. If the program had to skip by hand, a forgotten call would read the
 next key as a value.
 
-**An object that is entered is read to its end.** `key()` works on the innermost open object. It cannot know that the
-program has left that object's loop, since the reader holds no loop, only a place. A loop object for each level would
-know, and would cost the program a name and a value per level.
+**A loop names its level.** The reader holds a place in the text, and does not know which loop asks for the next key.
+Without a level, a program that left an inner object's loop with a `break` went on inside that object. In
+`{"a": {"x": 1, "port": 2}, "port": 80}`, leaving `a` after `x` gave port 2 and no error. With `key(level)` it gives 80,
+since the reader first reads what is left of `a`. The price is one name per loop, also in a program with one flat
+object. A default level would save the name and keep the wrong value, for every program whose author did not know of it.
 
 **The tree is built directly.** The two parts share the code that reads strings, numbers, spaces and escapes. What may
 follow what is written twice, once in each. A tree built over the reader's steps took 1.2 to 1.7 times as long. A test
@@ -80,6 +82,8 @@ each level it may nest.
 - Binding yyjson, as `std::text::simdutf` binds simdutf: std's own tree comes close enough. A binding would need the
   library installed wherever a program is built.
 - One parser for both parts: the direct tree is up to 1.7 times as fast.
+- A loop object for each level, such as an iterator that `enter_object()` returns. The number does the same with less
+  code.
 - Callbacks for each value: the program's state would move out of its local variables into a struct.
 - A `Result` after every step, or a test the program must write: the kept error reads better, and costs one load at the
   end.

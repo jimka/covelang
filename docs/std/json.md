@@ -38,9 +38,9 @@ struct Config {
 (Config, json::Error) read_config(Str text, Arena *arena) {
     Config config = { .host = "localhost", .port = 80 };
     Reader r = Reader::over(text);
-    r.enter_object();
+    size_t top = r.enter_object();
 
-    while (r.key()) {
+    while (r.key(top)) {
         if (r.is("host")) {
             config.host = r.take_text(arena);
         } else if (r.is("port")) {
@@ -175,39 +175,34 @@ Most programs know what they expect, and use the functions on top of `next()`:
 
 | Function | What it does |
 | --- | --- |
-| `enter_object()`, `enter_array()` | reads an opening bracket; any other value is `WRONG_TYPE` |
-| `key()` | reads the next key; false at the object's end |
-| `item()` | says whether the array has another item; false at its end |
+| `enter_object()`, `enter_array()` | reads an opening bracket and gives its level; any other value is `WRONG_TYPE`, and gives 0 |
+| `key(level)` | reads the next key of the object at that level; false at its end |
+| `item(level)` | says whether the array at that level has another item; false at its end |
 | `is(text)` | compares the last key or string, decoded |
 | `take_int()`, `take_uint()`, `take_double()`, `take_bool()`, `take_text(&arena)` | reads a value of that type; any other is `WRONG_TYPE` |
 | `take_null()` | reads the next value if it is `null`, and else leaves it |
 | `skip()`, `skip_unchecked()` | reads the next value, whatever it is, and gives its text |
 
-`key()` and `item()` first skip the value before, if the program did not read it. So a loop needs no `else` for the keys
-that it does not know.
+Each loop keeps the level of its object or array in a variable. A `for` keeps the name inside the loop:
+`for (size_t row = r.enter_object(); r.key(row);) { … }`.
 
-Four rules keep a program right:
+`key()` and `item()` first skip the value before, if the program did not read it. So a loop needs no `else` for the keys
+that it does not know. They also read the rest of an inner object or array whose loop was
+[left early](#leaving-a-loop-early).
+
+Three rules keep a program right:
 
 - **Call `finish()`.** After an error, `key()` and `item()` give false and each `take_` function gives a zero value. So
   a broken document looks like a short one until the program asks. `finish()` also reads what is left, and finds an
   error there. A program that does not want to read the rest calls `error()` instead.
-- **Read an object or array that you entered to its end.** [Leaving a loop early](#leaving-a-loop-early) shows how to
-  stop before that.
 - **Look for repeated keys yourself, if they matter.** The reader does not find them: `{"port": 1, "port": 2}` gives
   both, and the loop above keeps the last. `Document` finds them.
 - **Keep the text.** Every view that the reader gives points into it.
 
 ## Leaving a loop early
 
-A reader has one place in the text. When a program leaves an object's loop with a `break`, that place is still inside
-the object, and the loop around it goes on in there:
-
-- A loop over an object's keys inside another object's loop: the outer loop gets the inner keys as its own, ends
-  where the inner object ends, and reports nothing.
-- An object in an array, or an array in an object: the outer `item()` or `key()` fails an `assert`. A build without
-  asserts keeps `WRONG_TYPE`.
-
-So read the rest before the `break`, with a loop that does nothing:
+A program may leave the loop over an object or array at any time, with a `break` or without reading anything. The loop
+around it goes on with its own next key or item. This program stops at the tag that it looks for:
 
 ```cove
 // first_open.cove
@@ -216,23 +211,23 @@ import std::json { Reader };
 
 int main() {
     Reader r = Reader::over("[{\"tags\": [\"old\", \"open\", \"big\"], \"id\": 4}, {\"tags\": [], \"id\": 5}]");
-    r.enter_array();
+    size_t issues = r.enter_array();
 
-    while (r.item()) {
+    while (r.item(issues)) {
         json::int64_t id = 0;
         bool open = false;
-        r.enter_object();
+        size_t issue = r.enter_object();
 
-        while (r.key()) {
+        while (r.key(issue)) {
             if (r.is("id")) {
                 id = r.take_int();
-            } else if (r.is("tags") && r.enter_array()) {
-                while (r.item()) {
+            } else if (r.is("tags")) {
+                size_t tags = r.enter_array();
+
+                while (r.item(tags)) {
                     if (r.next() == json::STRING && r.is("open")) {
                         open = true;
-
-                        while (r.item()) {}    // the rest of the tags
-                        break;
+                        break;    // the next key(issue) reads the rest of the tags
                     }
                 }
             }
@@ -252,8 +247,25 @@ It prints:
 5 is closed
 ```
 
-The rest of an object is read with `while (r.key()) {}`. To stop reading the whole document, no such loop is needed:
-`finish()` reads what is left from any place.
+A reader has one place in the text, and does not know which loop asks. The level tells it. A level is the number of
+objects and arrays that are open, the new one included: here the outer array is at level 1, each object at 2 and its
+tags at 3. `key(level)` and `item(level)` compare it with what is open:
+
+| The level | What happens |
+| --- | --- |
+| the innermost open one | the next key or item is looked for |
+| open, with deeper ones inside | the rest of the deeper ones is read and checked first |
+| not open, or 0 | false; nothing is read, and no error is added |
+| an array's for `key()`, an object's for `item()` | an `assert` fails; without asserts, `WRONG_TYPE` is kept |
+
+- An error in a part that the program left is kept, and `finish()` returns it.
+- A failed `enter_object()` or `enter_array()` keeps its error and gives 0, so the loop over it ends at once.
+- Use a level only in the loop over its own object or array. A later one at the same depth has the same level.
+- After a step of `next()` that gave `OBJECT` or `ARRAY`, `r.depth` is the level: `size_t level = r.depth;`. Keep it in
+  a variable. `r.key(r.depth)` always asks for the innermost object, also when the program has left that object's loop.
+
+Reading the rest of a large array takes as long as its length. To stop reading the whole document, call `finish()`,
+which reads what is left once, or `error()`, which reads nothing.
 
 ## Text and escapes
 
@@ -517,7 +529,7 @@ To write such lines, give each document a `Writer` of its own over one builder, 
 - **Comments, trailing commas, `NaN` and single quotes.** They are not JSON, and are errors.
 - **A byte order mark.** It is `INVALID_SYNTAX` at the first byte.
 - **Changing a tree.** A program writes changed output with `Writer`.
-- **Filling a struct by its fields' names.** The loop over `key()` is that code.
+- **Filling a struct by its fields' names.** The loop over `key(level)` is that code.
 
 [The rationale](../rationale/json.md) gives the reasons and the measurements.
 [The reference](../api/std/json.md) lists every function with its cost, and
