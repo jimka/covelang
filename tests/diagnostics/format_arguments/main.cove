@@ -140,6 +140,11 @@ void reached(int i, char *v, char *buffer, Log *log, Builder *text) {
     syslog(LOG_INFO, "%m %d", i);
     syslog(LOG_INFO, "%d", i, i);
 
+    (void)traced("%s", i);
+    (void)traced("%d", i);
+    (void)traced("%d", i, i);
+    (void)traced_at("%d", i);
+
     tagged("t", "%s", i);
     tagged("t", "%d", i);
     tagged("t", "%d", i, i);
