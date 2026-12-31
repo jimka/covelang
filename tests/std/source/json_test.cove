@@ -13,7 +13,7 @@ import std::json {
 };
 import std::fs;
 import std::io;
-import std::json::tree { Document };
+import std::json::tree { Document, Member, Value };
 import std::mem;
 import std::mem::arena { Arena };
 import std::string { Str, String, Builder };
@@ -247,9 +247,9 @@ static void check_text(Str quoted, Str decoded) {
 static int64_t read_some(Str text, Str wanted, Builder *keys) {
     Reader r = Reader::over(text);
     int64_t sum = 0;
-    r.enter_object();
+    size_t object = r.enter_object();
 
-    while (r.key()) {
+    while (r.key(object)) {
         r.append_to(keys);
 
         if (wanted.contains(r.raw)) {
@@ -282,9 +282,9 @@ static int64_t read_some(Str text, Str wanted, Builder *keys) {
 static size_t count_items(Str text) {
     Reader r = Reader::over(text);
     size_t items = 0;
-    r.enter_array();
+    size_t array = r.enter_array();
 
-    while (r.item()) {
+    while (r.item(array)) {
         items++;
     }
 
@@ -301,72 +301,362 @@ static size_t count_items(Str text) {
     test::equal<size_t>(count_items("[ \"]\" , [1,2] , 3 ]"), 3);
 }
 
-[[test]] void the_rest_of_a_loop_is_read_before_it_is_left() {
-    Reader r = Reader::over("[{\"a\": [1, 2, 3], \"b\": 1}, {\"a\": [4, 5], \"b\": 2}]");
-    int64_t firsts = 0;
-    size_t objects = 0;
-    r.enter_array();
+[[test]] void an_inner_object_left_early_keeps_its_keys_to_itself() {
+    Reader r = Reader::over("{\"a\": {\"x\": 1, \"port\": 2}, \"port\": 80}");
+    int64_t port = 0;
+    size_t top = r.enter_object();
 
-    while (r.item()) {
-        objects++;
-        r.enter_object();
+    while (r.key(top)) {
+        if (r.is("a")) {
+            size_t a = r.enter_object();
 
-        while (r.key()) {
-            r.enter_array();
-            test::check(r.item());
-            firsts += r.take_int();
-
-            while (r.item()) {}
-
-            while (r.key()) {}
-
-            break;
+            while (r.key(a)) {
+                if (r.is("x")) {
+                    break;
+                }
+            }
+        } else if (r.is("port")) {
+            port = r.take_int();
         }
     }
 
     test::succeeded(r.finish());
-    test::check(objects == 2 && firsts == 5);
+    test::equal<int64_t>(port, 80);
 }
 
-// The outer loop goes on inside the inner object, and item() can tell, since an object is open.
-[[test]] void item_inside_an_object_is_refused() {
-    Reader r = Reader::over("[{\"a\": 1, \"b\": 2}, 3]");
-    r.enter_array();
-    test::check(r.item());
-    r.enter_object();
-    test::check(r.key());
+[[test]] void each_object_of_an_array_may_be_left_early() {
+    Reader r = Reader::over("[{\"done\": true, \"id\": 4}, {\"done\": false, \"id\": 5}]");
+    size_t objects = 0;
+    size_t all = r.enter_array();
+
+    while (r.item(all)) {
+        objects++;
+        size_t object = r.enter_object();
+
+        while (r.key(object)) {
+            if (r.is("done")) {
+                break;
+            }
+        }
+    }
+
+    test::succeeded(r.finish());
+    test::equal<size_t>(objects, 2);
+}
+
+/** How leaves_every_loop leaves the loop over an inner object or array. */
+enum Leave {
+    BEFORE_THE_FIRST,    // before its first key or item
+    BEFORE_A_VALUE,      // after a key or item whose value was not read
+    AFTER_A_VALUE,       // after a value that was read
+    TWO_LEVELS_DOWN,     // inside its first value, whose loop is left too
+    LEAVE_COUNT,
+}
+
+/** Enters an object or an array, and gives its level. */
+static size_t enter(Reader *r, bool object) {
+    return object ? r.enter_object() : r.enter_array();
+}
+
+/** Whether the object or array at `level` has another key or item, which is then read. */
+static bool advance(Reader *r, size_t level, bool object) {
+    return object ? r.key(level) : r.item(level);
+}
+
+/** Enters the next value, an object or an array, and leaves it as `how` says. */
+static void enter_and_leave(Reader *r, bool object, Leave how) {
+    size_t level = enter(r, object);
+    test::equal<size_t>(level, 2);
+
+    if (how == BEFORE_THE_FIRST) {
+        return;
+    }
+
+    test::check(advance(r, level, object));
+
+    if (how == AFTER_A_VALUE) {
+        r.skip();
+    } else if (how == TWO_LEVELS_DOWN) {
+        size_t deeper = enter(r, !object);    // the first value of each of leaves_every_loop's is of the other kind
+        test::equal<size_t>(deeper, 3);
+        test::check(advance(r, deeper, !object));
+    }
+}
+
+[[test]] void leaves_every_loop() {
+    Builder text = {};
+    defer text.free();
+
+    for (int cell = 0; cell < 4 * LEAVE_COUNT; cell++) {    // 4: an outer and an inner one of two kinds each
+        bool outer = (cell & 1) != 0;
+        bool inner = (cell & 2) != 0;
+        Leave how = (Leave)(cell / 4);
+        Str value = inner ? "{\"k\": [1, {\"k\": 2}], \"x\": 3}" : "[{\"k\": 1, \"x\": [2]}, 3]";
+        text.clear();
+        text.append(outer ? "{\"a\": " : "[");
+        text.append(value);
+        text.append(outer ? ", \"b\": " : ", ");
+        text.append(value);
+        text.append(outer ? ", \"c\": 7}" : ", 7]");
+
+        Str copy = exact_copy(text.as_str());
+        defer drop(copy);
+        Str keys = "abc";
+        Reader r = Reader::over(copy);
+        size_t top = enter(&r, outer);
+
+        for (size_t i = 0; i < 3; i++) {
+            test::checkf(advance(&r, top, outer), "cell %d ended after %zu", cell, i);
+            test::checkf(!outer || r.is(keys.slice(i, i + 1)), "cell %d: another key %zu", cell, i);
+
+            if (i < 2) {
+                enter_and_leave(&r, inner, how);
+            } else {
+                test::equal<int64_t>(r.take_int(), 7);
+            }
+        }
+
+        test::check(!advance(&r, top, outer));
+        check_end(&r, r.finish(), 0, copy.len, copy);
+    }
+}
+
+[[test]] void a_level_that_has_ended_reads_nothing() {
+    Reader r = Reader::over("{\"a\": {\"x\": 1}, \"b\": [2]}");
+    size_t top = r.enter_object();
+    test::check(top == 1 && r.key(top));
+    size_t a = r.enter_object();
+    test::check(a == 2 && r.key(a) && r.take_int() == 1 && !r.key(a));
+
+    size_t after = r.offset();
+    test::check(!r.key(a) && !r.key(a) && !r.item(a));
+    test::equal<size_t>(r.offset(), after);
+
+    test::check(r.key(top) && r.is("b"));    // the inner object has ended by itself
+    size_t b = r.enter_array();
+    test::check(b == 2 && r.item(b) && r.take_int() == 2 && !r.item(b));
+    test::check(!r.key(top));
+
+    after = r.offset();
+    test::check(!r.key(top) && !r.item(top) && !r.key(json::MAX_DEPTH + 1));
+    test::equal<size_t>(r.offset(), after);
+    test::succeeded(r.finish());
+}
+
+[[test]] void a_level_that_was_never_opened_reads_nothing() {
+    Reader r = Reader::over("{\"a\": 1}");
+    test::check(!r.key(0) && !r.item(0) && !r.key(1) && !r.item(1));
+    test::check(r.offset() == 0 && r.depth == 0);
+    size_t top = r.enter_object();
+    test::check(!r.key(0) && !r.item(0) && !r.key(top + 1) && !r.item(top + 1));
+    test::check(r.offset() == 1 && r.key(top) && r.is("a"));
+    test::succeeded(r.finish());
+}
+
+[[test]] void a_failed_enter_gives_no_level() {
+    Reader r = Reader::over("[3, 4]");
+    size_t top = r.enter_array();
+    test::check(r.item(top));
+    size_t object = r.enter_object();
+    test::check(object == 0 && !r.key(object) && !r.item(top));
+    check_end(&r, r.finish(), WRONG_TYPE, 1, "[3, 4]");
+
+    r = Reader::over("3");
+    object = r.enter_object();
+    test::check(object == 0 && !r.key(object) && !r.item(object));    // no level is open, and 0 is still none
+    check_end(&r, r.finish(), WRONG_TYPE, 0, "3");
+}
+
+/** Leaves the object that is the first item of `text` after its first value, and checks the error found behind it. */
+static void check_left_part(Str text, int32_t code, size_t offset) {
+    Str copy = exact_copy(text);
+    defer drop(copy);
+    Reader r = Reader::over(copy);
+    size_t top = r.enter_array();
+    test::check(r.item(top));
+    size_t object = r.enter_object();
+    test::check(r.key(object) && r.take_int() == 1);
+    test::check(!r.item(top) && !r.item(top) && !r.key(object));
+    check_end(&r, r.finish(), code, offset, text);
+}
+
+[[test]] void an_error_in_a_part_that_was_left_is_kept() {
+    check_left_part("[{\"a\": 1, \"b\": nul}, 2]", INVALID_SYNTAX, 15);
+    check_left_part("[{\"a\": 1, \"b\": [", UNEXPECTED_END, 16);
+    check_left_part("[{\"a\": 1]", INVALID_SYNTAX, 8);
+}
+
+[[test]] void depth_is_the_level_that_a_step_opened() {
+    Reader r = Reader::over("[[1, [2]], 3]");
+    test::check(r.next() == ARRAY);
+    size_t top = r.depth;
+    size_t items = 0;
+
+    while (r.item(top)) {
+        items++;
+
+        if (r.next() == ARRAY) {
+            size_t inner = r.depth;
+            test::check(inner == 2 && r.item(inner));
+        }
+    }
+
+    test::succeeded(r.finish());
+    test::equal<size_t>(items, 2);
+}
+
+[[test]] void item_of_an_object_is_refused() {
+    Reader r = Reader::over("{\"a\": 1, \"b\": 2}");
+    size_t object = r.enter_object();
+    test::check(r.key(object));
 
     if (test::debug_checks()) {
         test::expect_abort("key() is for a member of an object, and item() for an item of an array");
     }
 
-    test::check(!r.item());
+    test::check(!r.item(object));
     test::check(r.finish().is(WRONG_TYPE, STD));
 }
 
-[[test]] void key_outside_an_object_is_refused() {
+[[test]] void key_of_an_array_is_refused() {
     Reader r = Reader::over("[{\"a\": 1}]");
-    r.enter_array();
-    test::check(r.item());
+    size_t array = r.enter_array();
+    test::check(r.item(array));
 
     if (test::debug_checks()) {
         test::expect_abort("key() is for a member of an object, and item() for an item of an array");
     }
 
-    test::check(!r.key());
+    test::check(!r.key(array));
     test::check(r.finish().is(WRONG_TYPE, STD));
+}
+
+/** The next value of Marsaglia's xorshift64 below `limit`, from a state that is never 0. */
+static uint64_t random_below(uint64_t *state, uint64_t limit) {
+    *state ^= *state << 13;    // 13, 7 and 17: shifts that give the generator its full period
+    *state ^= *state >> 7;
+    *state ^= *state << 17;
+
+    return *state % limit;
+}
+
+/** Writes a random value that nests at most `levels` objects and arrays, each with at most 4 values. */
+static void write_random(Writer *w, uint64_t *state, int levels) {
+    uint64_t kind = levels == 0 ? 0 : random_below(state, 3);    // 3: a number, an object or an array
+    uint64_t len = random_below(state, 5);
+
+    if (kind == 0) {
+        w.write_uint(random_below(state, 1000));    // 1000: short numbers of different lengths
+    } else if (kind == 1) {
+        Str keys = "abcd";
+        w.begin_object();
+
+        for (uint64_t i = 0; i < len; i++) {
+            w.key(keys.slice(i, i + 1));
+            write_random(w, state, levels - 1);
+        }
+
+        w.end_object();
+    } else {
+        w.begin_array();
+
+        for (uint64_t i = 0; i < len; i++) {
+            write_random(w, state, levels - 1);
+        }
+
+        w.end_array();
+    }
+}
+
+/**
+ * Reads the next value beside the same value of the tree, and compares each key and item that it sees. It leaves
+ * values unread, and loops, at random.
+ *
+ * Parameters:
+ * - `r`: the reader, before the value.
+ * - `value`: the value in the tree.
+ * - `state`: the state of random_below.
+ *
+ * Returns:
+ * - `size_t`: the values and loops that were left.
+ */
+static size_t walk_and_leave(Reader *r, const Value *value, uint64_t *state) {
+    enum { LEAVE = 8 };    // a place in 8 is left, so that most documents lose some loops and keep some whole
+
+    if (random_below(state, LEAVE) == 0) {
+        return 1;
+    }
+
+    if (value.kind() == NUMBER) {
+        uint64_t number, _ = value.as_uint();
+        test::equal<uint64_t>(r.take_uint(), number);
+
+        return 0;
+    }
+
+    bool object = value.kind() == OBJECT;
+    size_t level = enter(r, object);
+    size_t left = 0;
+    test::check(level != 0);
+    auto members = object ? value.members() : (tree::Members){};
+    auto items = object ? (tree::Items){} : value.items();
+
+    while (random_below(state, LEAVE) != 0) {
+        const Member *m = object ? members.next() : nullptr;
+        const Value *next = object ? &m?.value : items.next();
+        test::check(advance(r, level, object) == (next != nullptr));
+
+        if (next == nullptr) {
+            return left;
+        }
+
+        if (object) {
+            Str key, _ = m.key.as_str();
+            test::check(r.is(key));
+        }
+
+        left += walk_and_leave(r, next, state);
+    }
+
+    return left + 1;
+}
+
+[[test]] void loops_left_at_random_see_what_the_tree_holds() {
+    enum { DOCUMENTS = 2000, LEVELS = 6 };    // enough for each way to leave many times, in well under a second
+
+    uint64_t state = 2026;    // any seed but 0
+    size_t left = 0;
+
+    for (uint32_t i = 0; i < DOCUMENTS; i++) {
+        Builder text = {};
+        defer text.free();
+        Writer w = Writer::over(&text, .indent = i % 3);    // without spaces, and with one and two a level
+        write_random(&w, &state, LEVELS);
+        test::succeeded(w.finish());
+
+        Str copy = exact_copy(text.as_str());
+        defer drop(copy);
+        Document doc, Error e = Document::parse(copy);
+        defer doc.free();
+        test::succeeded(e);
+        Reader r = Reader::over(copy);
+        left += walk_and_leave(&r, doc.root(), &state);
+        check_end(&r, r.finish(), 0, copy.len, copy);
+    }
+
+    test::check(left > DOCUMENTS);
 }
 
 [[test]] void take_null_reads_only_a_null() {
     Reader r = Reader::over("{\"a\": null, \"b\": 1, \"c\": [null, 2, nul]}");
     r.enter_object();
-    test::check(r.key() && r.take_null());
-    test::check(r.key() && !r.take_null());
+    test::check(r.key(1) && r.take_null());
+    test::check(r.key(1) && !r.take_null());
     test::equal<int64_t>(r.take_int(), 1);
-    test::check(r.key() && r.enter_array());
-    test::check(r.item() && r.take_null());
-    test::check(r.item() && !r.take_null() && r.take_int() == 2);
-    test::check(r.item() && !r.take_null());    // a wrong word is an error, not a value of another type
+    test::check(r.key(1) && r.enter_array());
+    test::check(r.item(2) && r.take_null());
+    test::check(r.item(2) && !r.take_null() && r.take_int() == 2);
+    test::check(r.item(2) && !r.take_null());    // a wrong word is an error, not a value of another type
     check_end(&r, r.finish(), INVALID_SYNTAX, 35, "nul");
 }
 
@@ -383,11 +673,11 @@ static void check_skip(Str value) {
         defer drop(copy);
         Reader r = Reader::over(copy);
         r.enter_array();
-        test::check(r.item() && r.take_int() == 0 && r.item());
+        test::check(r.item(1) && r.take_int() == 0 && r.item(1));
         test::equal_text(checked == 1 ? r.skip() : r.skip_unchecked(), value);
-        test::check(r.item());
+        test::check(r.item(1));
         test::equal<int64_t>(r.take_int(), 7);
-        test::check(!r.item());
+        test::check(!r.item(1));
         test::succeeded(r.finish());
     }
 }
@@ -474,9 +764,9 @@ static void check_skip(Str value) {
 [[test]] void the_first_error_is_kept() {
     Reader r = Reader::over("[ \"x\", 1, {\"a\": 2}, tru]");
     r.enter_array();
-    test::check(r.item());
+    test::check(r.item(1));
     test::equal<int64_t>(r.take_int(), 0);
-    test::check(!r.item() && !r.key() && !r.take_null() && r.next() == END);
+    test::check(!r.item(1) && !r.key(1) && !r.take_null() && r.next() == END);
     test::check(!r.enter_array() && !r.enter_object() && !r.take_bool());
     test::check(r.take_int() == 0 && r.take_uint() == 0 && r.take_double() == 0);
     test::check(r.take_text(nullptr) == "" && r.skip() == "" && r.skip_unchecked() == "" && r.is(""));
@@ -738,10 +1028,10 @@ static void check_round_trip(Str text) {
     test::succeeded(e);
     Reader r = Reader::over(out.as_str());
     r.enter_object();
-    test::check(r.key());
+    test::check(r.key(1));
     test::equal_text(r.text(&arena), text);
     test::equal_text(r.take_text(&arena), text);
-    test::check(!r.key());
+    test::check(!r.key(1));
     test::succeeded(r.finish());
 }
 
@@ -820,10 +1110,10 @@ static void check_round_trip(Str text) {
         Builder decoded = {};
         defer decoded.free();
         r.enter_array();
-        test::check(r.item() && r.next() == STRING);
+        test::check(r.item(1) && r.next() == STRING);
         r.append_to(&decoded);
         test::equal_text(decoded.as_str(), text);
-        test::check(r.item() && r.next() == STRING && r.is("b"));
+        test::check(r.item(1) && r.next() == STRING && r.is("b"));
         test::succeeded(r.finish());
     }
 }

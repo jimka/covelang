@@ -281,23 +281,23 @@ static inline void fields_loop(Inputs *in, size_t n, bool unchecked) {
         texts.reset(texts_start);
         sum = 0;
 
-        for (r.enter_object(); r.key();) {
+        for (size_t top = r.enter_object(); r.key(top);) {
             if (!r.is("statuses")) {
                 if (unchecked) {
                     r.skip_unchecked();
                 }
 
-                continue;    // else the next key() skips the value with skip()
+                continue;    // else the next key(top) skips the value with skip()
             }
 
-            for (r.enter_array(); r.item();) {
-                for (r.enter_object(); r.key();) {
+            for (size_t statuses = r.enter_array(); r.item(statuses);) {
+                for (size_t status = r.enter_object(); r.key(status);) {
                     if (r.is("id") || r.is("retweet_count")) {
                         sum += r.take_uint();
                     } else if (r.is("text")) {
                         sum += r.take_text(&texts).len;
                     } else if (r.is("user")) {
-                        for (r.enter_object(); r.key();) {
+                        for (size_t user = r.enter_object(); r.key(user);) {
                             if (r.is("screen_name")) {
                                 sum += r.take_text(&texts).len;
                             } else if (unchecked) {
