@@ -759,3 +759,28 @@ Write all prose by [WRITING.md](../WRITING.md).
 
 [^measured]: The machine and flags of the other notes. The rows are single runs' best times, and two runs agreed within about 3%, except that the default on citm_catalog.json once measured 3.74 in a build that differed only in the order of its flags. The random records were 36 MB, not the 4 MB of the benchmark. yyjson was commit `2c91a2b5` and used a block allocated in advance, which was at most 3% faster than `malloc`; the prototype's blocks were allocated in advance too, and it did not test for room before each node.
     If they still exist, the prototypes are in `/tmp/claude-1000/s/748794610763/scratchpad/plan-json`: `js.cove` (the tree), `rd.cove` (the reader), `ex.cove` (skipping) and `w.cove` (the writer), built with `-DJUMP -DWS -DPART`. The plan does not depend on them.
+
+## Implementation Notes
+
+- **The size limit is 1,850 code lines net and 5,400 lines in all (user decision, 2026-12-31).** It replaces the budget of 1,250 and 4,300. The estimate was too low for an API of many small functions, each with a doc comment, a cost and an example. `skip_unchecked()`, the writer's copy of a text's last bytes by words, and the stack table for duplicate keys stay. `lib/` grew by 1,831 code lines and 5,397 lines in all.
+- **`docs/performance/results.md` is unchanged.** The full `make bench-compare` run and the full `make test` are the coordinator's, as this run's rules say. The rationale page holds the JSON rows, measured by the JSON benchmarks of `bench/compare` alone.
+- **The target.** With duplicates kept, std ran at 0.99, 1.12, 0.90 and 0.89 of yyjson's speed on twitter, citm, canada and records. The last is just below 0.9, and nothing is below 0.7. By default it ran at 0.87, 1.04, 0.90 and 0.81. The writer ran at 0.62, 0.49, 0.81 and 0.76, so citm is at the edge of its goal of 0.5. `.agents/ssot/json.md` records the two gaps.
+- **The four fields.** `skip_unchecked()` was 1.4 times as fast as `skip()`. Against yyjson's parse and lookup the reader ran at 0.59 and 0.81.
+- **The reader is slower than the tree** on these documents when it steps through everything: `Document::parse` takes 0.63 to 0.86 of its time. The guide says that the reader saves memory, not time.
+- **`make bench-deps` deletes nothing.** yyjson and the JSON files go into directories named by their commits, unlike cglm and glm. A `fetched` file marks each as checked.
+- **The records are made in `json_test.cove`,** not in the harness, since only that file reads them. So `harness.cove` and `foreign.cove` did not change. `cxx/json.cpp` is a new file.
+- **serde_json is built with `float_roundtrip`,** without which its doubles differ from the others' in the last bit.
+- **The JSON works keep freed memory in the process.** Without it, the page faults of each parse's fresh blocks took much of every side's time.
+- **The tree checks and decodes a string in one pass** (`scan::decode_in_place`). `scan::end_of_string` stops at the first backslash, and the reader goes on with `scan::check_escapes`.
+- **The two grammars differ in one code.** The comparison of reader and tree allows the tree an `OUT_OF_RANGE` that the reader does not give, since a replaced byte can make a sample's number too large.
+- **Texts in the builder's own memory.** `Writer` measures a text before it writes it. When the text lies in the builder's memory, growth can move it, and a write into the room after the builder's text changes it. Both could pass the measured room. An `assert` now refuses both, and the doc comment gives the rule. The first form of the `assert` came after an indented writer's line break, which could itself grow the builder (audit, round 1). `_quote` now makes room for the comma, the line break, the indent and the string at once, and the rule is: nothing grows the builder between the `assert` and the reading of the text. `write_raw` has the same `assert`. `_size_before` is the only place that says what comes before a key or value. A text that the builder holds already is fine while the builder need not grow. `append_to` follows `Builder::append`'s rule.
+- **Small choices that the plan left open:**
+    - `take_double()` gives 0 for a number too large, since the reader keeps the error. `as_double()` gives infinity.
+    - `END` has no text in `raw`.
+    - A first half of a surrogate pair with a wrong second half is `INVALID_ESCAPE` at the first half.
+    - A failed call of the writer writes nothing of its value, but the comma before it may stand.
+    - `key()` outside an object and `item()` outside an array fail an `assert`. A build without asserts keeps `WRONG_TYPE`.
+    - Objects of 9 to 64 keys use a quick hash of their own. The plan named `Str`'s `hash(0)`.
+- **A full arena aborts (audit, round 1).** `text()` and `take_text()` allocate from an `Arena`, whose `alloc` aborts without room. The doc comments say so, and the guide gives the size that always has room. Returning an error would depart from `Arena`'s own rule.
+- **The test for a byte that ends a string is in one place,** `portable::_stops`, which the writer uses too.
+- **Tried and left out:** inlining `eisel_lemire` into `decimal_to_double`, and reading an integer's digits eight at a time. Both were slower.

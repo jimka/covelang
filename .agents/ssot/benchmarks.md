@@ -21,3 +21,12 @@ Plan choices of plan `std-math` (2026-12-18), open to change: 41 math works over
 Plan choices of plan `std-random` (2026-12-23), open to change: `bench/compare/source/random_test.cove` compares `Rng`'s `bits`, `below(1000)`, `fraction`, `shuffle` of 4,096 ints and `fill` of 32 KiB, 4,096 values per iteration from a generator seeded once per call, with PCG64 DXSM in C (`c_pcg.h`), `std::mt19937_64` and `<random>`'s distributions, rand 0.10.2's `SmallRng` and Zig's `DefaultPrng`, Zig's bounded, float and shuffle rows through its `Random` interface; `Inputs` gains `random_words`, `random_fractions`, `random_ints` and `random_count`, which `harness::run` clears before a same-answer run.
 
 Plan choices of plan `std-time-calendar` (2026-12-23), open to change: `bench/compare/source/time_test.cove` formats and parses 1,024 times from 1970 to 2100, each with an odd nanosecond so every side writes nine digits of fraction: `DateTime::format` against `gmtime_r` with `snprintf`, libstdc++'s `std::format_to_n` of a `sys_time` and jiff 0.2.37's `Timestamp` `Display`, and `DateTime::parse` with `Time::from` against `sscanf` with `timegm` and jiff's `FromStr`; no C++ parse row, since libstdc++ 13 has no `std::chrono::parse`, and no Zig row, since its standard library has no RFC 3339 text; jiff joins the pinned crates, with no default features but `std`; `Inputs` gains `times`, `time_texts` and `time_lengths`, and `foreign.h` the constant `TIME_TEXT_STRIDE`.
+
+Plan choices of plan `std-json` (2026-12-31), open to change ([JSON](json.md)):
+
+- `bench/compare/source/json_test.cove` compares parsing, stepping, taking four fields and writing with yyjson 0.13.0, and parsing also with serde_json 1.0.151 and Zig's `std.json`.
+- `make bench-deps` fetches yyjson and three JSON files into directories named by their pinned commits, and checks the files against `bench/compare/json.sha256`. A new pin replaces nothing, so the recipes delete nothing.
+- The test file makes the fourth document, 4 MB of random objects, itself, since only it reads that document.
+- serde_json is built with `float_roundtrip`. Without it, it does not round each number to the nearest `double`, and the answers differ.
+- `keep_freed_memory()` keeps glibc's `malloc` from giving memory back between parses. Page faults otherwise took much of each side's time.
+- yyjson is compiled at `-O2` with the run's flags, as std is.
