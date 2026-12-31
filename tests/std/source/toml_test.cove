@@ -1,0 +1,1041 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::toml: what is a valid document and where an error is, what a document holds, and its memory. The texts are
+// copied into blocks of their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
+import std::error { Error, DUPLICATE_KEY, INVALID_SYNTAX, INVALID_TIME, OUT_OF_MEMORY, OUT_OF_RANGE, STD, TOO_DEEP,
+                     WRONG_TYPE };
+import std::fmt;
+import std::fs;
+import std::io;
+import std::json::tree;
+import std::mem { Allocator };
+import std::mem::arena { Arena };
+import std::string { Str, String, Builder };
+import std::test;
+import std::time { DateTime, Time };
+import std::toml { Document, Kind, Member, Value };
+import std::types;
+import std::libc::math { isnan, signbit };
+import std::libc::stdlib { free, getenv, malloc };
+import std::libc::string as cstring { memcpy, memset };    // `as`, since std::string binds `string`
+import toml::cases { Slice };
+
+enum : size_t {
+    MANY_KEYS = 5000,    // a table far larger than any whose keys are compared one by one
+};
+
+/** A copy of `text` in a block of its exact size, which the caller frees. */
+static char *exact_copy(Str text) {
+    char *block = malloc(text.len);
+
+    if (text.len > 0) {
+        memcpy(block, text.data, text.len);
+    }
+
+    return block;
+}
+
+/** Parses a text that must be valid, from a copy that is overwritten and freed before the document is used. */
+static Document parse(Str text, const Allocator *alloc = nullptr) {
+    char *copy = exact_copy(text);
+    Document doc, Error e = Document::parse((Str){ copy, text.len }, alloc);
+    memset(copy, 'x', text.len);
+    free(copy);
+
+    test::checkf(!e.failed() && doc.offset == 0 && doc.earlier == 0, "%.*s: %s at %zu", (int)text.len, text.data,
+                 e.message(), doc.offset);
+
+    return doc;
+}
+
+/** Checks that a text fails with an error at a place, gives an empty document, and names the key before a duplicate. */
+static void check_error(Str text, int32_t code, size_t offset, size_t earlier = 0) {
+    char *copy = exact_copy(text);
+    Document doc, Error e = Document::parse((Str){ copy, text.len });
+    free(copy);
+    test::checkf(e.is(code, STD), "%.*s: got %s", (int)text.len, text.data, e.message());
+    test::checkf(doc.offset == offset, "%.*s: failed at %zu, not %zu", (int)text.len, text.data, doc.offset, offset);
+    test::checkf(doc.earlier == earlier, "%.*s: earlier %zu", (int)text.len, text.data, doc.earlier);
+    test::check(doc.root() == nullptr);
+    doc.free();
+}
+
+[[test]] void every_case() {
+    Slice<const cases::Case> all = cases::all();
+
+    for (size_t i = 0; i < all.len; i++) {
+        char *copy = exact_copy(all[i].text);
+        Document doc, Error e = Document::parse((Str){ copy, all[i].text.len });
+        defer doc.free();
+        free(copy);
+
+        test::checkf(e.code == all[i].code && doc.offset == all[i].offset, "%.*s: %s at %zu", (int)all[i].text.len,
+                     all[i].text.data, e.message(), doc.offset);
+
+        test::check((doc.root() == nullptr) == e.failed());
+    }
+}
+
+[[test]] void a_text_without_a_key_is_an_empty_table() {
+    static const Str texts[] = { "", "\n\n", "# one\n # two", "\357\273\277" };
+
+    for (size_t i = 0; i < 4; i++) {
+        Document doc = parse(texts[i]);
+        defer doc.free();
+        test::check(doc.root().kind() == toml::TABLE && doc.root().len() == 0);
+        auto walk = doc.root().members();
+        test::check(walk.next() == nullptr && doc.root().get("") == nullptr);
+    }
+
+    Document none = {};
+    test::check(none.root() == nullptr && none.root()?.get("a") == nullptr);
+    none.free();
+    Document twice = parse("a = 1");
+    twice.free();
+    twice.free();
+    test::check(twice.root() == nullptr);
+}
+
+// Refused before a byte is read: a node's 32 bits could not hold the text's places.
+[[test]] void a_text_of_4_gib_is_refused() {
+    Str text = { "a = 1", UINT32_MAX };
+    Document doc, Error e = Document::parse(text);
+    test::check(e.is(OUT_OF_RANGE, STD) && doc.root() == nullptr);
+}
+
+/** Checks what the value in a text `a = …` decodes to. */
+static void check_text(Str value, Str expected) {
+    Builder text = {};
+    defer text.free();
+    text.append("a = ");
+    text.append(value);
+    text.append("\nb = 1");    // the string ends where it should
+    Document doc = parse(text.as_str());
+    defer doc.free();
+    Str got, Error e = doc.root().get("a").as_str();
+    test::check(!e.failed() && doc.root().len() == 2);
+    test::equal_text(got, expected);
+}
+
+[[test]] void strings_are_decoded() {
+    check_text("\"\"", "");
+    check_text("''", "");
+    check_text("\"a\tb é 日本 😀\"", "a\tb é 日本 😀");
+    check_text("\"\\b\\t\\n\\f\\r\\e\\\"\\\\\"", "\b\t\n\f\r\033\"\\");
+    check_text("\"\\xE9\\x41\\x00\"", "éA\000");
+    check_text("\"\\u00e9\\uFFFF\\uD7FF\"", "é\357\277\277\355\237\277");
+    check_text("\"\\U0001F600\\U0010FFFF.\"", "😀\364\217\277\277.");
+    check_text("'\\n \"x\" \\'", "\\n \"x\" \\");
+    check_text("\"it's\"", "it's");
+
+    // Over lines.
+    check_text("\"\"\"\"\"\"", "");
+    check_text("''''''", "");
+    check_text("\"\"\"\na\nb\"\"\"", "a\nb");
+    check_text("\"\"\"\r\na\r\nb\r\n\"\"\"", "a\nb\n");
+    check_text("'''\n\na\\\n'''", "\na\\\n");
+    check_text("\"\"\"a \\\n   b\"\"\"", "a b");
+    check_text("\"\"\"a\\  \t\r\n \n\t\n  b\\\n\"\"\"", "ab");
+    check_text("\"\"\"\\n\\\"\"\"\\\"\"\"\"", "\n\"\"\"\"");
+
+    // Quotes inside, and one or two just inside the closing three.
+    check_text("\"\"\"\"a\"\"\"\"", "\"a\"");
+    check_text("\"\"\"a\"\"b\"\"\"\"\"", "a\"\"b\"\"");
+    check_text("''''a'''''", "'a''");
+    check_text("'''a\"\"\"b'''", "a\"\"\"b");
+    check_text("\"\"\"\"\"\"\"\"", "\"\"");
+}
+
+/** Checks the integer in a text `a = …`. */
+static void check_integer(Str number, int64_t expected) {
+    Builder text = {};
+    defer text.free();
+    text.append("a = ");
+    text.append(number);
+    Document doc = parse(text.as_str());
+    defer doc.free();
+    int64_t got, Error e = doc.root().get("a").as_int();
+    test::checkf(!e.failed() && got == expected, "%.*s: %ld", (int)number.len, number.data, (long)got);
+}
+
+[[test]] void integers_in_every_base() {
+    check_integer("+99", 99);
+    check_integer("-17", -17);
+    check_integer("0", 0);
+    check_integer("-0", 0);
+    check_integer("+0", 0);
+    check_integer("1_000", 1000);
+    check_integer("1_2_3_4", 1234);
+    check_integer("-1_0", -10);
+    check_integer("9223372036854775807", INT64_MAX);
+    check_integer("+9_223_372_036_854_775_807", INT64_MAX);
+    check_integer("-9223372036854775808", INT64_MIN);
+    check_integer("0xDEADBEEF", 0xDEADBEEF);
+    check_integer("0xdead_beef", 0xDEADBEEF);
+    check_integer("0x00a", 10);
+    check_integer("0x7FFFFFFFFFFFFFFF", INT64_MAX);
+    check_integer("0o755", 0755);
+    check_integer("0o0_1", 1);
+    check_integer("0b1101", 13);
+    check_integer("0b1_1", 3);
+}
+
+/** Checks the float in a text `a = …`. */
+static void check_float(Str number, double expected) {
+    Builder text = {};
+    defer text.free();
+    text.append("a = ");
+    text.append(number);
+    Document doc = parse(text.as_str());
+    defer doc.free();
+    const Value *value = doc.root()?.get("a");
+    double got, Error e = value.as_double();
+    bool same = isnan(expected) ? isnan(got) : got == expected && signbit(got) == signbit(expected);
+    test::checkf(value.kind() == toml::FLOAT && !e.failed() && same, "%.*s: %g", (int)number.len, number.data, got);
+}
+
+[[test]] void floats_and_their_words() {
+    check_float("+1.0", 1.0);
+    check_float("-0.01", -0.01);
+    check_float("5e+22", 5e22);
+    check_float("1e06", 1e6);
+    check_float("-2E-2", -0.02);
+    check_float("6.626e-34", 6.626e-34);
+    check_float("9_224.5", 9224.5);
+    check_float("0.1_2e1_0", 0.12e10);
+    check_float("0e0", 0.0);
+    check_float("-0.0", -0.0);
+    check_float("1e-999", 0.0);
+    check_float("1.7976931348623157e308", 1.7976931348623157e308);
+    check_float("123456789012345678901.5", 123456789012345678901.5);
+    check_float("inf", INFINITY);
+    check_float("+inf", INFINITY);
+    check_float("-inf", -INFINITY);
+    check_float("nan", NAN);
+    check_float("+nan", NAN);
+    check_float("-nan", NAN);
+
+    // Their fifth byte is the `-` that a date has there.
+    check_float("1.5e-3", 1.5e-3);
+    check_float("1.0E-10", 1e-10);
+    check_float("120e-1", 12.0);
+}
+
+[[test]] void damaged_numbers() {
+    static const Str damaged[] = {
+        "01", "-01", "+01", "00", "00.5", "1__0", "_1", "1_", "-_1", "+_1", "0_x1", "0x", "0o", "0b", "0X1", "0O7",
+        "0B1", "+0x1", "-0x1", "+-1", "-+1", "++1", "--1", "+", "-", "0x_1", "0b_1", "0x1_", "0x-1", "0b2", "0o8",
+        "0xG", "0x1.5", "1.", ".5", "-.5", "1.e2", "1._5", "1_.5", "1.5_", "1e", "1e+", "1e_5", "1_e5", "1e5.5",
+        "0.1.1", "1a", "0a", "1e5e5",
+    };
+
+    static const Str large[] = {
+        "9223372036854775808", "-9223372036854775809", "18446744073709551616", "100000000000000000000000",
+        "0x8000000000000000", "0xFFFFFFFFFFFFFFFF", "0x1FFFFFFFFFFFFFFFFF", "0o1000000000000000000000",
+        "1e999", "-1e999", "1.8e308",
+    };
+
+    Builder text = {};
+    defer text.free();
+    size_t count = sizeof(damaged) / sizeof(damaged[0]);
+
+    for (size_t i = 0; i < count + sizeof(large) / sizeof(large[0]); i++) {
+        text.clear();
+        text.append("a = ");
+        text.append(i < count ? damaged[i] : large[i - count]);
+        check_error(text.as_str(), i < count ? INVALID_SYNTAX : OUT_OF_RANGE, 4);
+    }
+}
+
+/** Whether two sets of fields are equal. */
+static bool same_fields(DateTime a, DateTime b) {
+    return a.year == b.year && a.month == b.month && a.day == b.day && a.hour == b.hour && a.minute == b.minute
+        && a.second == b.second && a.nanosecond == b.nanosecond && a.offset == b.offset;
+}
+
+/** Checks that two sets of fields are equal. */
+static void check_fields(Str text, DateTime got, DateTime expected) {
+    test::checkf(same_fields(got, expected), "%.*s: %d-%d-%d %d:%d:%d.%d %d", (int)text.len, text.data, got.year,
+                 got.month, got.day, got.hour, got.minute, got.second, got.nanosecond, got.offset);
+}
+
+/** Checks the kind and the fields of the date in a text `a = …`. */
+static void check_date(Str date, Kind kind, DateTime expected) {
+    Builder text = {};
+    defer text.free();
+    text.append("a = ");
+    text.append(date);
+    text.append(" # after");
+    Document doc = parse(text.as_str());
+    defer doc.free();
+    const Value *value = doc.root()?.get("a");
+    test::checkf(value.kind() == kind, "%.*s: kind %d", (int)date.len, date.data, value.kind());
+    DateTime moment, Error e = value.as_date_time();
+    DateTime local, Error e2 = value.as_local();
+    bool has_offset = kind == toml::OFFSET_DATE_TIME;
+    test::check(has_offset ? !e.failed() && e2.is(WRONG_TYPE, STD) : !e2.failed() && e.is(WRONG_TYPE, STD));
+    check_fields(date, has_offset ? moment : local, expected);
+    check_fields(date, has_offset ? local : moment, (DateTime){});
+}
+
+[[test]] void the_four_kinds_of_dates() {
+    static constexpr Kind MOMENT = toml::OFFSET_DATE_TIME;
+    static constexpr Kind LOCAL = toml::LOCAL_DATE_TIME;
+    DateTime day = { .year = 1979, .month = 5, .day = 27 };
+    check_date("1979-05-27", toml::LOCAL_DATE, day);
+    check_date("2024-02-29", toml::LOCAL_DATE, (DateTime){ .year = 2024, .month = 2, .day = 29 });
+    DateTime morning = { .year = 1979, .month = 5, .day = 27, .hour = 7, .minute = 32 };
+    check_date("1979-05-27T07:32:00", LOCAL, morning);
+    check_date("1979-05-27t07:32", LOCAL, morning);
+    check_date("1979-05-27 07:32", LOCAL, morning);
+    check_date("1979-05-27T07:32:00Z", MOMENT, morning);
+    check_date("1979-05-27 07:32z", MOMENT, morning);
+    DateTime west = morning;
+    west.offset = -7 * 3600 - 30 * 60;
+    check_date("1979-05-27T07:32:00-07:30", MOMENT, west);
+    check_date("1979-05-27 07:32-07:30", MOMENT, west);
+    west.nanosecond = 123456789;
+    check_date("1979-05-27 07:32:00.1234567891-07:30", MOMENT, west);
+    morning.nanosecond = 500000000;
+    check_date("1979-05-27T07:32:00.5", LOCAL, morning);
+    check_date("07:32", toml::LOCAL_TIME, (DateTime){ .hour = 7, .minute = 32 });
+    check_date("00:00:00", toml::LOCAL_TIME, (DateTime){});
+    check_date("07:32:01.000000001", toml::LOCAL_TIME, (DateTime){ 0, 0, 0, 7, 32, 1, 1, 0 });
+    check_date("23:59:60", toml::LOCAL_TIME, (DateTime){ .hour = 23, .minute = 59, .second = 60 });
+    check_date("1990-12-31T23:59:60Z", MOMENT, (DateTime){ 1990, 12, 31, 23, 59, 60, 0, 0 });
+}
+
+[[test]] void damaged_dates() {
+    static const Str damaged[] = {
+        "2023-02-29", "2023-13-01", "2023-00-01", "2023-01-00", "2023-01-32", "2023-1-1", "2023-01-1", "2023-01-011",
+        "2023-01-01Z", "2023-01-01T", "2023-01-01T07", "2023-01-01T07:3", "2023-01-01T07:32:", "2023-01-01T07:32:0",
+        "2023-01-01T07:32:00.", "2023-01-01T07:32.5", "2023-01-01T07:32:00.Z", "2023-01-01T07:32:00x",
+        "2023-01-01T07:32.1234Z", "2023-01-01 07:32.0000z", "2023-01-01T07:3212345Z",
+        "2023-01-01T07:32:00+07", "2023-01-01T07:32:00+0700", "2023-01-01T07:32:00+07:00:00",
+        "2023-01-01T07:32:00+24:00",
+        "2023-01-01T07:32:00+07:60", "2023-01-01T07:32:00ZZ", "2023-01-01_07:32:00", "2023-01-01T7:32:00",
+        "2023-01-01T07:32:60", "2023-01-01T24:00:00", "2023-01-01T07:60:00", "2023-01-01 7", "2023-01-01 07:32:61",
+        "20230-01-01", "2023-01-01T07-32-00", "24:00", "07:60", "07:32:60", "07:32:00Z", "07:32+01:00", "07:32:0",
+        "07:32:", "07:32:00.", "07:3a", "7:32:00", "12:34_", "1000-1",
+    };
+
+    Builder text = {};
+    defer text.free();
+
+    for (size_t i = 0; i < sizeof(damaged) / sizeof(damaged[0]); i++) {
+        text.clear();
+        text.append("a = ");
+        text.append(damaged[i]);
+        // Without two digits before its first `:` or four before its first `-`, a text reads as a number.
+        bool number = damaged[i] == "7:32:00" || damaged[i] == "20230-01-01";
+        check_error(text.as_str(), number ? INVALID_SYNTAX : INVALID_TIME, 4);
+    }
+}
+
+[[test]] void what_looks_like_a_date_is_a_damaged_number() {
+    static const Str damaged[] = { "1.20-rc1", "10.2-beta", "0x12-3", "123x-01-01", "1a:2b:3c", "1a:2b:3c:4d:5e:6f" };
+
+    Builder text = {};
+    defer text.free();
+
+    for (size_t i = 0; i < sizeof(damaged) / sizeof(damaged[0]); i++) {
+        text.clear();
+        text.append("a = ");
+        text.append(damaged[i]);
+        check_error(text.as_str(), INVALID_SYNTAX, 4);
+    }
+}
+
+[[test]] void only_a_moment_converts() {
+    Document doc = parse("a = 1970-01-01T01:00:01+01:00\nb = 07:32");
+    defer doc.free();
+    DateTime a, Error e = doc.root().get("a").as_date_time();
+    test::succeeded(e);
+    Time moment, Error e2 = Time::from(a);
+    test::succeeded(e2);
+    test::check(moment.unix() == time::SECOND);
+
+    DateTime b, Error e3 = doc.root().get("b").as_local();
+    test::succeeded(e3);
+    _, e2 = Time::from(b);
+    test::check(e2.is(INVALID_TIME, STD));    // month 0
+}
+
+/** One row of the typed reads' grid: a value, and what each read of it gives, an empty cell being WRONG_TYPE. */
+struct Read {
+    Str value;
+    Kind kind;
+    size_t len;
+    bool is_text;
+    bool is_int;
+    int32_t uint_code;    // as_uint's error; 0 for none
+    bool is_real;
+    bool is_bool;
+    double number;    // what the number reads give, and 1 for true
+}
+
+/** Checks each typed read of a value but those of a date. */
+static void check_reads(const Value *value, const Read *row) {
+    test::check(value.kind() == row.kind && value.len() == row.len);
+    Str text, Error e = value.as_str();
+    test::check(row.is_text ? !e.failed() && text == "text" : e.is(WRONG_TYPE, STD) && text == "");
+    int64_t i, Error e2 = value.as_int();
+    test::check(row.is_int ? !e2.failed() && i == (int64_t)row.number : e2.is(WRONG_TYPE, STD) && i == 0);
+    uint64_t u, Error e3 = value.as_uint();
+    test::check(e3.code == row.uint_code && u == (e3.failed() ? 0 : (uint64_t)row.number));
+    double real, Error e4 = value.as_double();
+    test::check(row.is_real ? !e4.failed() && real == row.number : e4.is(WRONG_TYPE, STD) && real == 0);
+    bool truth, Error e5 = value.as_bool();
+    test::check(row.is_bool ? !e5.failed() && truth == (row.number == 1) : e5.is(WRONG_TYPE, STD) && !truth);
+
+    DateTime moment, Error e6 = value.as_date_time();
+    test::check(row.kind == toml::OFFSET_DATE_TIME ? !e6.failed() && moment.year == 1979 : e6.is(WRONG_TYPE, STD));
+    DateTime local, Error e7 = value.as_local();
+    bool is_local = row.kind >= toml::LOCAL_DATE_TIME && row.kind <= toml::LOCAL_TIME;
+    test::check(is_local ? !e7.failed() && (local.year == 1979 || local.hour == 7) : e7.is(WRONG_TYPE, STD));
+}
+
+[[test]] void each_kind_answers_only_its_reads() {
+    static constexpr int32_t WRONG = WRONG_TYPE;
+
+    static const Read grid[] = {
+        { "'text'", toml::STRING, 4, .is_text = true, .uint_code = WRONG },
+        { "5", toml::INTEGER, 0, .is_int = true, .is_real = true, .number = 5 },
+        { "-5", toml::INTEGER, 0, .is_int = true, .uint_code = OUT_OF_RANGE, .is_real = true, .number = -5 },
+        { "1.0", toml::FLOAT, 0, .uint_code = WRONG, .is_real = true, .number = 1 },
+        { "true", toml::BOOLEAN, 0, .uint_code = WRONG, .is_bool = true, .number = 1 },
+        { "false", toml::BOOLEAN, 0, .uint_code = WRONG, .is_bool = true },
+        { "1979-05-27T07:32Z", toml::OFFSET_DATE_TIME, 0, .uint_code = WRONG },
+        { "1979-05-27T07:32", toml::LOCAL_DATE_TIME, 0, .uint_code = WRONG },
+        { "1979-05-27", toml::LOCAL_DATE, 0, .uint_code = WRONG },
+        { "07:32", toml::LOCAL_TIME, 0, .uint_code = WRONG },
+        { "{ a = 1, b = 2 }", toml::TABLE, 2, .uint_code = WRONG },
+        { "[1, 2, 3]", toml::ARRAY, 3, .uint_code = WRONG },
+    };
+
+    for (size_t i = 0; i < sizeof(grid) / sizeof(grid[0]); i++) {
+        Builder text = {};
+        defer text.free();
+        text.append("text = ");
+        text.append(grid[i].value);
+        Document doc = parse(text.as_str());
+        defer doc.free();
+        auto walk = doc.root().members();
+        const Member *member = walk.next();
+        check_reads(&member.value, &grid[i]);
+        check_reads(&member.key, &(Read){ "", toml::KEY, 0, .is_text = true, .uint_code = WRONG });
+        test::equal<uint32_t>(member.value.offset, 7);
+        test::equal<uint32_t>(member.key.offset, 0);
+
+        // The walks and lookups of another kind are empty.
+        bool table = grid[i].kind == toml::TABLE;
+        bool array = grid[i].kind == toml::ARRAY;
+        auto members = member.value.members();
+        auto items = member.value.items();
+        test::check((members.next() != nullptr) == table && (items.next() != nullptr) == array);
+        test::check((member.value.get("a") != nullptr) == table && (member.value.at(0) != nullptr) == array);
+        test::check((member.value.find("b") != nullptr) == table);
+    }
+}
+
+/** Checks the keys of a table, each followed by a space, in their order. */
+static void check_keys(const Value *table, Str expected) {
+    Builder keys = {};
+    defer keys.free();
+    auto walk = table.members();
+
+    for (const Member *m = walk.next(); m != nullptr; m = walk.next()) {
+        Str key, _ = m.key.as_str();
+        keys.append(key);
+        keys.append_byte(' ');
+    }
+
+    test::equal_text(keys.as_str(), expected);
+}
+
+[[test]] void members_come_in_the_order_of_their_first_mention() {
+    Document doc = parse("[a]\nx = 1\n[b]\n[a.c]\ny = 2");
+    defer doc.free();
+    check_keys(doc.root(), "a b ");
+    check_keys(doc.root().get("a"), "x c ");
+    check_keys(doc.root().get("b"), "");
+    check_keys(doc.root().find("a.c"), "y ");
+}
+
+[[test]] void a_dotted_path_finds_a_value() {
+    Document doc = parse("a.b.c = 1\n'x.y' = 2\n'' = 3\n[d]\n'' = 4");
+    defer doc.free();
+    const Value *root = doc.root();
+    test::check(root.find("a.b.c") != nullptr && root.find("a.b.c") == root.get("a").get("b").get("c"));
+    test::check(root.find("a.x.c") == nullptr && root.find("a.b.c.d") == nullptr && root.find("a.b.") == nullptr);
+    test::check(root.find("x.y") == nullptr && root.get("x.y") != nullptr);
+    test::check(root.find("") == root.get("") && root.find("") != nullptr);
+    test::check(root.find("d.") == root.get("d").get(""));
+    test::check(root.get("a").find("") == nullptr);
+}
+
+[[test]] void items_by_index_and_in_a_walk() {
+    Document doc = parse("a = [[], [1, [2]], {b = [3]}, 4, {}, 'five']");
+    defer doc.free();
+    static const Kind kinds[] = { toml::ARRAY, toml::ARRAY, toml::TABLE, toml::INTEGER, toml::TABLE, toml::STRING };
+    const Value *array = doc.root().get("a");
+    auto walk = array.items();
+
+    for (size_t i = 0; i < 6; i++) {
+        const Value *item = array.at(i);
+        test::check(item.kind() == kinds[i] && item == walk.next());
+    }
+
+    test::check(array.at(6) == nullptr && array.at(SIZE_MAX) == nullptr);
+    test::check(walk.next() == nullptr && walk.next() == nullptr);
+}
+
+[[test]] void every_value_and_key_knows_its_place() {
+    Document doc = parse("[ a . \"b\" ]\nc . d = [ 1, { x = 'y' } ]\n[[e]]\n[[e]]\nf=1979-05-27 07:32");
+    defer doc.free();
+    const Value *root = doc.root();
+    test::equal<uint32_t>(root.offset, 0);
+    test::equal<uint32_t>(root.get("a").offset, 2);
+    auto walk = root.get("a").members();
+    const Member *b = walk.next();
+    test::check(b.key.offset == 6 && b.value.offset == 6);
+    walk = b.value.members();
+    test::equal<uint32_t>(walk.next().key.offset, 12);
+    walk = root.find("a.b.c").members();
+    const Member *d = walk.next();
+    test::check(d.key.offset == 16 && d.value.offset == 20);
+    test::check(d.value.at(0).offset == 22 && d.value.at(1).offset == 25);
+    test::equal<uint32_t>(d.value.at(1).get("x").offset, 31);
+    const Value *e = root.get("e");
+    test::check(e.offset == 41 && e.at(0).offset == 41 && e.at(1).offset == 47);
+    test::equal<uint32_t>(e.at(1).get("f").offset, 53);
+}
+
+/** A document that defines tables, and the line and column of its error, 0 for a valid one, with the earlier key's. */
+struct Definition {
+    Str text;
+    size_t line;
+    size_t column;
+    size_t earlier_line;
+    size_t earlier_column;
+}
+
+[[test]] void which_tables_may_be_added_to() {
+    static const Definition definitions[] = {
+        { "[a.b]\n[a]\nx=1", 0, 0, 0, 0 },
+        { "[a]\n[b]\n[a.c]", 0, 0, 0, 0 },
+        { "[a]\nb.c=1\n[a.b.d]\ny=1", 0, 0, 0, 0 },
+        { "a.x=1\na.y=2", 0, 0, 0, 0 },
+        { "a={b.x=1, b.y=2}", 0, 0, 0, 0 },
+        { "[[a]]\n[a.b]\nx=1\n[[a]]\n[a.b]\nx=2", 0, 0, 0, 0 },
+        { "[[a.b]]\n[a]\nx=1", 0, 0, 0, 0 },
+        { "[[a]]\n[[a.b]]\n[[a.b]]\n[[a]]\n[[a.b]]", 0, 0, 0, 0 },
+        { "a=1\na=2", 2, 1, 1, 1 },
+        { "a=1\n\"a\"=2", 2, 1, 1, 1 },
+        { "[a]\n[a.b]\n[a]", 3, 2, 1, 2 },
+        { "[a]\nb.c=1\n[a.b]", 3, 4, 2, 1 },
+        { "a.x=1\n[a]", 2, 2, 1, 1 },
+        { "[a.b]\n[a]\nb.x=1", 3, 1, 1, 4 },
+        { "[a.b.c]\n[a]\nb.x=1", 3, 1, 1, 4 },
+        { "[[a.b]]\n[a]\nb.x=1", 3, 1, 1, 5 },
+        { "a={x=1}\na.y=2", 2, 1, 1, 1 },
+        { "a={x=1}\n[a.b]", 2, 2, 1, 1 },
+        { "a={x=1}\n[a]", 2, 2, 1, 1 },
+        { "a={b.x=1}\n[a.b.c]", 2, 2, 1, 1 },
+        { "a={b.x=1, b={y=2}}", 1, 11, 1, 4 },
+        { "a={b={x=1}, b.y=2}", 1, 13, 1, 4 },
+        { "a={x=1, x=2}", 1, 9, 1, 4 },
+        { "a=[]\n[[a]]", 2, 3, 1, 1 },
+        { "a=[{}]\n[a.b]", 2, 2, 1, 1 },
+        { "[[a]]\n[a]", 2, 2, 1, 3 },
+        { "[[a]]\na.b=1\n[a.a]", 3, 4, 2, 1 },
+        { "[a]\n[[a]]", 2, 3, 1, 2 },
+        { "[a.b]\n[[a]]", 2, 3, 1, 2 },
+        { "a.b=1\n[[a]]", 2, 3, 1, 1 },
+        { "a=1\n[a.b]", 2, 2, 1, 1 },
+        { "a=1\n[a]", 2, 2, 1, 1 },
+        { "a=1\na.b=2", 2, 1, 1, 1 },
+        { "a.b=1\na=2", 2, 1, 1, 1 },
+        { "a.b=1\na.b.c=2", 2, 3, 1, 3 },
+        { "[a]\nb=1\n[a.b]", 3, 4, 2, 1 },
+    };
+
+    for (size_t i = 0; i < sizeof(definitions) / sizeof(definitions[0]); i++) {
+        const Definition *d = &definitions[i];
+        Document doc, Error e = Document::parse(d.text);
+        defer doc.free();
+        test::checkf(e.failed() ? e.is(DUPLICATE_KEY, STD) && d.line > 0 : d.line == 0, "%s", d.text.data);
+
+        if (e.failed()) {
+            size_t line, size_t column = d.text.line_and_column(doc.offset);
+            test::checkf(line == d.line && column == d.column, "%s: at %zu:%zu", d.text.data, line, column);
+            line, column = d.text.line_and_column(doc.earlier);
+
+            test::checkf(line == d.earlier_line && column == d.earlier_column, "%s: earlier %zu:%zu", d.text.data, line,
+                         column);
+        }
+    }
+}
+
+[[test]] void tables_hold_what_their_lines_say() {
+    Document doc = parse("[a]\nb.c = 1\n[a.b.d]\ny = 2\n[[l]]\nx = 1\n[l.m]\nz = 3\n[[l]]\nx = 4");
+    defer doc.free();
+    const Value *root = doc.root();
+    check_keys(root.get("a"), "b ");
+    check_keys(root.find("a.b"), "c d ");
+    int64_t y, _ = root.find("a.b.d.y").as_int();
+    test::check(y == 2 && root.get("l").len() == 2);
+    check_keys(root.get("l").at(0), "x m ");
+    check_keys(root.get("l").at(1), "x ");
+    int64_t x, _ = root.get("l").at(1).get("x").as_int();
+    int64_t z, _ = root.get("l").at(0).find("m.z").as_int();
+    test::check(x == 4 && z == 3);
+    test::check(root.find("l.x") == nullptr);    // an array is no table
+}
+
+/** Parses `before`, `part` `count` times, `last` and `after`, and checks that it is TOO_DEEP at `deep`, 0 for not. */
+static void check_depth(Str before, Str part, size_t count, Str last, Str after, size_t deep) {
+    Builder text = {};
+    defer text.free();
+    text.append(before);
+
+    for (size_t i = 0; i < count; i++) {
+        text.append(part);
+    }
+
+    text.append(last);
+
+    for (size_t i = 0; i < count && after.len == 1; i++) {    // a closing bracket for each part
+        text.append(after);
+    }
+
+    text.append(after.len == 1 ? "" : after);
+
+    if (deep > 0) {
+        check_error(text.as_str(), TOO_DEEP, deep);
+    } else {
+        parse(text.as_str()).free();
+    }
+}
+
+[[test]] void nesting_stops_at_the_limit() {
+    check_depth("a=", "[", 511, "1", "]", 0);
+    check_depth("a=", "[", 512, "1", "]", 2 + 511);
+    check_depth("a=", "{a=", 511, "1", "}", 0);
+    check_depth("a=", "{a=", 512, "1", "}", 2 + 511 * 3);
+    check_depth("", "a.", 511, "a", "=1", 0);    // 512 parts
+    check_depth("", "a.", 512, "a", "=1", 511 * 2);
+    check_depth("[", "a.", 510, "a", "]\nb=1", 0);
+    check_depth("[", "a.", 511, "a", "]\nb=1", 1 + 511 * 2);
+    check_depth("[[", "a.", 509, "a", "]]\nb=1", 0);
+    check_depth("[[", "a.", 510, "a", "]]\nb=1", 2 + 510 * 2);
+
+    // Under a header the levels add up, and an array of tables on the way counts for two.
+    check_depth("[[h]]\n[h.i]\na=", "[", 508, "1", "]", 0);
+    check_depth("[[h]]\n[h.i]\na=", "[", 509, "1", "]", 14 + 508);
+}
+
+/** The state of an allocator over mem::heap: the blocks it has out, and the calls until one fails. */
+struct Counter {
+    int blocks;
+    int left;    // the calls that succeed
+}
+
+/** A block from mem::heap, counted, or null once the calls are used up. */
+static void *counted_allocate(void *context, size_t size, size_t align) {
+    Counter *counter = context;
+
+    if (counter.left == 0) {
+        return nullptr;
+    }
+
+    counter.left--;
+    counter.blocks++;
+    void *block, _ = mem::heap.allocate(size, align);
+
+    return block;
+}
+
+/** mem::heap's resize, or null once the calls are used up. */
+static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size, size_t align) {
+    Counter *counter = context;
+
+    if (counter.left == 0) {
+        return nullptr;
+    }
+
+    counter.left--;
+    void *resized, _ = mem::heap.resize(p, old_size, new_size, align);
+
+    return resized;
+}
+
+/** mem::heap's free, counted. */
+static void counted_free(void *context, void *p, size_t size, size_t align) {
+    Counter *counter = context;
+    counter.blocks--;
+    mem::heap.free(p, size, align);
+}
+
+static const mem::AllocatorFunctions counted_functions = { counted_allocate, counted_resize, counted_free };
+
+/** Writes a document with far more nodes than the first estimate, whose tables and arrays move while they are open. */
+static void write_dense(Builder *out) {
+    for (size_t i = 0; i < 40; i++) {    // 40: more than the 32 keys that are compared one by one
+        out.append_byte('a');
+        out.append_uint(i);
+        out.append(".b=[0,{c=[],d.e=0},[0]]\n");
+    }
+
+    for (size_t i = 0; i < 100; i++) {    // 100: with the lines before, three doublings of the nodes
+        out.append("[[t.u]]\nv.w=0\n[t.u.x]\n");
+    }
+}
+
+/** Checks what write_dense wrote. */
+static void check_dense(const Value *root) {
+    test::equal<size_t>(root.len(), 41);
+    auto walk = root.members();
+
+    for (size_t i = 0; i < 40; i++) {
+        const Value *b = walk.next().value.get("b");
+        test::check(b.len() == 3 && b.at(1).len() == 2 && b.at(1).find("d.e") != nullptr && b.at(2).len() == 1);
+    }
+
+    const Value *u = root.find("t.u");
+    auto items = u.items();
+    size_t count = 0;
+
+    for (const Value *item = items.next(); item != nullptr; item = items.next()) {
+        check_keys(item, "v x ");
+        count++;
+    }
+
+    test::check(count == 100 && u.len() == 100);
+}
+
+[[test]] void grows_on_every_allocator() {
+    Builder text = {};
+    defer text.free();
+    write_dense(&text);
+    Document doc = parse(text.as_str());
+    defer doc.free();
+    check_dense(doc.root());
+
+    Arena arena, Error e = Arena::reserve(1 << 20);    // 1 MiB: far more than the text and its nodes take
+    defer arena.release();
+    test::succeeded(e);
+    Allocator in_arena = arena.allocator();
+    Document other = parse(text.as_str(), .alloc = &in_arena);
+    check_dense(other.root());
+    other.free();
+}
+
+[[test]] void running_out_of_memory_leaks_nothing() {
+    _, Error none = Document::parse("a = 1", .alloc = &mem::failing);
+    test::check(none.is(OUT_OF_MEMORY, STD));
+
+    Builder text = {};
+    defer text.free();
+    write_dense(&text);
+    int failures = 0;
+
+    for (bool enough = false; !enough;) {
+        Counter counter = { .left = failures };
+        const Allocator counted = { &counter, &counted_functions };
+        Document doc, Error e = Document::parse(text.as_str(), .alloc = &counted);
+        test::check(!e.failed() || (e.is(OUT_OF_MEMORY, STD) && doc.root() == nullptr && counter.blocks == 0));
+        test::check(doc.offset == 0 && doc.earlier == 0);
+        enough = !e.failed();
+        failures += e.failed();
+        doc.free();
+        test::equal(counter.blocks, 0);
+    }
+
+    test::check(failures > 3);    // the copy, the nodes, and more than one doubling
+}
+
+/** Writes `count` pairs, of which pair `again` has the key of pair `of`; gives the two keys' offsets. */
+static (size_t, size_t) write_pairs(Builder *out, size_t count, size_t of, size_t again) {
+    size_t first = 0;
+    size_t second = 0;
+
+    for (size_t i = 0; i < count; i++) {
+        first = i == of ? out.len() : first;
+        second = i == again ? out.len() : second;
+        out.append("key_with_one_prefix_");
+        out.append_uint(i == again ? of : i);
+        out.append(i % 3 == 0 ? "=0\n" : "=[1, {}]\n");    // so that members differ in their nodes
+    }
+
+    return first, second;
+}
+
+[[test]] void a_key_given_twice_is_found_in_every_size() {
+    static const size_t counts[] = { 2, 32, 33, 34, MANY_KEYS };
+
+    for (size_t c = 0; c < sizeof(counts) / sizeof(counts[0]); c++) {
+        size_t count = counts[c];
+        // The first pair, the pair of the first and the last, and the last pair.
+        const size_t pairs[3][2] = { { 0, 1 }, { 0, count - 1 }, { count - 2, count - 1 } };
+
+        for (size_t k = 0; k < 3; k++) {
+            Builder out = {};
+            defer out.free();
+            size_t first, size_t second = write_pairs(&out, count, pairs[k][0], pairs[k][1]);
+            check_error(out.as_str(), DUPLICATE_KEY, second, first);
+        }
+
+        // The same keys in two tables are none, whichever of them are in the index.
+        Builder out = {};
+        defer out.free();
+        out.append("[a]\n");
+        _, _ = write_pairs(&out, count, count, count);
+        out.append("[b]\n");
+        _, _ = write_pairs(&out, count, count, count);
+        Document doc = parse(out.as_str());
+        defer doc.free();
+        test::check(doc.root().get("a").len() == count && doc.root().get("b").len() == count);
+        test::check(doc.root().find("b.key_with_one_prefix_1") != nullptr);
+    }
+}
+
+[[test]] void headers_and_dotted_keys_use_the_index() {
+    Builder out = {};
+    defer out.free();
+
+    for (size_t i = 0; i < 40; i++) {    // 40: more than the 32 keys that are compared one by one
+        out.append("[big.t");
+        out.append_uint(i);
+        out.append("]\nd.x=1\n");
+    }
+
+    Builder again = {};
+    defer again.free();
+    again.append(out.as_str());
+    size_t end = again.len();
+    again.append("[big.t0]");
+    check_error(again.as_str(), DUPLICATE_KEY, end + 5, 5);
+
+    out.append("[big.t3.more]\n[big.t39.more]\ny=2\n[big]\nz=3\n");
+    Document doc = parse(out.as_str());
+    defer doc.free();
+    test::equal<size_t>(doc.root().get("big").len(), 41);
+    check_keys(doc.root().find("big.t3"), "d more ");
+    check_keys(doc.root().find("big.t39"), "d more ");
+
+    end = out.len();
+    out.append("t0.y=1");
+    check_error(out.as_str(), DUPLICATE_KEY, end, 5);
+}
+
+// Every construct of the grammar between them.
+static const Str SAMPLES[] = {
+    "\357\273\277# one\na = \"caf\\u00e9 \\U0001F600 \\x41 \\\"x\\\"\\n\" # two\r\n'l' = 'C:\\new'\n\"q\\t\" = ''\n",
+    "a = \"\"\"\nx \\\n   y\"\"\"\"\nb = '''\r\n''x''\n'''\nc = \"\"\"\"\"\"\nd = \"\"\"\\e\\r\\n\"\"\"\n",
+    "a = 0xDEAD_beef\nb = -1_000\nc = +6.626e-34\nd = [0b1, 0o7]\ne = -inf\nf = nan\ng = true\nh=0.0\n",
+    "a = 1979-05-27T07:32:00.25-07:00\nb = 1979-05-27 07:32\nc = 1979-05-27\nd = 23:59:60\ne = 07:32:00.999\n",
+    "[a.\"b\"]\nc.d = { x = 1, y.z = [ 1, [ '2' ], {} ], } # e\n[[l]]\n[l.m]\n[[l]]\nk = [ # 1\n 1,\n]\n[a]\nz = 1",
+};
+
+/** Checks that a text, in a block of its exact size, is either a tree or an error with a place in it. */
+static void check_any(Str text) {
+    Document doc, Error e = Document::parse(text);
+    defer doc.free();
+    test::check((doc.root() == nullptr) == e.failed());
+    test::check(doc.offset <= (e.failed() ? text.len : 0));
+    test::check(e.is(DUPLICATE_KEY, STD) ? doc.earlier < doc.offset : doc.earlier == 0);
+}
+
+[[test]] void damaged_texts_are_read_safely() {
+    static const char bytes[] = "\"'\\{}[]=,.#-_ \n0rex:TZ\001\177";
+
+    for (size_t s = 0; s < sizeof(SAMPLES) / sizeof(SAMPLES[0]); s++) {
+        Str sample = SAMPLES[s];
+        parse(sample).free();
+
+        for (size_t len = 0; len <= sample.len; len++) {
+            char *copy = exact_copy(sample.slice(0, len));
+            check_any((Str){ copy, len });
+            free(copy);
+        }
+
+        char *copy = exact_copy(sample);
+
+        for (size_t i = 0; i < sample.len; i++) {
+            for (size_t b = 0; b < sizeof(bytes) - 1; b++) {    // 1: the terminator
+                copy[i] = bytes[b];
+                check_any((Str){ copy, sample.len });
+            }
+
+            copy[i] = sample.data[i];
+        }
+
+        free(copy);
+    }
+}
+
+/** Whether a value equals the text of a scalar of toml-test's type `type`, a number after it is parsed. */
+static bool is_scalar(const Value *value, Str type, Str text) {
+    if (type == "string") {
+        Str got, Error e = value.as_str();
+
+        return !e.failed() && value.kind() == toml::STRING && got == text;
+    }
+
+    if (type == "integer") {
+        int64_t got, Error e = value.as_int();
+        int64_t expected, Error e2 = fmt::parse_int(text);
+
+        return !e.failed() && !e2.failed() && got == expected;
+    }
+
+    if (type == "bool") {
+        bool got, Error e = value.as_bool();
+
+        return !e.failed() && got == (text == "true");
+    }
+
+    if (type == "float") {
+        double got, Error e = value.as_double();
+        bool negative = text.starts_with("-");
+        Str word = text.slice_from(negative || text.starts_with("+"));
+
+        if (e.failed() || value.kind() != toml::FLOAT || word == "nan") {
+            return !e.failed() && isnan(got);
+        }
+
+        double expected, _ = fmt::parse_double(word);
+        expected = word == "inf" ? (double)INFINITY : expected;
+
+        return got == (negative ? -expected : expected);
+    }
+
+    // The four kinds of dates, whose text is TOML too.
+    Builder line = {};
+    defer line.free();
+    line.append("a=");
+    line.append(text);
+    Document doc, Error e = Document::parse(line.as_str());
+    defer doc.free();
+    const Value *expected = doc.root()?.get("a");
+
+    if (e.failed() || value.kind() != expected.kind()) {
+        return false;
+    }
+
+    // One of the two reads gives the zero fields, for both alike.
+    DateTime moment, _ = value.as_date_time();
+    DateTime expected_moment, _ = expected.as_date_time();
+    DateTime local, _ = value.as_local();
+    DateTime expected_local, _ = expected.as_local();
+
+    Str name = value.kind() == toml::OFFSET_DATE_TIME ? "datetime"
+               : value.kind() == toml::LOCAL_DATE_TIME ? "datetime-local"
+               : value.kind() == toml::LOCAL_DATE ? "date-local"
+                                                  : "time-local";
+
+    return type == name && same_fields(moment, expected_moment) && same_fields(local, expected_local);
+}
+
+/** Whether a value is what a `.json` file of toml-test says, where `{"type": …, "value": …}` stands for a scalar. */
+static bool is_as_expected(const Value *value, const tree::Value *expected) {
+    if (expected.kind() == tree::ARRAY) {
+        bool same = value.kind() == toml::ARRAY && value.len() == expected.len();
+        auto items = value.items();
+        auto walk = expected.items();
+
+        for (const tree::Value *item = walk.next(); same && item != nullptr; item = walk.next()) {
+            same = is_as_expected(items.next(), item);
+        }
+
+        return same;
+    }
+
+    const tree::Value *type_of = expected.get("type");
+
+    if (type_of != nullptr && type_of.kind() == tree::STRING) {
+        Str type, _ = type_of.as_str();
+        Str text, _ = expected.get("value").as_str();
+
+        return is_scalar(value, type, text);
+    }
+
+    bool same = value.kind() == toml::TABLE && value.len() == expected.len();
+    auto walk = expected.members();
+
+    for (const tree::Member *m = walk.next(); same && m != nullptr; m = walk.next()) {
+        Str key, _ = m.key.as_str();
+        const Value *member = value.get(key);
+        same = member != nullptr && is_as_expected(member, &m.value);
+    }
+
+    return same;
+}
+
+/** The text of a file of toml-test, `name` without its last `drop` bytes and with `ending` in their place. */
+static String read_suite_file(Str directory, Str name, size_t drop, Str ending) {
+    Builder path = {};
+    defer path.free();
+    path.append(directory);
+    path.append_byte('/');
+    path.append(name.slice(0, name.len - drop));
+    path.append(ending);
+    String text, Error e = fs::read_file(path.as_str());
+    test::checkf(!e.failed(), "%.*s: %s", (int)path.len(), path.as_str().data, e.message());
+
+    return text;
+}
+
+// Checks std::toml against a clone of toml-test, whose list of files names those for TOML 1.1: one under valid/ must
+// give what the .json file beside it says, and one under invalid/ must be refused. TOML_TEST_SUITE names the clone's
+// tests/ directory.
+[[bench]] void toml_test_suite() {
+    const char *path = getenv("TOML_TEST_SUITE");
+
+    if (path == nullptr) {
+        io::printf("toml_test_suite: TOML_TEST_SUITE names no directory, so nothing is checked\n");
+
+        return;
+    }
+
+    Str directory = path.to_str();
+    String list = read_suite_file(directory, "files-toml-1.1.0", 0, "");
+    defer list.free();
+    size_t accepted = 0;
+    size_t refused = 0;
+    size_t wrong = 0;
+
+    for (Str rest = list.as_str(); rest.len > 0;) {
+        Str name, Str after, bool _ = rest.cut("\n");
+        rest = after;
+
+        if (!name.ends_with(".toml")) {
+            continue;
+        }
+
+        String text = read_suite_file(directory, name, 0, "");
+        defer text.free();
+        Document doc, Error e = Document::parse(text.as_str());
+        defer doc.free();
+        accepted += !e.failed();
+        refused += e.failed();
+        bool right = e.failed() == name.starts_with("invalid/");
+
+        if (right && !e.failed()) {
+            String json = read_suite_file(directory, name, 5, ".json");    // 5: the bytes of `.toml`
+            defer json.free();
+            tree::Document expected, Error e2 = tree::Document::parse(json.as_str());
+            defer expected.free();
+            test::succeeded(e2);
+            right = is_as_expected(doc.root(), expected.root());
+        }
+
+        wrong += !right;
+        test::checkf(right, "%.*s: %s at %zu", (int)name.len, name.data, e.message(), doc.offset);
+    }
+
+    io::printf("toml_test_suite: %zu accepted, %zu refused, %zu wrong\n", accepted, refused, wrong);
+}

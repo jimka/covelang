@@ -63,6 +63,9 @@ SIMDUTF_STAMP   := $(SIMDUTF_WORK)/installed-$(SIMDUTF_COMMIT)
 # zsv, which std::csv is measured against, comes the same way, at a commit, and run.py compiles its one source file. The
 # CSV files are three of rust-csv's benchmark files at a commit, checked by CSV_SUMS; CSV_DATA_URL is like
 # JSON_DATA_URL.
+# tomlc17, which std::toml is measured against, comes by its commit, since no tag names it; TOMLC17_REPO may
+# name a local clone. The TOML documents are a lock file and a manifest, of two projects at a commit each, checked by
+# TOML_SUMS.
 CGLM_VERSION := v0.9.6
 CGLM_COMMIT  := 144d1e7c29b3b0c6dede7917a0476cc95248559c
 CGLM_REPO    ?= https://github.com/recp/cglm.git
@@ -82,6 +85,14 @@ CSV_COMMIT     := 05612e87e6e92910d40d7214b70952b8434fef9b
 CSV_DATA_URL   ?= https://raw.githubusercontent.com/BurntSushi/rust-csv/$(CSV_COMMIT)/examples/data/bench
 CSV_FILES      := nfl.csv worldcitiespop.csv gtfs-mbta-stop-times.csv
 CSV_SUMS       := bench/compare/csv.sha256
+TOMLC17_COMMIT := 93f6a3eedeaeba594cd6b8831222e1e036823142
+TOMLC17_REPO   ?= https://github.com/cktan/tomlc17.git
+JITER_COMMIT   := 930f1c5f28f2869d7de39655b6d51f1ea1803fa1
+TOML_RS_COMMIT := 8868c40c12de70362a292f840c0577971b2b55ee
+TOML_DATA_URL  ?= https://raw.githubusercontent.com
+TOML_FILES     := pydantic/jiter/$(JITER_COMMIT)/uv.lock \
+                  toml-rs/toml/$(TOML_RS_COMMIT)/crates/benchmarks/src/Cargo.web-sys.toml
+TOML_SUMS      := bench/compare/toml.sha256
 BENCH_DEPS   ?= $(abspath $(ROOT_BUILDDIR)/bench-deps)
 CGLM_STAMP   := $(BENCH_DEPS)/cglm-installed-$(CGLM_COMMIT)
 GLM_STAMP    := $(BENCH_DEPS)/glm-fetched-$(GLM_COMMIT)
@@ -93,6 +104,10 @@ ZSV_DIR      := $(BENCH_DEPS)/zsv-$(ZSV_COMMIT)
 ZSV_STAMP    := $(ZSV_DIR)/fetched
 CSV_DIR      := $(BENCH_DEPS)/csv-$(CSV_COMMIT)
 CSV_STAMP    := $(CSV_DIR)/fetched
+TOMLC17_DIR   := $(BENCH_DEPS)/tomlc17-$(TOMLC17_COMMIT)
+TOMLC17_STAMP := $(TOMLC17_DIR)/fetched
+TOML_DIR      := $(BENCH_DEPS)/toml-$(JITER_COMMIT)-$(TOML_RS_COMMIT)
+TOML_STAMP    := $(TOML_DIR)/fetched
 
 # libclang reads the headers that `import c` names (architecture/6-c-headers.md). Set LLVM_CONFIG for another version.
 LLVM_CONFIG   ?= llvm-config-20
@@ -266,6 +281,7 @@ ZIG ?= zig
 BENCH_PKG_DIRS = $(if $(wildcard $(SIMDUTF_STAMP)),$(SIMDUTF_PREFIX)/lib/pkgconfig:)$(if $(wildcard $(CGLM_STAMP)),$(BENCH_DEPS)/cglm/lib/pkgconfig:)
 BENCH_ENV = LLVM22_CONFIG=$(LLVM22_CONFIG) ZIG=$(ZIG) YYJSON_DIR=$(YYJSON_DIR) JSON_DIR=$(JSON_DIR) \
 	ZSV_DIR=$(ZSV_DIR) CSV_DIR=$(CSV_DIR) \
+	TOMLC17_DIR=$(TOMLC17_DIR) TOML_DIR=$(TOML_DIR) \
 	PKG_CONFIG_PATH=$(if $(BENCH_PKG_DIRS),$(patsubst %:,%,$(BENCH_PKG_DIRS))$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH) \
 	CPLUS_INCLUDE_PATH=$(if $(wildcard $(GLM_STAMP)),$(BENCH_DEPS)/glm$${CPLUS_INCLUDE_PATH:+:$$CPLUS_INCLUDE_PATH},$$CPLUS_INCLUDE_PATH)
 
@@ -319,7 +335,22 @@ $(CSV_STAMP):
 	cd $(CSV_DIR) && sha256sum --check --quiet $(abspath $(CSV_SUMS))
 	touch $@
 
-bench-deps: $(CGLM_STAMP) $(GLM_STAMP) $(YYJSON_STAMP) $(JSON_STAMP) $(ZSV_STAMP) $(CSV_STAMP)
+# tomlc17 is one C file with its header, as yyjson is.
+$(TOMLC17_STAMP):
+	git init --quiet $(TOMLC17_DIR)
+	git -C $(TOMLC17_DIR) fetch --quiet --depth 1 $(TOMLC17_REPO) $(TOMLC17_COMMIT)
+	git -C $(TOMLC17_DIR) checkout --quiet --detach $(TOMLC17_COMMIT)
+	touch $@
+
+$(TOML_STAMP):
+	mkdir -p $(TOML_DIR)
+	for file in $(TOML_FILES); do \
+		curl --fail --silent --show-error --location -o $(TOML_DIR)/$${file##*/} $(TOML_DATA_URL)/$$file || exit 1; \
+	done
+	cd $(TOML_DIR) && sha256sum --check --quiet $(abspath $(TOML_SUMS))
+	touch $@
+
+bench-deps: $(CGLM_STAMP) $(GLM_STAMP) $(YYJSON_STAMP) $(JSON_STAMP) $(ZSV_STAMP) $(CSV_STAMP) $(TOMLC17_STAMP) $(TOML_STAMP)
 
 bench-compare: $(TARGET)
 	$(Q)command -v $(LLVM22_CONFIG) >/dev/null || { echo "bench-compare: $(LLVM22_CONFIG) not found; install clang 22 (apt.llvm.org's llvm.sh 22)" >&2; exit 1; }

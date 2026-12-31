@@ -1,6 +1,6 @@
 # Parsers
 
-The convention that std's format readers share (`std::json`, `std::csv`, `std::toml`, `std::xml`, `std::ini`, the schema-free reader of `std::protobuf`): shared rules, not a shared trait or token type. **Provisional**: a suggestion from a study, not a law, to be settled after the phase with CSV, TOML and XML. `std::json` ([JSON](json.md)) and `std::csv` ([CSV](csv.md)) are implemented. The study, with its measurements, is [research/parser-conventions.md](../../research/parser-conventions.md), kept as written; this file is the one to change.
+The convention that std's format readers share (`std::json`, `std::csv`, `std::toml`, `std::xml`, `std::ini`, the schema-free reader of `std::protobuf`): shared rules, not a shared trait or token type. **Provisional**: a suggestion from a study, not a law, to be settled after the phase with CSV, TOML and XML. `std::json` ([JSON](json.md)), `std::csv` ([CSV](csv.md)) and `std::toml` ([TOML](toml.md)) are implemented. The study, with its measurements, is [research/parser-conventions.md](../../research/parser-conventions.md), kept as written; this file is the one to change.
 
 ## Decisions
 
@@ -104,3 +104,22 @@ For the other parsers:
 - A writer that keeps no place in its builder lets a program clear the builder between two pieces.
 - Test every split of the input with a `SOCK_SEQPACKET` socket pair: each packet of one byte is one read, without a thread.
 - An error that a typed read keeps should leave the current piece readable, since the program is still in its loop's body.
+
+## What std::toml found
+
+Departures from the convention in plan `std-toml` (2026-12-31), not the user's and open to change:
+
+| The convention | `std::toml` | Why |
+| --- | --- | --- |
+| A reader is the base, and a tree sits on top | Only a tree | Only a tree can find an invalid document |
+| The first error is kept until `finish()` | `parse` returns it | There are no steps between which it could be kept |
+| `position()` | `doc.offset`, with `doc.earlier` for a repeated key, and `Str::line_and_column` | As `std::json::tree` |
+| The tree gives no places | Every `Value` has a public `offset` | People write the file, so a wrong type must be shown at its line |
+
+Findings for the other parsers:
+
+- A conformance suite misses common texts. toml-test has no float such as `1.5e-3`, which the plan's rule for dates misread. Test ordinary values of every kind beside the suite.
+- Pass the parts of a place by value on the hot path. A pointer to a struct of them cost about 10%, since the values then lie in memory.
+- Few allocations matter more than vectors for short texts: a copy of the text, one array of nodes and decoding in place made the tree 3 to 6 times as fast as tomlc17 with a byte-by-byte parser.
+- One function that reads the items of arrays and inline tables keeps the rule for commas in one place.
+- A sender may choose the keys, so a walk to find a repeated key needs a limit, and an index above it a secret.

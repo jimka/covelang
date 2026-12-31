@@ -592,6 +592,13 @@ void *rust_csv_new(const Inputs *in);
 const char *rust_csv_written(const void *rows);
 void rust_csv_free(void *rows);
 
+// The TOML works, on the document at in's text, as the JSON works above. The sums loops write in result the count of
+// values, the root and each table and array included, and in out_len the bytes of the keys and strings, decoded.
+void tomlc17_parse(Inputs *in, size_t n);
+void tomlc17_sums(Inputs *in, size_t n);
+void rust_toml_parse(Inputs *in, size_t n);
+void rust_toml_sums(Inputs *in, size_t n);
+
 // Each side's sizeof(Inputs), which the same-answer tests compare.
 size_t cxx_inputs_size(void);
 size_t rust_inputs_size(void);

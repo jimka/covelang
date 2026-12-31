@@ -70,6 +70,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   `std::json::tree`'s `Document`, a whole document as a tree.
 - [`std::csv`](csv.md), comma-separated values: `Reader`, which reads a row at a time from a text or a descriptor without
   memory of its own, and `Writer`.
+- [`std::toml`](toml.md), TOML 1.1, the format of configuration files: `Document`, a tree whose values know their places
+  in the text.
 - [`std::test`](test.md), what unit tests call: checks that `cove test` reports with their file, line and text.
 - [`std::bench`](bench.md), measuring for `[[bench]]` functions, which `cove test --bench` runs: calibration, the median
   of 21 samples and its spread, two variants compared sample by sample, and `keep`.

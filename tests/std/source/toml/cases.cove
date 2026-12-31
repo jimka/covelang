@@ -1,0 +1,241 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// The texts of std::toml's tests: whether each is a valid document, and where its error is. They cover each group that
+// toml-test (https://github.com/toml-lang/toml-test) tests.
+import std::error { DUPLICATE_KEY, INVALID_ENCODING, INVALID_ESCAPE, INVALID_SYNTAX, INVALID_TIME, OUT_OF_RANGE,
+                     UNEXPECTED_END };
+import std::slice { Slice };
+import std::string { Str };
+import std::types { int32_t, size_t };
+
+// Importers get the types of a case's fields, and Slice, what all() returns.
+export { Str, Slice, int32_t, size_t };
+
+/** A text, and what parsing it must give. */
+struct Case {
+    Str text;
+    int32_t code;     // 0 for a valid document, else the error's code in error::STD
+    size_t offset;    // the error's byte; 0 for a valid document
+}
+
+static const Case CASES[] = {
+    // Lines, comments and the text's start.
+
+    { "", 0, 0 },
+    { "\n", 0, 0 },
+    { " \t ", 0, 0 },
+    { "# only a comment", 0, 0 },
+    { "#", 0, 0 },
+    { "# a tab\tand é", 0, 0 },
+    { "\357\273\277", 0, 0 },    // a byte order mark
+    { "\357\273\277a=1", 0, 0 },
+    { "a=1", 0, 0 },
+    { " \ta\t=\t1\t", 0, 0 },
+    { "a = 1 # one\n\n#\n  \nb = 2", 0, 0 },
+    { "a = 1\r\n\r\nb = 2 # two\r\n", 0, 0 },
+    { "a", UNEXPECTED_END, 1 },
+    { "a=", UNEXPECTED_END, 2 },
+    { "a = ", UNEXPECTED_END, 4 },
+    { "a=1 b=2", INVALID_SYNTAX, 4 },
+    { "a = 1, b = 2", INVALID_SYNTAX, 5 },
+    { "a\n= 1", INVALID_SYNTAX, 1 },
+    { "a =\n1", INVALID_SYNTAX, 3 },
+    { "a = # 1", INVALID_SYNTAX, 4 },
+    { "a==1", INVALID_SYNTAX, 2 },
+    { "a: 1", INVALID_SYNTAX, 1 },
+    { "a 1", INVALID_SYNTAX, 2 },
+    { "a=1\rb=2", INVALID_SYNTAX, 3 },
+    { "a=1\r", INVALID_SYNTAX, 3 },
+    { "\ra=1", INVALID_SYNTAX, 0 },
+    { "a=1\000", INVALID_SYNTAX, 3 },
+    { "\000", INVALID_SYNTAX, 0 },
+    { "a=1 \f", INVALID_SYNTAX, 4 },
+    { "# \001", INVALID_SYNTAX, 2 },
+    { "# \177", INVALID_SYNTAX, 2 },
+    { "# a\rb", INVALID_SYNTAX, 3 },
+    { "a=1 # \000", INVALID_SYNTAX, 6 },
+    { "// a", INVALID_SYNTAX, 0 },
+    { "]", INVALID_SYNTAX, 0 },
+    { "{}", INVALID_SYNTAX, 0 },
+    { "a=}", INVALID_SYNTAX, 2 },
+    { "a=,", INVALID_SYNTAX, 2 },
+    { "\357\273\277\357\273\277", INVALID_SYNTAX, 3 },
+    { "a=1\n\357\273\277", INVALID_SYNTAX, 4 },
+    { "a='\377'", INVALID_ENCODING, 3 },
+    { "# \300\200", INVALID_ENCODING, 2 },
+    { "\377\376a\000", INVALID_ENCODING, 0 },       // UTF-16
+    { "a='\355\240\200'", INVALID_ENCODING, 3 },    // a surrogate
+    { "a='\346\227", INVALID_ENCODING, 3 },
+
+    // Keys.
+
+    { "1234 = 1", 0, 0 },
+    { "-_a-9 = 1", 0, 0 },
+    { "true = 1\ninf = 2", 0, 0 },
+    { "\"\" = 1", 0, 0 },
+    { "'' = 1", 0, 0 },
+    { "\"a b\" = 1", 0, 0 },
+    { "'a\\q' = 1", 0, 0 },
+    { "\"\\u00E9 #\" = 1", 0, 0 },
+    { "= 1", INVALID_SYNTAX, 0 },
+    { "é = 1", INVALID_SYNTAX, 0 },
+    { "a+b = 1", INVALID_SYNTAX, 1 },
+    { "a b = 1", INVALID_SYNTAX, 2 },
+    { "\"a\"b = 1", INVALID_SYNTAX, 3 },
+    { "\"a", UNEXPECTED_END, 2 },
+    { "\"a\nb\" = 1", INVALID_SYNTAX, 2 },
+    { "\"\\q\" = 1", INVALID_ESCAPE, 1 },
+    { "\"\"\"a\"\"\" = 1", INVALID_SYNTAX, 2 },
+    { "'''a''' = 1", INVALID_SYNTAX, 2 },
+    { "a=\"x\"\na=1", DUPLICATE_KEY, 6 },
+    { "b=0\na=1\na=2", DUPLICATE_KEY, 8 },
+    { "a=1\n\"a\"=2", DUPLICATE_KEY, 4 },
+    { "a=1\n'\\a'=2\n\"\\x61\"=3", DUPLICATE_KEY, 11 },
+
+    // Words and numbers. An error is at the value's first byte.
+
+    { "a = true\nb = false", 0, 0 },
+    { "a = +inf\nb = -nan", 0, 0 },
+    { "a = 1_000\nb = 0xDEAD_beef\nc = 0o7_5\nd = 0b1_0", 0, 0 },
+    { "a = tru", INVALID_SYNTAX, 4 },
+    { "a = yes", INVALID_SYNTAX, 4 },
+    { "a = True", INVALID_SYNTAX, 4 },
+    { "a = true1", INVALID_SYNTAX, 4 },
+    { "a = null", INVALID_SYNTAX, 4 },
+    { "a = Inf", INVALID_SYNTAX, 4 },
+    { "a = NaN", INVALID_SYNTAX, 4 },
+    { "a = infinity", INVALID_SYNTAX, 4 },
+    { "a = +-inf", INVALID_SYNTAX, 4 },
+    { "a = é", INVALID_SYNTAX, 4 },
+    { "a = 01", INVALID_SYNTAX, 4 },
+    { "a = 1__0", INVALID_SYNTAX, 4 },
+    { "a = 0x", INVALID_SYNTAX, 4 },
+    { "a = 1.", INVALID_SYNTAX, 4 },
+    { "a = 1,000", INVALID_SYNTAX, 5 },
+    { "a = 9223372036854775808", OUT_OF_RANGE, 4 },
+    { "a = 1e999", OUT_OF_RANGE, 4 },
+
+    // Strings.
+
+    { "a = \"\"", 0, 0 },
+    { "a = ''", 0, 0 },
+    { "a = \"\t\"", 0, 0 },
+    { "a = \"\"\"\"\"\"", 0, 0 },
+    { "a = ''''''", 0, 0 },
+    { "a = \"x", UNEXPECTED_END, 6 },
+    { "a = 'x", UNEXPECTED_END, 6 },
+    { "a = \"x\ny\"", INVALID_SYNTAX, 6 },
+    { "a = 'x\ny'", INVALID_SYNTAX, 6 },
+    { "a = \"\001\"", INVALID_SYNTAX, 5 },
+    { "a = '\177'", INVALID_SYNTAX, 5 },
+    { "a = \"\000\"", INVALID_SYNTAX, 5 },
+    { "a = \"x\"y", INVALID_SYNTAX, 7 },
+    { "a = \"x\" 'y'", INVALID_SYNTAX, 8 },
+    { "a = 'it's'", INVALID_SYNTAX, 8 },
+    { "a = \"\\x4\"", INVALID_ESCAPE, 5 },
+    { "a = \"\\x4", UNEXPECTED_END, 8 },
+    { "a = \"\\q\"", INVALID_ESCAPE, 5 },
+    { "a = \"\\/\"", INVALID_ESCAPE, 5 },
+    { "a = \"\\X41\"", INVALID_ESCAPE, 5 },
+    { "a = \"\\ \"", INVALID_ESCAPE, 5 },
+    { "a = \"\\ ", INVALID_ESCAPE, 5 },
+    { "a = \"\\\n\"", INVALID_ESCAPE, 5 },
+    { "a = \"\\", UNEXPECTED_END, 6 },
+    { "a = \"\\u00G0\"", INVALID_ESCAPE, 5 },
+    { "a = \"\\u+123\"", INVALID_ESCAPE, 5 },
+    { "a = \"\\uD800\"", INVALID_ESCAPE, 5 },
+    { "a = \"\\uDFFF\"", INVALID_ESCAPE, 5 },
+    { "a = \"\\U00110000\"", INVALID_ESCAPE, 5 },
+    { "a = \"\\UFFFFFFFF\"", INVALID_ESCAPE, 5 },
+    { "a = \"\"\"x", UNEXPECTED_END, 8 },
+    { "a = \"\"\"x\"\"", UNEXPECTED_END, 10 },
+    { "a = '''x''", UNEXPECTED_END, 10 },
+    { "a = \"\"\"\"\"\"\"\"\"", INVALID_SYNTAX, 12 },    // nine quotes: an empty string, two inside, one too many
+    { "a = \"\"\"\001\"\"\"", INVALID_SYNTAX, 7 },
+    { "a = '''x\ry'''", INVALID_SYNTAX, 8 },
+    { "a = \"\"\"\\ x\"\"\"", INVALID_ESCAPE, 7 },
+    { "a = \"\"\"\\\r\"\"\"", INVALID_ESCAPE, 7 },
+    { "a = \"\"\"\\\n", UNEXPECTED_END, 9 },
+    { "a = \"\"\"\\  ", UNEXPECTED_END, 10 },
+
+    // Dates and times.
+
+    { "a = 1979-05-27T07:32:00Z\nb = 07:32 # half past\nc=1979-05-27 # no time", 0, 0 },
+    { "a = 1.5e-3\nb = 1.0e-5\nc = 100e-2", 0, 0 },    // no dates, though their fifth byte is a `-`
+    { "a = 2023-02-29", INVALID_TIME, 4 },
+    { "a = 1000-1", INVALID_TIME, 4 },
+    { "a = 12:3", INVALID_SYNTAX, 4 },
+    { "a = 24:00", INVALID_TIME, 4 },
+    { "a = 1979-05-27  07:32", INVALID_SYNTAX, 16 },
+    { "a = 1979-05-27 x", INVALID_SYNTAX, 15 },
+
+    // Dotted keys and headers. toml_test.cove has the rules for defining a table twice.
+
+    { "a.b=1\na . 'c' . \"d\" = 2", 0, 0 },
+    { "1.2=3", 0, 0 },
+    { "[a]\n[ b . \"c\" ] # two\n[[d]]\n[[ 'e' ]]\r\n", 0, 0 },
+    { "[a]\na=1\n[b]\na=1", 0, 0 },
+    { "[\"\"]\n''=1", 0, 0 },
+    { "a.", UNEXPECTED_END, 2 },
+    { "a.=1", INVALID_SYNTAX, 2 },
+    { ".a=1", INVALID_SYNTAX, 0 },
+    { "a..b=1", INVALID_SYNTAX, 2 },
+    { "[a", UNEXPECTED_END, 2 },
+    { "[", UNEXPECTED_END, 1 },
+    { "[[a]", UNEXPECTED_END, 4 },
+    { "[]", INVALID_SYNTAX, 1 },
+    { "[[]]", INVALID_SYNTAX, 2 },
+    { "[a.]", INVALID_SYNTAX, 3 },
+    { "[a]]", INVALID_SYNTAX, 3 },
+    { "[a] b=1", INVALID_SYNTAX, 4 },
+    { "[a][b]", INVALID_SYNTAX, 3 },
+    { "[a\n]", INVALID_SYNTAX, 2 },
+    { "[[a] ]", INVALID_SYNTAX, 4 },
+    { "[ [a]]", INVALID_SYNTAX, 2 },
+    { "[a b]", INVALID_SYNTAX, 3 },
+    { "[a]=1", INVALID_SYNTAX, 3 },
+
+    // Arrays.
+
+    { "a=[]", 0, 0 },
+    { "a=[ 1 , 'b', [2.5, ], { c = 1 } ]", 0, 0 },
+    { "a=[ # one\n\n1 # two\n,\r\n2, # three\n]", 0, 0 },
+    { "a=[1979-05-27 07:32,07:32]", 0, 0 },
+    { "a=[1", UNEXPECTED_END, 4 },
+    { "a=[1,", UNEXPECTED_END, 5 },
+    { "a=[1\n2]", INVALID_SYNTAX, 5 },
+    { "a=[1 2]", INVALID_SYNTAX, 5 },
+    { "a=[1,,2]", INVALID_SYNTAX, 5 },
+    { "a=[,1]", INVALID_SYNTAX, 3 },
+    { "a=[1}", INVALID_SYNTAX, 4 },
+    { "a=[b=1]", INVALID_SYNTAX, 3 },
+    { "a=[]]", INVALID_SYNTAX, 4 },
+    { "a=[[1]", UNEXPECTED_END, 6 },
+    { "a=[1 # \001\n]", INVALID_SYNTAX, 7 },
+    { "a=[1]b=2", INVALID_SYNTAX, 5 },
+
+    // Inline tables, which TOML 1.1 lets span lines, hold comments and end with a comma.
+
+    { "a={}", 0, 0 },
+    { "a = { b = 1, \"c\" . d = [ { } ] }", 0, 0 },
+    { "a = {\n  b = 1, # one\n\n  c = 2,\n}", 0, 0 },
+    { "a = {", UNEXPECTED_END, 5 },
+    { "a={b=1", UNEXPECTED_END, 6 },
+    { "a={b", UNEXPECTED_END, 4 },
+    { "a={b=1 c=2}", INVALID_SYNTAX, 7 },
+    { "a={b=1\nc=2}", INVALID_SYNTAX, 7 },
+    { "a={b=1,,}", INVALID_SYNTAX, 7 },
+    { "a={,}", INVALID_SYNTAX, 3 },
+    { "a={b}", INVALID_SYNTAX, 4 },
+    { "a={b=1]", INVALID_SYNTAX, 6 },
+    { "a={[b]}", INVALID_SYNTAX, 3 },
+    { "a={b\n=1}", INVALID_SYNTAX, 4 },
+    { "a={b=1}}", INVALID_SYNTAX, 7 },
+};
+
+/** Every case. */
+Slice<const Case> all() {
+    return CASES;
+}

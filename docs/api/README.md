@@ -95,6 +95,7 @@ The guide is [std](../std/README.md).
 - [`std::thread`](std/thread.md)
 - [`std::thread::raw`](std/thread/raw.md)
 - [`std::time`](std/time.md)
+- [`std::toml`](std/toml.md)
 - [`std::types`](std/types.md)
 - [`std::types::floating`](std/types/floating.md)
 - [`std::types::integer`](std/types/integer.md)
