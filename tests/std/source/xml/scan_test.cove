@@ -1,0 +1,212 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::xml::scan: the functions that std::xml's reader and writer share, each against a plain form of its rule. The
+// reader's and writer's own tests are in xml_test.
+import std::slice { Slice };
+import std::string { Str };
+import std::test;
+import std::text::utf8;
+import std::types;
+import std::xml::scan;
+import std::libc::stdlib { free, malloc };
+import std::libc::string as cstring { memcpy, memset };    // `as`, since std::string binds `string`
+
+/** The first and the last character of a range. */
+struct Range {
+    uint32_t first;
+    uint32_t last;
+}
+
+/** The characters that may start a name, as the standard lists them. */
+static const Range STARTS[] = {
+    { ':', ':' }, { 'A', 'Z' }, { '_', '_' }, { 'a', 'z' }, { 0xC0, 0xD6 }, { 0xD8, 0xF6 }, { 0xF8, 0x2FF },
+    { 0x370, 0x37D }, { 0x37F, 0x1FFF }, { 0x200C, 0x200D }, { 0x2070, 0x218F }, { 0x2C00, 0x2FEF },
+    { 0x3001, 0xD7FF }, { 0xF900, 0xFDCF }, { 0xFDF0, 0xFFFD }, { 0x10000, 0xEFFFF },
+};
+
+/** Those that may also stand after the first. */
+static const Range PARTS[] = {
+    { '-', '-' }, { '.', '.' }, { '0', '9' }, { 0xB7, 0xB7 }, { 0x300, 0x36F }, { 0x203F, 0x2040 },
+};
+
+/** Whether c lies in one of the ranges. */
+static bool in_ranges(uint32_t c, Slice<const Range> ranges) {
+    bool found = false;
+
+    for (size_t i = 0; i < ranges.len; i++) {
+        found = found || (c >= ranges[i].first && c <= ranges[i].last);
+    }
+
+    return found;
+}
+
+[[test]] void names_take_the_characters_of_the_standard() {
+    char text[8];
+    text[0] = 'a';
+
+    for (uint32_t c = 1; c <= 0x10FFFF; c++) {
+        if (c >= 0xD800 && c <= 0xDFFF) {    // no characters
+            continue;
+        }
+
+        size_t n = utf8::encode(c, (Slice<char>){ text + 1, 4 });
+        const char *end = text + 1 + n;
+        bool starts = in_ranges(c, STARTS);
+        bool follows = starts || in_ranges(c, PARTS);
+        test::checkf(scan::name_end(text + 1, end) == (starts ? end : text + 1), "U+%04X at a name's start", c);
+        test::checkf(scan::name_end(text, end) == (follows ? end : text + 1), "U+%04X in a name", c);
+    }
+}
+
+[[test]] void a_name_ends_at_the_first_other_byte() {
+    Str text = "aé·b x";    // the name takes 6 bytes
+
+    for (size_t len = 0; len <= text.len; len++) {
+        char *block = malloc(len);    // of the exact size, for a run under ASan
+        memcpy(block, text.data, len);
+        // The part of a character that the text's end cuts counts as a character of the name.
+        test::equal<size_t>((size_t)(scan::name_end(block, block + len) - block), len < 6 ? len : 6);
+        free(block);
+    }
+}
+
+/** How much of a text XML allows, found one character at a time. */
+static size_t plain_prefix(Str text) {
+    size_t i = 0;
+
+    while (i < text.len) {
+        uint32_t c, size_t n = utf8::decode(text.slice_from(i));
+
+        if ((c < 0x20 && c != '\t' && c != '\n' && c != '\r') || c == 0xFFFE || c == 0xFFFF) {
+            break;
+        }
+
+        i += n;
+    }
+
+    return i;
+}
+
+[[test]] void legal_prefix_finds_each_character_at_each_place() {
+    static const uint32_t SPECIAL[] = {
+        0, 1, 8, '\t', '\n', 0xB, 0xC, '\r', 0xE, 0x1F, ' ', 0x7F, 0xEF, 0xF000, 0xFFBE, 0xFFBF, 0xFFFD, 0xFFFE, 0xFFFF,
+        0x1FFFF, 0x10FFFF,
+    };
+
+    for (size_t len = 0; len <= 140; len++) {    // 140: two steps of 64 bytes and a rest
+        char *block = malloc(len);
+
+        for (size_t k = 0; k < sizeof(SPECIAL) / sizeof(SPECIAL[0]); k++) {
+            char c[4];
+            size_t n = utf8::encode(SPECIAL[k], c);
+
+            for (size_t at = 0; at + n <= len; at++) {
+                memset(block, 'a', len);
+                memcpy(block + at, c, n);
+                Str text = { block, len };
+                test::checkf(scan::legal_prefix(text) == plain_prefix(text), "U+%04X at %zu of %zu", SPECIAL[k], at, len);
+            }
+        }
+
+        free(block);
+    }
+}
+
+/** Checks one reference: the character that it gives, and its length by read_reference's rule. */
+static void check_reference(Str text, uint32_t c, size_t len) {
+    uint32_t got, size_t n = scan::read_reference(text.data, text.data + text.len);
+    test::checkf(n == len, "%.*s: %zu bytes, not %zu", (int)text.len, text.data, n, len);
+    test::checkf(len < 2 || got == c, "%.*s: U+%04X, not U+%04X", (int)text.len, text.data, got, c);
+}
+
+[[test]] void reads_references() {
+    check_reference("&lt;x", '<', 4);
+    check_reference("&gt;", '>', 4);
+    check_reference("&amp;", '&', 5);
+    check_reference("&quot;", '"', 6);
+    check_reference("&apos;", '\'', 6);
+    check_reference("&#65;", 'A', 5);
+    check_reference("&#x4a;", 'J', 6);
+    check_reference("&#xBf;", 0xBF, 6);
+    check_reference("&#0000000000000000065;", 'A', 22);
+    check_reference("&#x10FFFF;", 0x10FFFF, 10);
+    check_reference("&#x9;", '\t', 5);
+    check_reference("&#xD7FF;", 0xD7FF, 8);
+    check_reference("&#xE000;", 0xE000, 8);
+
+    static const Str WRONG[] = {
+        "&;", "& lt;", "&lt ;", "&ltx;", "&Lt;", "&nbsp;", "&#;", "&#x;", "&#-1;", "&#6 5;", "&#a;", "&#xg;", "&#X41;",
+        "&#0;", "&#8;", "&#x1F;", "&#xD800;", "&#xDFFF;", "&#xFFFE;", "&#xFFFF;", "&#x110000;", "&#4294967361;",
+        "&#x100000041;", "&#99999999999999999999999;",
+    };
+
+    for (size_t i = 0; i < sizeof(WRONG) / sizeof(WRONG[0]); i++) {
+        check_reference(WRONG[i], 0, 1);
+    }
+
+    static const Str CUT[] = { "&", "&l", "&lt", "&g", "&a", "&am", "&apo", "&quo", "&#", "&#6", "&#x", "&#xA", "&#0" };
+
+    for (size_t i = 0; i < sizeof(CUT) / sizeof(CUT[0]); i++) {
+        check_reference(CUT[i], 0, 0);
+    }
+}
+
+/** Checks what a raw text decodes to as a text, as a value and as a CDATA section, by decode and by decodes_to. */
+static void check_decoding(Str raw, Str as_text, Str as_value, Str verbatim) {
+    char out[64];
+
+    for (int how = 0; how < 3; how++) {
+        Str wanted = how == 0 ? as_text : how == 1 ? as_value : verbatim;
+        size_t len = scan::decode(raw, how == 1, how == 2, out);
+        test::equal_text((Str){ out, len }, wanted);
+        test::check(scan::decodes_to(raw, how == 1, how == 2, wanted));
+        test::check(!scan::decodes_to(raw, how == 1, how == 2, "?"));
+        test::check(wanted.len == 0 || !scan::decodes_to(raw, how == 1, how == 2, wanted.slice(0, wanted.len - 1)));
+    }
+}
+
+[[test]] void decodes_by_the_rules_of_each_place() {
+    check_decoding("", "", "", "");
+    check_decoding("plain", "plain", "plain", "plain");
+    check_decoding("a\r\nb\rc\nd\te", "a\nb\nc\nd\te", "a b c d e", "a\nb\nc\nd\te");
+    check_decoding("\r\r\n\n\r", "\n\n\n\n", "    ", "\n\n\n\n");
+    check_decoding("&#13;&#10;&#9;", "\r\n\t", "\r\n\t", "&#13;&#10;&#9;");
+    check_decoding("&lt;&amp;amp;>", "<&amp;>", "<&amp;>", "&lt;&amp;amp;>");
+    check_decoding("&#xe9;&#x1F350;", "é🍐", "é🍐", "&#xe9;&#x1F350;");
+    check_decoding("a & b &nbsp; &l", "a & b &nbsp; &l", "a & b &nbsp; &l", "a & b &nbsp; &l");    // unchecked ones
+}
+
+[[test]] void finds_attributes_and_stops_at_anything_else() {
+    static const struct {
+        Str tag;
+        Str value;
+        bool found;
+    } TAGS[] = {
+        { "a p:x='1'", "1", true },
+        { "a p:x = \"it's\" ", "it's", true },
+        { "a\n\tb='p:x=\"0\"' p:x='&lt;'>", "&lt;", true },
+        { "a px='0' :x='0' p:xx='0' pp:x='0' p:x='2'/>", "2", true },
+        { "a", "", false },
+        { "a>p:x='1'", "", false },
+        { "a/><b p:x='1'", "", false },
+        { "a b p:x='1'", "", false },
+        { "a b=0 p:x='1'", "", false },
+        { "a b='0 p:x=1", "", false },
+        { "a p:x", "", false },
+        { "a p:x=", "", false },
+        { "a p:x='", "", false },
+        { "a p:x='1", "", false },
+        { "a p:x=1 ", "", false },
+    };
+
+    for (size_t i = 0; i < sizeof(TAGS) / sizeof(TAGS[0]); i++) {
+        Str tag = TAGS[i].tag;
+        char *block = malloc(tag.len);    // of the exact size, for a run under ASan
+        memcpy(block, tag.data, tag.len);
+        Str value, bool found = scan::find_attribute(block, block + tag.len, "p:", "x");
+        test::checkf(found == TAGS[i].found && value == TAGS[i].value, "%.*s", (int)tag.len, tag.data);
+        free(block);
+    }
+}
