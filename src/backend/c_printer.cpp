@@ -662,6 +662,22 @@ std::string three_way_text(const Expr *call) {
            expr_text(call->args.front()) + " }), " + a + " < " + b + " ? -1 : " + a + " > " + b + ")";
 }
 
+/** Whether `arg` goes to its `%s` as a length and data in the copy being printed: a `Str` there (spec 7.6). */
+bool passes_text(const Expr *arg) {
+    return arg->under_s && is_std_str(active_instances().substituted(arg->sem));
+}
+
+/** The text of `literal`, `.*` before the `s` of each `%s` whose argument goes as a length and data (spec 7.6). */
+std::string format_text(const Expr &literal) {
+    std::string text = literal_text(literal);
+
+    for (const auto &[at, arg] : literal.rare->text_conversions | std::views::reverse) {
+        text.insert(at, passes_text(arg) ? ".*" : "");
+    }
+
+    return text;
+}
+
 /** The call `expr` as call_text prints it, the expansion call's leaves as their places (expansion_leaf). */
 std::string call_body_text(const Expr *expr) {
     if (const Symbol *mock = mock_function(*expr)) {
@@ -688,6 +704,7 @@ std::string call_body_text(const Expr *expr) {
     bool outer = std::exchange(active_instances().in_macro_argument, macro);
     out += receiver;
 
+    std::string held;  // the assignments to the temporaries of its `Str`s under `%s`
     size_t written = 0;
     size_t count = expr->called->filled.empty() ? expr->args.size() : expr->called->filled.size();
 
@@ -695,6 +712,13 @@ std::string call_body_text(const Expr *expr) {
         const Param *filled = expr->called->filled.empty() ? nullptr : expr->called->filled[i];
         const Expr *arg = filled != nullptr ? filled->default_arg : expr->args[written++];
         std::string text = expr->rare->in_function != nullptr ? assert_condition_text(*expr) : expr_text(arg);
+
+        if (passes_text(arg)) {
+            std::string name = temporary_name(expr, static_cast<int>(written) - 1);
+            held += name + " = " + text + ", ";
+            text = "(int)(" + name + ".len < __INT_MAX__ ? " + name + ".len : __INT_MAX__), " + name + ".data";
+        }
+
         // A default prints away from its place, so it carries no line mark (spec 7.15).
         out += (first ? "" : ", ") + (filled != nullptr ? without_marks(text) : text);
         first = false;
@@ -704,6 +728,7 @@ std::string call_body_text(const Expr *expr) {
 
     out += twin != nullptr ? ", " + c_string(expr->loc.file->path) + ", " + std::to_string(expr->loc.line()) : "";
     out += ")";
+    out = held.empty() ? out : line_mark(expr->loc) + "(" + held + out + ")";
 
     return check_site_text(expr, macro ? forward_marks(out) : out);
 }
@@ -1372,7 +1397,7 @@ std::string unconverted_text(const Expr *expr) {
     case ExprKind::NullptrLiteral:
         return mark + std::string(expr->text);
     case ExprKind::StringLiteral:
-        return mark + (expr->rare->str_literal != nullptr ? str_literal_text(expr, false) : literal_text(*expr));
+        return mark + (expr->rare->str_literal != nullptr ? str_literal_text(expr, false) : format_text(*expr));
     case ExprKind::Paren:
         return mark + "(" + expr_text(expr->lhs) + ")";
     case ExprKind::Unary:

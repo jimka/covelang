@@ -49,11 +49,27 @@ bool is_known_format(const Expr *format) {
            (e->kind == ExprKind::Conditional && is_known_format(e->lhs) && is_known_format(e->rhs));
 }
 
+/** Pass `arg` of `noted` as a length and data in each copy where it is a `Str`, for the `s` at `at` of `literal`. */
+void pass_as_text(const FormatCall &noted, Expr *arg, Expr *literal, size_t at) {
+    std::vector<const SemType *> &types = noted.call->rare.edit().temporary_types;
+
+    // First, as the `typeof` of a `??` that holds the call names its temporaries.
+    if (types.empty()) {
+        std::vector<const Expr *> &temporaries = noted.statement->temporaries.edit();
+        temporaries.insert(temporaries.begin(), noted.call);
+    }
+
+    types.resize(noted.call->args.size());
+    types[static_cast<size_t>(std::ranges::find(noted.call->args, arg) - noted.call->args.begin())] = arg->sem;
+    arg->under_s = true;
+    literal->rare.edit().text_conversions[at] = arg;
+}
+
 } // namespace
 
 /** Write a known format (is_known_format), each piece of a literal on a line of its own, from its first column. */
-void FormatQuestion::add_format(const Expr *format) {
-    const Expr *e = strip_parens(format);
+void FormatQuestion::add_format(Expr *format) {
+    Expr *e = strip_parens(format);
 
     if (e->kind == ExprKind::Conditional) {
         add("(*(bool *)0) ? (");
@@ -62,12 +78,16 @@ void FormatQuestion::add_format(const Expr *format) {
         add_format(e->rhs);
         add(")");
     } else if (e->args.empty()) {
-        add(std::string(e->text), e, true);
+        add(std::string(e->text), e, e);
     } else {
+        size_t start = 0;
+
         // One of a piece's two texts is empty: a macro's name or a literal.
-        std::ranges::for_each(e->args, [&](auto *piece) {
-            add(piece->name.spelling() + std::string(piece->text), piece, true);
-        });
+        for (Expr *piece : e->args) {
+            std::string spelled = piece->name.spelling() + std::string(piece->text);
+            add(spelled, piece, e, start);
+            start += spelled.size() + 1;  // literal_text puts a space between two
+        }
     }
 }
 
@@ -103,7 +123,7 @@ std::string Checker::format_type(const SemType *type) {
  * `char`, as libclang knows whether that is one. Where a type parameter decides an argument's type, each copy is
  * judged.
  */
-void Checker::note_format(const Expr *call, const SemType &function, size_t skipped, const Decl *declaration) {
+void Checker::note_format(Expr *call, const SemType &function, size_t skipped, const Decl *declaration) {
     const Attribute *own = declaration != nullptr ? format_attribute(declaration->attrs) : nullptr;
     const DeclGroup *group = declaration != nullptr ? declaration->group : nullptr;
     const Attribute *attribute = own == nullptr && group != nullptr ? format_attribute(group->attrs) : own;
@@ -133,6 +153,9 @@ void Checker::note_format(const Expr *call, const SemType &function, size_t skip
         noted.first = first != 0 && at >= first ? i : noted.first;
     }
 
+    // Only an argument of `...` may become two.
+    noted.statement = function.variadic && first == function.params.size() + 1 ? _at.statement : nullptr;
+
     auto depends = [](const Expr *arg) { return arg->sem != nullptr && holds_param(arg->sem); };
 
     // Where a default gives the format, or one of the arguments of a function without `...`, only clang judges it.
@@ -155,9 +178,9 @@ void Checker::add_format_call(const FormatCall &noted, FormatQuestion &question)
     const std::vector<Expr *> &args = noted.call->args;
     bool known = is_known_format(args[noted.format]);
     std::string conversions;
-    std::vector<std::pair<std::string, const Expr *>> passed;
+    std::vector<std::pair<std::string, Expr *>> passed;
 
-    for (const Expr *arg : args | std::views::drop(noted.first)) {
+    for (Expr *arg : args | std::views::drop(noted.first)) {
         const SemType *type = in_copy(arg->sem);
         const SemType *promoted = is_bit_field(arg) ? _types.promoted(type) : type;
 
@@ -190,6 +213,7 @@ void Checker::add_format_call(const FormatCall &noted, FormatQuestion &question)
         return;
     }
 
+    question.call = &noted;
     question.add("{ " + noted.callee);
 
     if (known) {
@@ -205,7 +229,8 @@ void Checker::add_format_call(const FormatCall &noted, FormatQuestion &question)
 /**
  * The place and the message of `found`, clang 20's finding about a format of `question`, by its fixed text and its
  * ranges, the last of which is the conversion's. One about an argument stands there, but one about a width or a
- * precision at its `*`, with the argument's range first. None for an argument whose type Cove cannot tell.
+ * precision at its `*`, with the argument's range first. None for an argument whose type Cove cannot tell,
+ * and for a `Str` under a `%s` that takes it, which is recorded for the printer (pass_as_text).
  */
 std::optional<std::pair<Loc, std::string>> Checker::format_finding(const MacroAnswer::Error &found,
                                                                    const FormatQuestion &question) {
@@ -213,7 +238,7 @@ std::optional<std::pair<Loc, std::string>> Checker::format_finding(const MacroAn
     const TextRange &range = found.ranges.back();
     const FormatQuestion::Line &piece = question.lines.at(range.line - 1);
     const FormatQuestion::Line &at = question.lines.at(found.line - 1);
-    const Expr *arg = at.is_piece ? question.lines.at(found.ranges.front().line - 1).expr : at.expr;
+    Expr *arg = at.literal != nullptr ? question.lines.at(found.ranges.front().line - 1).expr : at.expr;
 
     if (arg == nullptr) {
         return std::nullopt;
@@ -222,7 +247,7 @@ std::optional<std::pair<Loc, std::string>> Checker::format_finding(const MacroAn
     std::string conversion = "a conversion";  // one that a macro gives, at least in part
     std::string part = text.starts_with("field ") ? "the " + text.substr(6, text.find(' ', 6) - 6) + " of " : "";
 
-    if (piece.is_piece && piece.expr->kind == ExprKind::StringLiteral && range.line == range.end_line) {
+    if (piece.literal != nullptr && piece.expr->kind == ExprKind::StringLiteral && range.line == range.end_line) {
         conversion = "'" + std::string(piece.expr->text.substr(range.col - 1, range.end_col - range.col)) + "'";
     }
 
@@ -236,15 +261,30 @@ std::optional<std::pair<Loc, std::string>> Checker::format_finding(const MacroAn
         std::string given = !is_unknown(type) ? describe_type(type) : quoted(aka < text.size() ? aka + 7 : has + 11);
         std::string message = "no conversion of a format takes a value of type '";
 
-        if (piece.is_piece) {
+        if (piece.literal != nullptr) {
             message = part + conversion + " takes '" + takes + "', but this argument has type '";
         }
 
-        bool advised = is_std_str(type) && (!piece.is_piece || takes == "char *");
+        // clang's first range is the conversion for a struct under `printf`'s, but the argument for one under `scanf`'s.
+        bool text_wanted = is_std_str(type) && takes == "char *" && at.call->statement != nullptr &&
+                           question.lines.at(found.ranges.front().line - 1).literal != nullptr;
+        // In one piece, where `.*` goes before the `s`, and without an escape, which may spell any part.
+        bool whole = conversion.ends_with("s'") && conversion.find('\\') == std::string::npos;
+        std::string advice = "; write '%.*s' and pass its length as an 'int', then its data";
 
-        return {{arg->loc, message + given + "'" +
-                               (advised ? "; write '%.*s' and pass its length as an 'int', then its data" : "") +
-                               " (spec 7.6)"}};
+        if (text_wanted && whole && conversion.find_first_of(".$") == std::string::npos) {
+            pass_as_text(*at.call, arg, piece.literal, piece.start + range.end_col - 2);  // end_col is after the `s`
+
+            return std::nullopt;
+        }
+
+        if (text_wanted && whole) {
+            advice = "; a 'Str' goes under a '%s' without a precision or an argument number";
+        } else if (!text_wanted && (piece.literal != nullptr || !is_std_str(type))) {
+            advice = "";
+        }
+
+        return {{arg->loc, message + given + "'" + advice + " (spec 7.6)"}};
     }
 
     if (text == "data argument not used by format string") {

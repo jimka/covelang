@@ -454,28 +454,32 @@ struct InlineCall {
 
 /** A call with a `printf` or `scanf` format, checked against it once every body is (Checker::check_formats, spec 7.6). */
 struct FormatCall {
-    const Expr *call = nullptr;
+    Expr *call = nullptr;
     std::string callee{};  // the C of a question up to the format: a declaration with one, or a C function's name
     size_t format = 0;     // the written argument that is the format
     size_t first = 0;      // the first one the format describes; the number of arguments where a va_list has them
+    Stmt *statement = nullptr;  // where a `Str` under `%s` has its temporary; null where none may be passed
 };
 
 /** The C that asks libclang about formats (Checker::format_findings), with what of the source each line stands for. */
 struct FormatQuestion {
     struct Line {
-        const Expr *expr = nullptr;  // an argument, or a piece of a format from the line's first column; or null
-        bool is_piece = false;
+        Expr *expr = nullptr;  // an argument, or a piece of a format from the line's first column; or null
+        const FormatCall *call = nullptr;
+        Expr *literal = nullptr;  // for a piece, the string literal it is of; else null
+        size_t start = 0;         // for a piece, its place in the literal's literal_text
     };
 
     std::string text{};
     std::vector<Line> lines{};
+    const FormatCall *call = nullptr;  // the one being written
 
-    void add(const std::string &line, const Expr *expr = nullptr, bool is_piece = false) {
+    void add(const std::string &line, Expr *expr = nullptr, Expr *literal = nullptr, size_t start = 0) {
         text += line + "\n";
-        lines.push_back({expr, is_piece});
+        lines.push_back({expr, call, literal, start});
     }
 
-    void add_format(const Expr *format);
+    void add_format(Expr *format);
 };
 
 /**
@@ -1051,7 +1055,7 @@ private:
     static void check_generic_function(const Decl &function);
 
     // check_formats.cpp: calls with a format (spec 7.6)
-    void note_format(const Expr *call, const SemType &function, size_t skipped, const Decl *declaration);
+    void note_format(Expr *call, const SemType &function, size_t skipped, const Decl *declaration);
     std::string format_type(const SemType *type);
     void add_format_call(const FormatCall &noted, FormatQuestion &question);
     std::optional<std::pair<Loc, std::string>> format_finding(const MacroAnswer::Error &found,
