@@ -50,7 +50,7 @@ import std::slice { Slice };
 import std::string { Str };
 import std::text::ascii;
 import std::text::utf8;
-import std::time { DateTime };
+import std::time { DateTime, BUFFER_SIZE };
 import std::libc::math { isinf, INFINITY, NAN };
 import std::libc::string as cstring { memcmp, memcpy, memset };    // `as`, since std::string may bind `string`
 import std::types { size_t, uint8_t, int32_t, int64_t, uint32_t, uint64_t, INT64_MAX, UINT32_MAX };
@@ -228,6 +228,127 @@ struct Items {
  */
 struct Members {
     const Value *_at;    // the next member's key, or null after the last
+}
+
+/** The bytes of a date, `YYYY-MM-DD`. */
+static constexpr size_t DATE_SIZE = 10;
+
+/** The bytes of a time of day without its seconds, `hh:mm`. */
+static constexpr size_t MINUTES_SIZE = 5;
+
+/** The bytes of a time of day with its seconds, `hh:mm:ss`. */
+static constexpr size_t SECONDS_SIZE = 8;
+
+/** The most bytes of a fraction of a second that are kept: a point and nine digits, for nanoseconds. */
+static constexpr size_t FRACTION_SIZE = 10;
+
+/**
+ * Copies the time of day at the start of a text, at most nine digits of its fraction.
+ *
+ * Parameters:
+ * - `text`: the text.
+ * - `out`: where the time goes, at least `SECONDS_SIZE + FRACTION_SIZE` bytes, the seconds there already.
+ *
+ * Returns:
+ * - `size_t`: the bytes read, or 0 for a text that is too short for a time. Its digits are not checked.
+ * - `size_t`: the bytes that `out` holds, at least `SECONDS_SIZE`.
+ *
+ * Cost:
+ * One or two `memcpy`s of a few bytes, and a test per digit of the fraction.
+ */
+static (size_t, size_t) copy_clock(Str text, char *out) {
+    size_t clock = text.len > MINUTES_SIZE && text.data[MINUTES_SIZE] == ':' ? SECONDS_SIZE : MINUTES_SIZE;
+
+    if (text.len < clock) {
+        return 0, 0;
+    }
+
+    memcpy(out, text.data, clock);
+
+    if (clock == MINUTES_SIZE || text.len == clock || text.data[clock] != '.') {
+        return clock, SECONDS_SIZE;
+    }
+
+    size_t end = clock + 1;
+
+    while (end < text.len && ascii::is_digit(text.data[end])) {
+        end++;
+    }
+
+    size_t kept = end - clock < FRACTION_SIZE ? end - clock : FRACTION_SIZE;
+    memcpy(out + clock, text.data + clock, kept);
+
+    return end, clock + kept;
+}
+
+/**
+ * Reads a date, a time of day or both, by filling in what the text leaves out and calling `DateTime::parse`.
+ *
+ * Parameters:
+ * - `text`: all of the text, at least `MINUTES_SIZE` bytes.
+ *
+ * Returns:
+ * - `DateTime`: the fields, 0 where the text has none; the zero `DateTime` on failure.
+ * - `Kind`: which of the four kinds the text is.
+ * - `bool`: whether the text is one of them, and names a day and a time that exist.
+ *
+ * Cost:
+ * A few `memcpy`s of a few bytes, then `DateTime::parse`.
+ */
+static (DateTime, Kind, bool) read_date_time(Str text) {
+    // The date is a month's last day, on which 23:59:60 may be a leap second.
+    char full[BUFFER_SIZE] = "2000-12-31T00:00:00";
+    size_t len = DATE_SIZE + 1 + SECONDS_SIZE;    // 1: the `T`
+    Kind kind = LOCAL_TIME;
+
+    if (text.len >= DATE_SIZE && text.data[4] == '-') {
+        memcpy(full, text.data, DATE_SIZE);
+        text = text.slice_from(DATE_SIZE);
+        kind = text.len == 0 ? LOCAL_DATE : LOCAL_DATE_TIME;
+    }
+
+    if (kind == LOCAL_DATE_TIME) {
+        if (text.data[0] != 'T' && text.data[0] != 't' && text.data[0] != ' ') {
+            return (DateTime){}, kind, false;
+        }
+
+        text = text.slice_from(1);
+    }
+
+    if (kind != LOCAL_DATE) {
+        size_t used, size_t clock = copy_clock(text, full + DATE_SIZE + 1);
+
+        if (used == 0) {
+            return (DateTime){}, kind, false;
+        }
+
+        text = text.slice_from(used);
+        len = DATE_SIZE + 1 + clock;
+    }
+
+    // `Z` or `±hh:mm`. A fraction after a time without seconds is no offset, nor is `±hh:mm:ss`.
+    bool offset = text.len == 1 || (text.len == 6 && (text.data[0] == '+' || text.data[0] == '-'));
+
+    if (text.len == 0) {
+        full[len] = 'Z';
+        len++;
+    } else if (kind == LOCAL_DATE_TIME && offset) {
+        kind = OFFSET_DATE_TIME;
+        memcpy(full + len, text.data, text.len);
+        len += text.len;
+    } else {
+        return (DateTime){}, kind, false;
+    }
+
+    DateTime fields, Error e = DateTime::parse((Str){ full, len });
+
+    if (kind == LOCAL_TIME) {
+        fields.year = 0;
+        fields.month = 0;
+        fields.day = 0;
+    }
+
+    return fields, kind, !e.failed();
 }
 
 impl Items {
@@ -705,6 +826,79 @@ impl Value {
         }
 
         return self._payload._integer != 0, (Error){};
+    }
+
+    /**
+     * This date and time with an offset from UTC, which names one moment. `Time::from` converts it.
+     *
+     * Returns:
+     * - `DateTime`: the fields as written, with their offset; the zero `DateTime` on failure.
+     * - `Error`: `WRONG_TYPE` for any other kind, a date or time without an offset included, which `as_local` reads.
+     *
+     * Cost:
+     * A `DateTime::parse`, since the tree keeps the text.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::time { DateTime, Time };
+     * import std::toml { Document };
+     *
+     * Document doc, toml::Error e = Document::parse("built = 2024-07-01 08:00:00+02:00");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * DateTime built, toml::Error e2 = doc.root().get("built").as_date_time();
+     * assert(!e2.failed() && built.hour == 8 && built.offset == 7200);
+     *
+     * Time moment, toml::Error e3 = Time::from(built);
+     * assert(!e3.failed() && DateTime::from(moment).hour == 6);    // in UTC
+     * ```
+     */
+    (DateTime, Error) as_date_time() const {
+        if (self._kind != OFFSET_DATE_TIME) {
+            return (DateTime){}, error::from_std(error::WRONG_TYPE);
+        }
+
+        DateTime fields, Kind _, bool _ = read_date_time(self._str());    // parse has checked the text
+
+        return fields, (Error){};
+    }
+
+    /**
+     * This date, time of day or both, without an offset from UTC. It is no moment until the program knows whose local
+     * time is meant and sets `offset`. `kind()` says which fields the text has.
+     *
+     * Returns:
+     * - `DateTime`: the fields. `offset` is 0, and so are the time of a `LOCAL_DATE` and the date of a `LOCAL_TIME`,
+     *   whose month 0 `Time::from` refuses. The zero `DateTime` on failure.
+     * - `Error`: `WRONG_TYPE` for any other kind, an `OFFSET_DATE_TIME` included, which `as_date_time` reads.
+     *
+     * Cost:
+     * A `DateTime::parse`, since the tree keeps the text.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::toml { Document };
+     *
+     * Document doc, toml::Error e = Document::parse("backup = 02:30");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * toml::DateTime backup, toml::Error e2 = doc.root().get("backup").as_local();
+     * assert(!e2.failed() && backup.hour == 2 && backup.minute == 30);
+     * assert(backup.month == 0);    // it has no date
+     * ```
+     */
+    (DateTime, Error) as_local() const {
+        if (self._kind < LOCAL_DATE_TIME || self._kind > LOCAL_TIME) {
+            return (DateTime){}, error::from_std(error::WRONG_TYPE);
+        }
+
+        DateTime fields, Kind _, bool _ = read_date_time(self._str());    // parse has checked the text
+
+        return fields, (Error){};
     }
 }
 
@@ -1430,11 +1624,16 @@ impl _Parser {
      *   `UNEXPECTED_END` when there is none; or success.
      *
      * Cost:
-     * An `end_of_scalar`, a few compares, and then a `_read_number`.
+     * An `end_of_scalar`, a few compares, and then a `_read_number` or `read_date_time`.
      */
     Error _read_scalar(uint32_t node) {
         char *first = self._p;
         char *end = end_of_scalar(first);
+
+        // A space may stand between a date and its time.
+        if (end - first == DATE_SIZE && first[4] == '-' && end[0] == ' ' && ascii::is_digit(end[1])) {
+            end = end_of_scalar(end + 1);
+        }
 
         if (end == first) {
             return self._unexpected();
@@ -1449,6 +1648,19 @@ impl _Parser {
             value._payload._integer = *first == 't';
 
             return (Error){};
+        }
+
+        // `07:` or `1979-`: only digits before the mark, unlike in the float `1.5e-3` or the mistake `1.20-rc1`.
+        bool dated = text.len >= MINUTES_SIZE && ascii::is_digit(first[0]) && ascii::is_digit(first[1])
+            && (first[2] == ':' || (first[4] == '-' && ascii::is_digit(first[2]) && ascii::is_digit(first[3])));
+
+        if (dated) {
+            DateTime _, Kind kind, bool valid = read_date_time(text);
+            value._kind = kind;
+            value._payload._text = first;
+            value._len = (uint32_t)text.len;
+
+            return valid ? (Error){} : self._fail(error::INVALID_TIME, first);
         }
 
         Str word = text.slice_from(*first == '+' || *first == '-');

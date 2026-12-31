@@ -4,7 +4,8 @@
 
 // The texts of std::toml's tests: whether each is a valid document, and where its error is. They cover each group that
 // toml-test (https://github.com/toml-lang/toml-test) tests.
-import std::error { DUPLICATE_KEY, INVALID_ENCODING, INVALID_ESCAPE, INVALID_SYNTAX, OUT_OF_RANGE, UNEXPECTED_END };
+import std::error { DUPLICATE_KEY, INVALID_ENCODING, INVALID_ESCAPE, INVALID_SYNTAX, INVALID_TIME, OUT_OF_RANGE,
+                     UNEXPECTED_END };
 import std::slice { Slice };
 import std::string { Str };
 import std::types { int32_t, size_t };
@@ -158,6 +159,17 @@ static const Case CASES[] = {
     { "a = \"\"\"\\\r\"\"\"", INVALID_ESCAPE, 7 },
     { "a = \"\"\"\\\n", UNEXPECTED_END, 9 },
     { "a = \"\"\"\\  ", UNEXPECTED_END, 10 },
+
+    // Dates and times.
+
+    { "a = 1979-05-27T07:32:00Z\nb = 07:32 # half past\nc=1979-05-27 # no time", 0, 0 },
+    { "a = 1.5e-3\nb = 1.0e-5\nc = 100e-2", 0, 0 },    // no dates, though their fifth byte is a `-`
+    { "a = 2023-02-29", INVALID_TIME, 4 },
+    { "a = 1000-1", INVALID_TIME, 4 },
+    { "a = 12:3", INVALID_SYNTAX, 4 },
+    { "a = 24:00", INVALID_TIME, 4 },
+    { "a = 1979-05-27  07:32", INVALID_SYNTAX, 16 },
+    { "a = 1979-05-27 x", INVALID_SYNTAX, 15 },
 };
 
 /** Every case. */

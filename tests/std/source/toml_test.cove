@@ -4,12 +4,14 @@
 
 // std::toml: what is a valid document and where an error is, what a document holds, and its memory. The texts are
 // copied into blocks of their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
-import std::error { Error, INVALID_SYNTAX, OUT_OF_MEMORY, OUT_OF_RANGE, STD, WRONG_TYPE };
+import std::error { Error, DUPLICATE_KEY, INVALID_SYNTAX, INVALID_TIME, OUT_OF_MEMORY, OUT_OF_RANGE, STD, TOO_DEEP,
+                     WRONG_TYPE };
 import std::fmt;
 import std::mem { Allocator };
 import std::mem::arena { Arena };
 import std::string { Str, Builder };
 import std::test;
+import std::time { DateTime, Time };
 import std::toml { Document, Kind, Member, Value };
 import std::types;
 import std::libc::math { isnan, signbit };
@@ -207,6 +209,11 @@ static void check_float(Str number, double expected) {
     check_float("nan", NAN);
     check_float("+nan", NAN);
     check_float("-nan", NAN);
+
+    // Their fifth byte is the `-` that a date has there.
+    check_float("1.5e-3", 1.5e-3);
+    check_float("1.0E-10", 1e-10);
+    check_float("120e-1", 12.0);
 }
 
 [[test]] void damaged_numbers() {
@@ -235,6 +242,120 @@ static void check_float(Str number, double expected) {
     }
 }
 
+/** Whether two sets of fields are equal. */
+static bool same_fields(DateTime a, DateTime b) {
+    return a.year == b.year && a.month == b.month && a.day == b.day && a.hour == b.hour && a.minute == b.minute
+        && a.second == b.second && a.nanosecond == b.nanosecond && a.offset == b.offset;
+}
+
+/** Checks that two sets of fields are equal. */
+static void check_fields(Str text, DateTime got, DateTime expected) {
+    test::checkf(same_fields(got, expected), "%.*s: %d-%d-%d %d:%d:%d.%d %d", (int)text.len, text.data, got.year,
+                 got.month, got.day, got.hour, got.minute, got.second, got.nanosecond, got.offset);
+}
+
+/** Checks the kind and the fields of the date in a text `a = …`. */
+static void check_date(Str date, Kind kind, DateTime expected) {
+    Builder text = {};
+    defer text.free();
+    text.append("a = ");
+    text.append(date);
+    text.append(" # after");
+    Document doc = parse(text.as_str());
+    defer doc.free();
+    const Value *value = doc.root()?.get("a");
+    test::checkf(value.kind() == kind, "%.*s: kind %d", (int)date.len, date.data, value.kind());
+    DateTime moment, Error e = value.as_date_time();
+    DateTime local, Error e2 = value.as_local();
+    bool has_offset = kind == toml::OFFSET_DATE_TIME;
+    test::check(has_offset ? !e.failed() && e2.is(WRONG_TYPE, STD) : !e2.failed() && e.is(WRONG_TYPE, STD));
+    check_fields(date, has_offset ? moment : local, expected);
+    check_fields(date, has_offset ? local : moment, (DateTime){});
+}
+
+[[test]] void the_four_kinds_of_dates() {
+    static constexpr Kind MOMENT = toml::OFFSET_DATE_TIME;
+    static constexpr Kind LOCAL = toml::LOCAL_DATE_TIME;
+    DateTime day = { .year = 1979, .month = 5, .day = 27 };
+    check_date("1979-05-27", toml::LOCAL_DATE, day);
+    check_date("2024-02-29", toml::LOCAL_DATE, (DateTime){ .year = 2024, .month = 2, .day = 29 });
+    DateTime morning = { .year = 1979, .month = 5, .day = 27, .hour = 7, .minute = 32 };
+    check_date("1979-05-27T07:32:00", LOCAL, morning);
+    check_date("1979-05-27t07:32", LOCAL, morning);
+    check_date("1979-05-27 07:32", LOCAL, morning);
+    check_date("1979-05-27T07:32:00Z", MOMENT, morning);
+    check_date("1979-05-27 07:32z", MOMENT, morning);
+    DateTime west = morning;
+    west.offset = -7 * 3600 - 30 * 60;
+    check_date("1979-05-27T07:32:00-07:30", MOMENT, west);
+    check_date("1979-05-27 07:32-07:30", MOMENT, west);
+    west.nanosecond = 123456789;
+    check_date("1979-05-27 07:32:00.1234567891-07:30", MOMENT, west);
+    morning.nanosecond = 500000000;
+    check_date("1979-05-27T07:32:00.5", LOCAL, morning);
+    check_date("07:32", toml::LOCAL_TIME, (DateTime){ .hour = 7, .minute = 32 });
+    check_date("00:00:00", toml::LOCAL_TIME, (DateTime){});
+    check_date("07:32:01.000000001", toml::LOCAL_TIME, (DateTime){ 0, 0, 0, 7, 32, 1, 1, 0 });
+    check_date("23:59:60", toml::LOCAL_TIME, (DateTime){ .hour = 23, .minute = 59, .second = 60 });
+    check_date("1990-12-31T23:59:60Z", MOMENT, (DateTime){ 1990, 12, 31, 23, 59, 60, 0, 0 });
+}
+
+[[test]] void damaged_dates() {
+    static const Str damaged[] = {
+        "2023-02-29", "2023-13-01", "2023-00-01", "2023-01-00", "2023-01-32", "2023-1-1", "2023-01-1", "2023-01-011",
+        "2023-01-01Z", "2023-01-01T", "2023-01-01T07", "2023-01-01T07:3", "2023-01-01T07:32:", "2023-01-01T07:32:0",
+        "2023-01-01T07:32:00.", "2023-01-01T07:32.5", "2023-01-01T07:32:00.Z", "2023-01-01T07:32:00x",
+        "2023-01-01T07:32.1234Z", "2023-01-01 07:32.0000z", "2023-01-01T07:3212345Z",
+        "2023-01-01T07:32:00+07", "2023-01-01T07:32:00+0700", "2023-01-01T07:32:00+07:00:00",
+        "2023-01-01T07:32:00+24:00",
+        "2023-01-01T07:32:00+07:60", "2023-01-01T07:32:00ZZ", "2023-01-01_07:32:00", "2023-01-01T7:32:00",
+        "2023-01-01T07:32:60", "2023-01-01T24:00:00", "2023-01-01T07:60:00", "2023-01-01 7", "2023-01-01 07:32:61",
+        "20230-01-01", "2023-01-01T07-32-00", "24:00", "07:60", "07:32:60", "07:32:00Z", "07:32+01:00", "07:32:0",
+        "07:32:", "07:32:00.", "07:3a", "7:32:00", "12:34_", "1000-1",
+    };
+
+    Builder text = {};
+    defer text.free();
+
+    for (size_t i = 0; i < sizeof(damaged) / sizeof(damaged[0]); i++) {
+        text.clear();
+        text.append("a = ");
+        text.append(damaged[i]);
+        // Without two digits before its first `:` or four before its first `-`, a text reads as a number.
+        bool number = damaged[i] == "7:32:00" || damaged[i] == "20230-01-01";
+        check_error(text.as_str(), number ? INVALID_SYNTAX : INVALID_TIME, 4);
+    }
+}
+
+[[test]] void what_looks_like_a_date_is_a_damaged_number() {
+    static const Str damaged[] = { "1.20-rc1", "10.2-beta", "0x12-3", "123x-01-01", "1a:2b:3c", "1a:2b:3c:4d:5e:6f" };
+
+    Builder text = {};
+    defer text.free();
+
+    for (size_t i = 0; i < sizeof(damaged) / sizeof(damaged[0]); i++) {
+        text.clear();
+        text.append("a = ");
+        text.append(damaged[i]);
+        check_error(text.as_str(), INVALID_SYNTAX, 4);
+    }
+}
+
+[[test]] void only_a_moment_converts() {
+    Document doc = parse("a = 1970-01-01T01:00:01+01:00\nb = 07:32");
+    defer doc.free();
+    DateTime a, Error e = doc.root().get("a").as_date_time();
+    test::succeeded(e);
+    Time moment, Error e2 = Time::from(a);
+    test::succeeded(e2);
+    test::check(moment.unix() == time::SECOND);
+
+    DateTime b, Error e3 = doc.root().get("b").as_local();
+    test::succeeded(e3);
+    _, e2 = Time::from(b);
+    test::check(e2.is(INVALID_TIME, STD));    // month 0
+}
+
 /** One row of the typed reads' grid: a value, and what each read of it gives, an empty cell being WRONG_TYPE. */
 struct Read {
     Str value;
@@ -261,6 +382,12 @@ static void check_reads(const Value *value, const Read *row) {
     test::check(row.is_real ? !e4.failed() && real == row.number : e4.is(WRONG_TYPE, STD) && real == 0);
     bool truth, Error e5 = value.as_bool();
     test::check(row.is_bool ? !e5.failed() && truth == (row.number == 1) : e5.is(WRONG_TYPE, STD) && !truth);
+
+    DateTime moment, Error e6 = value.as_date_time();
+    test::check(row.kind == toml::OFFSET_DATE_TIME ? !e6.failed() && moment.year == 1979 : e6.is(WRONG_TYPE, STD));
+    DateTime local, Error e7 = value.as_local();
+    bool is_local = row.kind >= toml::LOCAL_DATE_TIME && row.kind <= toml::LOCAL_TIME;
+    test::check(is_local ? !e7.failed() && (local.year == 1979 || local.hour == 7) : e7.is(WRONG_TYPE, STD));
 }
 
 [[test]] void each_kind_answers_only_its_reads() {
@@ -273,6 +400,10 @@ static void check_reads(const Value *value, const Read *row) {
         { "1.0", toml::FLOAT, 0, .uint_code = WRONG, .is_real = true, .number = 1 },
         { "true", toml::BOOLEAN, 0, .uint_code = WRONG, .is_bool = true, .number = 1 },
         { "false", toml::BOOLEAN, 0, .uint_code = WRONG, .is_bool = true },
+        { "1979-05-27T07:32Z", toml::OFFSET_DATE_TIME, 0, .uint_code = WRONG },
+        { "1979-05-27T07:32", toml::LOCAL_DATE_TIME, 0, .uint_code = WRONG },
+        { "1979-05-27", toml::LOCAL_DATE, 0, .uint_code = WRONG },
+        { "07:32", toml::LOCAL_TIME, 0, .uint_code = WRONG },
     };
 
     for (size_t i = 0; i < sizeof(grid) / sizeof(grid[0]); i++) {
@@ -412,6 +543,7 @@ static const Str SAMPLES[] = {
     "\357\273\277# one\na = \"caf\\u00e9 \\U0001F600 \\x41 \\\"x\\\"\\n\" # two\r\n'l' = 'C:\\new'\n\"q\\t\" = ''\n",
     "a = \"\"\"\nx \\\n   y\"\"\"\"\nb = '''\r\n''x''\n'''\nc = \"\"\"\"\"\"\nd = \"\"\"\\e\\r\\n\"\"\"\n",
     "a = 0xDEAD_beef\nb = -1_000\nc = +6.626e-34\nd = [0b1, 0o7]\ne = -inf\nf = nan\ng = true\nh=0.0\n",
+    "a = 1979-05-27T07:32:00.25-07:00\nb = 1979-05-27 07:32\nc = 1979-05-27\nd = 23:59:60\ne = 07:32:00.999\n",
 };
 
 /** Checks that a text, in a block of its exact size, is either a tree or an error with a place in it. */
