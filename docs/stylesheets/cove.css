@@ -1,0 +1,35 @@
+/* The website's colours: those of the logo, in docs/logo/ (.agents/ssot/logo.md). */
+
+:root {
+  --md-primary-fg-color: #0a2f3a;
+  --md-primary-fg-color--light: #0b4a5a;
+  --md-primary-fg-color--dark: #061f27;
+}
+
+[data-md-color-scheme="default"] {
+  --md-typeset-a-color: #0f6e80;
+  --md-accent-fg-color: #c43d20;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-typeset-a-color: #4cc3cf;
+  --md-accent-fg-color: #ff7d5c;
+}
+
+/* The logo is the written name, so the site's name beside it is hidden where the logo shows: in the header of a wide
+   window, which shows the page's title there once the page is scrolled, and in the menu of a narrow one. */
+.md-header__button.md-logo img {
+  height: 1.4rem;
+}
+
+@media screen and (min-width: 76.25em) {
+  .md-header__topic:first-child {
+    visibility: hidden;
+  }
+}
+
+@media screen and (max-width: 76.234375em) {
+  .md-nav--primary > .md-nav__title[for="__drawer"] {
+    color: transparent;
+  }
+}

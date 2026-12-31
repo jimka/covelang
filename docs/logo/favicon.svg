@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <title>Cove</title>
+  <style>
+    .land { stroke: #0b4a5a }
+    .wave { stroke: #2a9fad }
+    .dot { fill: #f95f3d }
+    @media (prefers-color-scheme: dark) {
+      .land { stroke: #f3ead7 }
+      .wave { stroke: #4cc3cf }
+      .dot { fill: #ff7d5c }
+    }
+  </style>
+  <path class="land" d="M77.33 23.60A38 38 0 1 0 77.33 76.40" stroke-width="16"/>
+  <path class="wave" d="M51.27 36.02A25 25 0 0 0 51.27 63.98" stroke-width="9"/>
+  <circle class="dot" cx="72" cy="50" r="10.5"/>
+</svg>
