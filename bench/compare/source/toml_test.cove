@@ -1,0 +1,212 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::toml against tomlc17 and Rust's crate toml, on a lock file, a manifest and two generated documents
+// (docs/performance.md).
+import harness;
+import foreign;
+import std::bench;
+import std::error { Error };
+import std::fmt;
+import std::fs;
+import std::random { Rng };
+import std::string { Str, String, Builder };
+import std::test;
+import std::toml { Document, Member, Value };
+import std::types;
+import std::libc::stdlib { getenv };
+
+enum : size_t {
+    ITEM_COUNT = 4000,      // the [[item]] tables of `items`: about 1.2 MB, every kind of value but the local dates
+    TABLE_COUNT = 20000,    // the tables in the one table of `tables`, more keys than tomlc17 takes in one
+};
+
+/** The documents, by their place in documents. */
+enum { UV_LOCK, WEB_SYS, ITEMS, TABLES, DOCUMENT_COUNT };
+
+static const char *const DOCUMENT_NAMES[DOCUMENT_COUNT] = { "uv.lock", "Cargo.web-sys.toml", "items", "tables" };
+
+/** The documents' texts, which use_document reads or makes once per process, and which live as long as it. */
+static Str documents[DOCUMENT_COUNT];
+static String files[ITEMS];
+
+/** Makes ITEM_COUNT items of an array of tables, with a string, numbers, dates, an array and an inline table each. */
+static Str make_items() {
+    static Builder out;
+    Rng rng = Rng::make(2026);
+
+    for (size_t i = 0; i < ITEM_COUNT; i++) {
+        out.append("[[item]]\nid = ");
+        out.append_uint(i);
+        out.append("\nname = \"item ");
+        out.append_uint(rng.below(1000000));
+        out.append("\"\nratio = ");
+        out.append_double(rng.fraction());
+        out.append("\nwhen = 2024-05-");
+        out.append(i % 2 == 0 ? "01T07:32:00Z" : "17 23:59:59.25-08:00");
+        out.append("\ntags = [\"a");
+        out.append_uint(i % 100);
+        out.append("\", 'b', \"long tag ");
+        out.append_uint(i);
+        out.append("\"]\npos = { x = ");
+        out.append_uint(i);
+        out.append(", y = -");
+        out.append_uint(i);
+        out.append(" }\n# a comment on this item\non = ");
+        out.append(i % 3 == 0 ? "true" : "false");
+        out.append("\nnote = \"a longer sentence, as descriptions in configuration files have, about item ");
+        out.append_uint(i);
+        out.append("\"\n\n");
+    }
+
+    return out.as_str();
+}
+
+/** Makes TABLE_COUNT tables with a header each, all in the table `packages`. */
+static Str make_tables() {
+    static Builder out;
+
+    for (size_t i = 0; i < TABLE_COUNT; i++) {
+        out.append("[packages.p");
+        out.append_uint(i);
+        out.append("]\nname = \"package-");
+        out.append_uint(i);
+        out.append("\"\nversion = \"1.");
+        out.append_uint(i % 40);
+        out.append(".0\"\nsize = ");
+        out.append_uint(i * 37);
+        out.append("\n\n");
+    }
+
+    return out.as_str();
+}
+
+/** Reads and makes the documents, once per process, and points inputs' text at one of them. */
+static void use_document(int k) {
+    if (documents[TABLES].len == 0) {
+        const char *dir = getenv("TOML_DIR");
+
+        if (dir == nullptr) {
+            test::skip("TOML_DIR is not set; make bench-compare sets it to what make bench-deps fetched");
+        }
+
+        for (int i = 0; i < ITEMS; i++) {
+            Builder path = {};
+            defer path.free();
+            path.append(dir.to_str());
+            path.append_byte('/');
+            path.append(DOCUMENT_NAMES[i].to_str());
+            String text, Error e = fs::read_file(path.as_str());    // kept for the process's life
+            test::succeeded(e);
+            files[i] = text;
+            documents[i] = files[i].as_str();
+        }
+
+        documents[ITEMS] = make_items();
+        documents[TABLES] = make_tables();
+        keep_freed_memory();
+    }
+
+    harness::inputs.text = documents[k].data;
+    harness::inputs.text_len = documents[k].len;
+}
+
+/** Document::parse of in's text and its free, n times; the members of the last root. */
+static void std_parse(Inputs *in, size_t n) {
+    size_t len = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        Document doc, _ = Document::parse((Str){ in.text, in.text_len });
+        len = doc.root()?.len() ?? 0;
+        bench::keep(&len);
+        doc.free();
+    }
+
+    in.result = len;
+}
+
+/** Adds what foreign.h's TOML sums loops count of a value, and of all in it, to in. */
+static void add_sums(Inputs *in, const Value *value) {
+    in.result++;
+    in.out_len += value.kind() == toml::STRING ? value.len() : 0;
+    auto items = value.items();
+
+    for (const Value *item = items.next(); item != nullptr; item = items.next()) {
+        add_sums(in, item);
+    }
+
+    auto members = value.members();
+
+    for (const Member *m = members.next(); m != nullptr; m = members.next()) {
+        Str key, _ = m.key.as_str();
+        in.out_len += key.len;
+        add_sums(in, &m.value);
+    }
+}
+
+/** The sums of the tree. */
+static void std_sums(Inputs *in, size_t n) {
+    (void)n;
+    Document doc, _ = Document::parse((Str){ in.text, in.text_len });
+    defer doc.free();
+    in.result = 0;
+    in.out_len = 0;
+
+    if (doc.root() != nullptr) {
+        add_sums(in, doc.root());
+    }
+}
+
+[[bench]] void parses_toml() {
+    harness::prepare();
+
+    for (int k = 0; k < DOCUMENT_COUNT; k++) {
+        use_document(k);
+        Builder name = {};
+        defer name.free();
+        name.append("toml parse, ");
+        name.append(DOCUMENT_NAMES[k].to_str());
+        name.append_byte('\0');
+        const char *work = name.as_str().data;
+
+        if (k != TABLES) {    // tomlc17 refuses a table of so many keys
+            harness::measure(work, std_parse, "tomlc17 (C)", tomlc17_parse);
+        }
+
+        harness::measure(work, std_parse, "toml (Rust)", rust_toml_parse);
+    }
+}
+
+[[test]] void reads_toml_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+
+    for (int k = 0; k < DOCUMENT_COUNT; k++) {
+        use_document(k);
+        harness::run(std_sums, 1);
+        uint64_t values = in.result;
+        size_t bytes = in.out_len;
+        test::check(values > 1 && bytes > 0);
+        harness::run(rust_toml_sums, 1);
+        test::check(in.result == values && in.out_len == bytes);
+        harness::run(tomlc17_sums, 1);
+        test::check(k == TABLES ? in.result == 0 : in.result == values && in.out_len == bytes);
+    }
+}
+
+[[test]] void timed_toml_loops_do_the_same_work() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+
+    for (int k = 0; k < DOCUMENT_COUNT; k++) {
+        use_document(k);
+        harness::run(std_parse, 2);
+        uint64_t len = in.result;
+        test::check(len > 0);
+        harness::run(rust_toml_parse, 2);
+        test::equal<uint64_t>(in.result, len);
+        harness::run(tomlc17_parse, 2);
+        test::equal<uint64_t>(in.result, k == TABLES ? 0 : len);
+    }
+}

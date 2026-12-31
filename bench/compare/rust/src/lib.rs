@@ -2339,6 +2339,59 @@ pub unsafe extern "C" fn rust_csv_written(rows: *const CsvRows) -> *const u8 { (
 #[no_mangle]
 pub unsafe extern "C" fn rust_csv_free(rows: *mut CsvRows) { drop(Box::from_raw(rows)); }
 
+/// The toml crate's parse of in.text into a Table and its drop, n times; the members of the last root.
+#[no_mangle]
+pub unsafe extern "C" fn rust_toml_parse(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut len = 0;
+
+    for _ in 0..n {
+        let text = str::from_utf8(slice::from_raw_parts(inp.text, inp.text_len)).unwrap();
+        let root: toml::Table = text.parse().unwrap();
+        len = root.len();
+        keep(&len);
+    }
+
+    inp.result = len as u64;
+}
+
+/// Adds what foreign.h's TOML sums loops count of a table, and of all in it, to inp.
+fn add_toml_table(inp: &mut Inputs, table: &toml::Table) {
+    inp.result += 1;
+
+    for (key, value) in table {
+        inp.out_len += key.len();
+        add_toml_sums(inp, value);
+    }
+}
+
+/// Adds what foreign.h's TOML sums loops count of a value, and of all in it, to inp.
+fn add_toml_sums(inp: &mut Inputs, value: &toml::Value) {
+    match value {
+        toml::Value::Table(table) => add_toml_table(inp, table),
+        toml::Value::Array(items) => {
+            inp.result += 1;
+            items.iter().for_each(|item| add_toml_sums(inp, item));
+        }
+        toml::Value::String(text) => {
+            inp.result += 1;
+            inp.out_len += text.len();
+        }
+        _ => inp.result += 1,
+    }
+}
+
+/// The sums of the document that the toml crate reads (foreign.h).
+#[no_mangle]
+pub unsafe extern "C" fn rust_toml_sums(inp: *mut Inputs, _n: usize) {
+    let inp = &mut *inp;
+    let text = str::from_utf8(slice::from_raw_parts(inp.text, inp.text_len)).unwrap();
+    let root: toml::Table = text.parse().unwrap();
+    inp.result = 0;
+    inp.out_len = 0;
+    add_toml_table(inp, &root);
+}
+
 /// The size of Inputs, which must be foreign.h's.
 #[no_mangle]
 pub extern "C" fn rust_inputs_size() -> usize { std::mem::size_of::<Inputs>() }
