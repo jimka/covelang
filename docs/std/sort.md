@@ -33,7 +33,7 @@ int main() {
     sort::sort(words);
 
     for (size_t i = 0; i < n; i++) {
-        io::printf("%.*s\n", (int)words[i].len, words[i].data);
+        io::printf("%s\n", words[i]);
     }
 
     size_t at, bool found = sort::search(words, "fig");
@@ -83,7 +83,7 @@ int main() {
     }
 
     for (size_t i = 0; i < n; i++) {
-        io::printf("%d %.*s\n", people[i].age, (int)people[i].name.len, people[i].name.data);
+        io::printf("%d %s\n", people[i].age, people[i].name);
     }
 
     return 0;

@@ -1,0 +1,6 @@
+// A module that never imports std::string, whose copy of show passes no Str.
+import shown;
+
+void show_plain() {
+    shown::show<const char *>("plain");
+}

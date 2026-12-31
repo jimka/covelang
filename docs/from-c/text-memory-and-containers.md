@@ -8,6 +8,7 @@ Each table shows how C handles text, memory and collections, beside the Cove for
 | --- | --- | --- |
 | `char *buf` grown with `malloc`, `realloc` and `strcat` | `String` with `append`, or `string::Builder`, whose appends keep the first failure for one check at the end, `import std::string;` | [The standard library](../rationale/the-standard-library.md) |
 | `snprintf` into a buffer grown by hand, or `open_memstream` and `fprintf` | `b.printf(format, …)` on a `string::Builder`, checked once with `b.error()`, with `import std::fmt;` | [The standard library](../rationale/the-standard-library.md) |
+| `printf("%.*s", (int)n, p)` for a text with a length | `io::printf("%s", s)` with a `Str` `s` | [Named variadic parameters](../rationale/named-variadic-parameters.md) |
 | `strncmp(s, p, strlen(p)) == 0` | `s.starts_with(p)` on a `Str` | [The standard library](../rationale/the-standard-library.md) |
 | `strcmp(s, "quit") == 0`, or a length test and `memcmp` | `s == "quit"` on a `Str` or `String`, which compares the lengths, then the bytes | [String literals as Str](../rationale/string-literals-as-str.md) |
 | A function taking a pointer and a length it only reads, called as `f(s.data, s.len)` | `f(s)` for a `Str` parameter, with a `Str`, `String`, `Utf8` or literal `s` | [Strings and text](../rationale/strings-and-text.md) |

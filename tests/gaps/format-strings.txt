@@ -25,6 +25,47 @@ int main() {
 }
 $ cove check main.cove
 
+== format-through-a-pointer
+-- main.cove
+import c "stdio.h";
+import std::string { Str };
+
+int main() {
+    Str s = "ab";
+    int (*print)(const char *format, ...) = printf;
+    print("%s %d\n", s, "text");
+    return 0;
+}
+$ cove check main.cove
+
+== format-without-the-attribute
+-- main.cove
+import std::io;
+import std::string { Str };
+
+void warn(const char *format, ...args) {
+    io::printf(format, ...args);
+}
+
+int main() {
+    Str s = "ab";
+    warn("%s %d\n", s, 7);
+    return 0;
+}
+$ cove check main.cove
+
+== format-without-builtins
+-- main.cove
+import c "stdio.h";
+import std::string { Str };
+
+int main() {
+    Str s = "ab";
+    (void)printf("%s %d\n", s, "text");
+    return 0;
+}
+$ cove check --cflag -fno-builtin main.cove
+
 == format-with-a-default
 -- main.cove
 [[gnu::format(printf, 1, 2)]] void show(const char *format, int x = 3) {
@@ -61,7 +102,7 @@ int main() {
     return 0;
 }
 $ cove check main.cove
-main.cove:4:31: warning: Cove cannot tell the type of this operand, so only the C compiler checks the format: only the C compiler knows '__LINE__', which Cove passes to it as written (spec 2.4)
+main.cove:4:31: warning: Cove cannot tell the type of this operand, so only the C compiler checks it against the format: only the C compiler knows '__LINE__', which Cove passes to it as written (spec 2.4)
 
 == format-with-a-w-length
 -- main.cove

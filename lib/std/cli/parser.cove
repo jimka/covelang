@@ -832,7 +832,7 @@ static const Item *find_command(const Parser *parser, Str name) {
  * An append.
  */
 static void start_message(const Parser *parser, Str name, Builder *text) {
-    text.printf("%.*s: '%.*s' ", (int)parser.name.len, parser.name.data, (int)name.len, name.data);
+    text.printf("%s: '%s' ", parser.name, name);
 }
 
 /**
@@ -886,9 +886,9 @@ static _Outcome store(const Parser *parser, Item *item, Str name, Str value, Bui
     start_message(parser, name, text);
 
     if (item._needs.len != 0 && !no_memory) {
-        text.printf("needs %.*s, not '%.*s'", (int)item._needs.len, item._needs.data, (int)value.len, value.data);
+        text.printf("needs %s, not '%s'", item._needs, value);
     } else {
-        text.printf("cannot take '%.*s': ", (int)value.len, value.data);
+        text.printf("cannot take '%s': ", value);
         text.append(allowed ? e.message().to_str() : "not one of ");
         text.append(allowed ? "" : item._choices);
     }
@@ -1147,7 +1147,7 @@ static _Outcome take_arguments(Parser *parser, Slice<char *> argv, Builder *text
  */
 static void write_part(size_t *gap, const char *before, Str part, const char *after, Builder *text) {
     if (part.len != 0) {
-        text.printf("%*s%s%.*s%s", (int)*gap, "", before, (int)part.len, part.data, after);
+        text.printf("%*s%s%s%s", (int)*gap, "", before, part, after);
         *gap = 1;
     }
 }
@@ -1236,8 +1236,7 @@ static void write_usage(const Parser *parser, Builder *text) {
         const Item *item = &parser.items[i];
 
         if ((item._kind == _POSITIONAL || item._kind == _REST) && applies(item, parser.command)) {
-            text.printf(item._required ? " <%.*s>%s" : " [%.*s]%s", (int)item._names.len, item._names.data,
-                        item._many ? "..." : "");
+            text.printf(item._required ? " <%s>%s" : " [%s]%s", item._names, item._many ? "..." : "");
         }
     }
 
@@ -1262,7 +1261,7 @@ static void write_help(const Parser *parser, Builder *text) {
     write_usage(parser, text);
 
     if (about.len != 0) {
-        text.printf("\n%.*s\n", (int)about.len, about.data);
+        text.printf("\n%s\n", about);
     }
 
     if (lists_commands) {
@@ -1277,8 +1276,7 @@ static void write_help(const Parser *parser, Builder *text) {
     write_item(&help, text);
 
     if (lists_commands) {
-        text.printf("\n'%.*s <command> --help' shows a command's arguments and options.\n", (int)parser.name.len,
-                    parser.name.data);
+        text.printf("\n'%s <command> --help' shows a command's arguments and options.\n", parser.name);
     }
 }
 
@@ -1308,8 +1306,7 @@ static _Outcome read_arguments(Parser *parser, Slice<char *> argv, Builder *text
     if (outcome == _HELP) {
         write_help(parser, text);
     } else if (outcome == _MISUSE) {
-        text.printf("\ntry '%.*s%s%.*s --help'\n", (int)parser.name.len, parser.name.data,
-                    parser.command.len != 0 ? " " : "", (int)parser.command.len, parser.command.data);
+        text.printf("\ntry '%s%s%s --help'\n", parser.name, parser.command.len != 0 ? " " : "", parser.command);
     } else if (outcome == _NO_MEMORY) {
         text.append("\n");
     }
@@ -1390,7 +1387,7 @@ static bool names_commands(const Parser *parser, Str commands) {
         }
 
         if (problem != nullptr) {
-            stderr.printf("std::cli::parser: '%.*s' %s\n", (int)item._names.len, item._names.data, problem);
+            stderr.printf("std::cli::parser: '%s' %s\n", item._names, problem);
 
             return false;
         }

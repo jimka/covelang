@@ -1583,7 +1583,7 @@ impl Builder {
      * Str file = "main.cove";
      * Builder message = {};
      * defer message.free();
-     * message.printf("%.*s:%d: ", (int)file.len, file.data, 12);    // a Str goes as its length and its bytes
+     * message.printf("%s:%d: ", file, 12);    // file is a Str
      * message.printf("%d%% done, %6.2f s", 40, 1.5);
      *
      * assert(!message.error().failed());

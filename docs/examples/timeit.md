@@ -146,8 +146,7 @@ int main(int argc, char **argv) {
     }
 
     if (e.failed()) {
-        stderr.printf("timeit: %.*s: %s\n",
-                      (int)arg.text.len, arg.text.data, e.message());
+        stderr.printf("timeit: %s: %s\n", arg.text, e.message());
     }
 
     if (!done) {

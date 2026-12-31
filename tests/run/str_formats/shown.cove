@@ -1,0 +1,12 @@
+import std::io;
+import std::string { Str };
+
+/** Prints from a copy that the C compiler may put in the caller. */
+inline void show_inline(Str text) {
+    io::printf("inline %s\n", text);
+}
+
+/** Prints whatever `x` is, a `Str` or a C string. */
+void show<T>(T x) {
+    io::printf("show %s\n", x);
+}

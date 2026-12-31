@@ -229,8 +229,7 @@ int main(int argc, char **argv) {
     }
 
     if (e.failed()) {
-        stderr.printf("mandelbrot: %.*s: %s\n",
-                      (int)arg.text.len, arg.text.data, e.message());
+        stderr.printf("mandelbrot: %s: %s\n", arg.text, e.message());
 
         return 1;
     }

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -1079,9 +1080,13 @@ struct ExprDetails {
 
     /**
      * Type checking: the type of each temporary a vector operation or a bound's `compare` stores a value in, by
-     * VectorTemporary level; null for a level it does not use (spec 7.11, 8.8).
+     * VectorTemporary level, or a call with a format an `under_s` argument, by its index in `args`; null for a level it
+     * does not use (spec 7.6, 7.11, 8.8).
      */
     std::vector<const SemType *> temporary_types;
+
+    /** Type checking: for a format, the place in literal_text of the `s` of each `%s` that an `under_s` argument has. */
+    std::map<size_t, const Expr *> text_conversions;
 };
 
 /**
@@ -1131,6 +1136,9 @@ struct Expr {
 
     /** Parser: a call whose arguments the parser split as the C preprocessor does (parse_macro_arguments). */
     bool preprocessor_split : 1 = false;
+
+    /** Type checking: an argument under a `%s`, passed as length and data in each copy where it is a `Str` (spec 7.6). */
+    bool under_s : 1 = false;
 
     /** Type checking: a macro call whose value C can take the address of, an lvalue receiver (spec 3.4 step 6). */
     bool addressable = false;
@@ -1320,8 +1328,8 @@ struct Stmt {
     RareList<const Stmt *> defers;
 
     /**
-     * Type checking: the `?.` members and `??` whose temporaries are declared before this statement, inner ones first
-     * (spec 7.4).
+     * Type checking: the `?.` members and `??` whose temporaries are declared before this statement, inner ones first,
+     * after the calls that pass a `Str` under `%s`, which those may hold (spec 7.4, 7.6).
      */
     RareList<const Expr *> temporaries;
 };

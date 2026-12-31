@@ -24,8 +24,7 @@ In `source/main.cove`, add this above `int main(int argc, char **argv) {`:
 ```cove
 // Prints how long a step took, and starts the clock again.
 static void print_step(Str name, time::Instant *start) {
-    stderr.printf("%.*s %.3f s\n", (int)name.len, name.data,
-                  (double)start.elapsed() / time::SECOND);
+    stderr.printf("%s %.3f s\n", name, (double)start.elapsed() / time::SECOND);
     *start = time::Instant::now();
 }
 

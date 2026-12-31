@@ -41,7 +41,7 @@ int main() {
     const Entry<Str, Str> *entry = walk.next();
 
     while (entry != nullptr) {
-        io::printf("%.*s ", (int)entry.key.len, entry.key.data);
+        io::printf("%s ", entry.key);
         io::write_line(entry.value);
         entry = walk.next();
     }

@@ -2331,6 +2331,15 @@ const SemType *Checker::call_type(Expr *expr) {
     }
 
     if (macro != nullptr && macro->function_like) {
+        const CName *hidden = named->name.rare->c_hidden;
+
+        // A macro that implements a C function, as a hardened build's `printf`, takes its format too (spec 7.6). One
+        // whose `...` starts elsewhere than at the format passes other arguments on.
+        if (hidden != nullptr && hidden->type->kind == SemKind::Function && macro->variadic &&
+            macro->params + 1U == hidden->type->params.size()) {
+            note_format(expr, *hidden->type, 0, nullptr);
+        }
+
         return macro_call_type(expr, is_statement(expr));
     }
 

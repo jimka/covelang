@@ -34,7 +34,7 @@ import std::cli { Args, Arg, Str, Slice };
  * - `int`: 2, the exit status for misuse that getopt-based tools give.
  */
 static int misuse(const char *before, Str text, const char *after) {
-    stderr.printf("launch: %s%.*s%s\n", before, (int)text.len, text.data, after);
+    stderr.printf("launch: %s%s%s\n", before, text, after);
 
     return 2;
 }
@@ -50,8 +50,7 @@ int main(int argc, char **argv) {
             Slice<char *> rest = args.rest();    // the program's own arguments, options or not
 
             if (!quiet) {
-                io::printf("%.*s with %zu arguments, %lld times\n", (int)arg.text.len, arg.text.data, rest.len,
-                           (long long)times);
+                io::printf("%s with %zu arguments, %lld times\n", arg.text, rest.len, (long long)times);
             }
 
             return 0;

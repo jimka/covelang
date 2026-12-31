@@ -448,7 +448,7 @@ int main() {
     return 0;
 }
 $ cove run main.cove
-main.cove:7:...: warning: Cove cannot tell the type of this operand, so only the C compiler checks the format: libclang reports "use of undeclared identifier 'STR'" for this call of 'ID' with stand-ins for its arguments (spec 2.4)
+main.cove:7:...: warning: Cove cannot tell the type of this operand, so only the C compiler checks it against the format: libclang reports "use of undeclared identifier 'STR'" for this call of 'ID' with stand-ins for its arguments (spec 2.4)
 total, main__total
 
 == stringizing-behind-a-paste

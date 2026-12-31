@@ -29,9 +29,14 @@ void uncalled<T>(T x) {
     io::printf("%d and %s\n", x, x);
 }
 
-/** Its second argument is one Cove cannot tell the type of, so only C judges it. */
+/** Its second argument is one Cove cannot tell the type of, so only C judges that one. */
 void mixed<T>(T x, struct bits *b) {
     io::printf("%d %lu\n", x, b.wide);
+}
+
+/** Its width is one Cove cannot tell the type of, after which the conversions are judged too. */
+void padded<T>(T x, struct bits *b) {
+    io::printf("%*d %d\n", b.wide, 1, x);
 }
 
 struct Box<T> {
@@ -39,7 +44,7 @@ struct Box<T> {
 }
 
 impl<T> Box<T> {
-    /** Right for a string. */
+    /** Right for a string, of either kind. */
     void print() {
         io::printf("%s\n", self.value);
     }
@@ -49,11 +54,15 @@ void of_str(Str s, char *text, struct bits *b) {
     at_line(1);
     mixed(1, b);
     mixed(s, b);
+    padded(1, b);
+    padded(s, b);
     show(1);
     show(s);
     place(&s);
     Box<char *> named = { text };
     named.print();
+    Box<Str> text_of = { s };
+    text_of.print();
     Box<float> number = { 1.0f };
     number.print();
 }

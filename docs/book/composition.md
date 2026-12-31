@@ -14,7 +14,7 @@ struct Address {
 
 impl Address {
     void print() const {
-        io::printf("%.*s, ", (int)self.name.len, self.name.data);
+        io::printf("%s, ", self.name);
         io::write_line(self.town);
     }
 }

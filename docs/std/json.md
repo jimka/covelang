@@ -71,7 +71,7 @@ int main() {
 
     Config config;
     config, e = read_config("{\"port\": 8080, \"tags\": [1, 2], \"host\": \"example.org\"}", &arena);
-    io::printf("%.*s:%lld\n", (int)config.host.len, config.host.data, (long long)config.port);
+    io::printf("%s:%lld\n", config.host, (long long)config.port);
 
     _, e = read_config("{\n  \"port\": \"8080\"\n}", &arena);
 
@@ -114,7 +114,7 @@ int main() {
 
     if (host != nullptr) {
         tree::Str name, _ = host.as_str();    // empty for a value that is no string
-        io::printf("%.*s\n", (int)name.len, name.data);
+        io::printf("%s\n", name);
     }
 
     tree::Items ports = server?.get("ports")?.items() ?? (tree::Items){};

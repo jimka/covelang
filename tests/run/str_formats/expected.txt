@@ -1,0 +1,61 @@
+ab: 7
+[   ab] [ab   ] [  ab] [ab ]
+[]
+[a]
+[a]
+7 ab 7 ab
+A	ab éab
+ab %s c
+ab 5 7
+  1 a 7
+2.0 a 7
+one ab two ab
+7 7 ab
+ab
+ab 1
+<ab>
+<   ab>
+ab
+none
+ab
+ab
+next
+1
+while next
+while next
+while next
+for 0 next
+for 1 next
+next
+next
+return next
+branch next
+else next
+calls 3
+case next
+nested next next
+next
+assert next
+calls 8
+defer next 1
+stdout ab
+builder ab
+method ab
+trait ab
+bound ab
+printf ab
+fprintf ab
+ab!
+hardened ab 1
+null-safe ab 1
+always ab
+inline ab
+show ab
+show text
+show ab
+show plain
+box ab
+box 1 ab end
+box text
+box 2 text end
+2 0 1

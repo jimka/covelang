@@ -1,0 +1,211 @@
+// A std::string Str under the `%s` of a format known when compiling (spec 7.6): passed as its length and data and
+// evaluated once, however the call reaches the format and wherever it stands.
+import c "assert.h";
+import c "hardened.h";
+import c "inttypes.h";
+import c "limits.h";
+import c "stdarg.h";
+import c "stdio.h";
+import plain;
+import shown;
+import std::fmt;    // Builder::printf
+import std::io;
+import std::string { Builder, Str };
+
+struct Log {
+    int lines;
+}
+
+trait Adder {
+    [[gnu::format(printf, 3, 4)]] void add(int level, const char *format, ...);
+}
+
+impl Adder for Log {
+    [[gnu::format(printf, 3, 4)]] void add(int level, const char *format, ...args) {
+        self.lines += level;
+        (void)vprintf(format, args);
+    }
+}
+
+struct Box<T> {
+    T value;
+}
+
+impl<T> Box<T> {
+    void print() {
+        io::printf("box %s\n", self.value);
+    }
+
+    void print_all(int n) {
+        io::printf("box %d %s %s\n", n, self.value, "end");
+    }
+}
+
+/** The precision that the callee reads. */
+[[gnu::format(printf, 1, 2)]] int precision(const char *format, ...args) {
+    (void)format;
+
+    return va_arg(args, int);
+}
+
+/** The formatted text, in a buffer of its own. */
+[[gnu::format(printf, 1, 2)]] char *make(const char *format, ...args) {
+    static char text[32];
+    (void)vsnprintf(text, sizeof text, format, args);
+
+    return text;
+}
+
+/** A text, counting its calls. */
+Str next(int *calls) {
+    *calls += 1;
+
+    return "next";
+}
+
+/** Changes the variable it is given. */
+int shorten(Str *text) {
+    *text = "";
+
+    return 1;
+}
+
+inline void show_always(Str text) {
+    io::printf("always %s\n", text);
+}
+
+void show_adder<T: Adder>(T *log, Str text) {
+    log.add(1, "bound %s\n", text);
+}
+
+/** Two branches, of which only one prints the Str. */
+void branches(int i, Str s) {
+    io::printf(i > 0 ? "<%s>\n" : "%s\n", s);
+    io::printf((i > 0 ? ("<%5s>\n") : i < 0 ? "none\n" : "%s\n"), s);
+}
+
+void conversions(Str s, int i) {
+    io::printf("%s: %d\n", s, i);
+    io::printf("[%5s] [%-5s] [%*s] [%-*s]\n", s, s, 4, s, 3, s);
+    io::printf("[%s]\n", (Str){});
+    io::printf("[%s]\n", s[0:1]);
+    Str z = "a\0b";
+    io::printf("[%s]\n", z);
+    io::printf("%" PRId64 " %s %" PRId64 " %s\n", (int64_t)i, s, (int64_t)i, s);
+    io::printf("\x41\t%s é%s\n", s, s);
+    io::printf("%s %%s %s\n", s, "c");
+    struct bits b = { 5 };
+    io::printf("%s %lu %d\n", s, b.wide, i);    // Cove cannot tell the type of b.wide
+    io::printf("%*d %s %d\n", __LINE__ - __LINE__ + 3, 1, s[0:1], i);    // nor of the width and the precision
+    io::printf("%.*f %s %d\n", __LINE__ - __LINE__ + 1, 2.0, s[0:1], i);
+
+    io::printf("one %s "
+               "two %s\n",
+               s, s);
+
+    io::printf("%d %d %s\n",
+               i,
+               i,
+               s);
+
+    const Str fixed = s;
+    io::printf("%s\n", fixed);
+    Str held = s;
+    io::printf("%s %d\n", held, shorten(&held));
+}
+
+io::Error returned(int *calls) {
+    return io::printf("return %s\n", next(calls));
+}
+
+/** Each text once, wherever the call stands. */
+void places(char *q) {
+    int calls = 0;
+    io::printf("%s\n", next(&calls));
+    io::printf("%d\n", calls);
+
+    int count = 0;
+
+    while (count < 3 && !io::printf("while %s\n", next(&count)).failed()) {}
+
+    count = 0;
+
+    for (int i = 0; i < 2 && printf("for %d %s\n", i, next(&count)) > 0; i++) {}
+
+    for (int n = printf("%s\n", next(&count)); n > 0; n = printf("%s", (Str){})) {}
+
+    do {
+        count += 1;
+    } while (printf("%s\n", next(&count)) == 0);
+
+    calls = 0;
+    defer io::printf("defer %s %d\n", next(&calls), 1);
+    (void)returned(&calls);
+
+    int n = calls > 0 ? printf("branch %s\n", next(&calls)) : 0;
+
+    if (n == 0) {
+    } else if (printf("else %s\n", next(&calls)) > 0) {
+        io::printf("calls %d\n", calls);
+    }
+
+    switch (n) {
+    default:
+        io::printf("case %s\n", next(&calls));
+    }
+
+    io::printf("%s %s\n", make("nested %s", next(&calls)), next(&calls));
+
+    char *p = make("%s", next(&calls)) ?? q;
+    io::printf("%s\n", p);
+    assert(printf("assert %s\n", next(&calls)) > 0);
+    io::printf("calls %d\n", calls);
+}
+
+void callees(Str s, Log *log, Builder *text) {
+    stdout.printf("stdout %s\n", s);
+    text.printf("builder %s", s);
+    io::printf("%s\n", text.as_str());
+    log.add(1, "method %s\n", s);
+    Adder::add(log, 1, "trait %s\n", s);
+    show_adder(log, s);
+    (void)printf("printf %s\n", s);
+    (void)fprintf(stdout, "fprintf %s\n", s);
+    char buffer[8];
+    (void)snprintf(buffer, sizeof buffer, "%s!", s);
+    io::printf("%s\n", buffer);
+    (void)hardened("hardened %s %d\n", s, 1);
+    (void)stdout?.printf("null-safe %s %d\n", s, 1);
+    [[inline]] show_always(s);
+    shown::show_inline(s);
+    shown::show(s);
+    shown::show<const char *>("text");
+    shown::show<const Str>(s);
+    plain::show_plain();
+    Box<Str> box = { s };
+    box.print();
+    box.print_all(1);
+    Box<const char *> other = { "text" };
+    other.print();
+    other.print_all(2);
+}
+
+int main() {
+    Str s = "ab";
+    char q[] = "q";
+    conversions(s, 7);
+    branches(1, s);
+    branches(-1, s);
+    branches(0, s);
+    places(q);
+
+    Log log = {};
+    Builder text = {};
+    defer text.free();
+    callees(s, &log, &text);
+
+    Str huge = { .data = s.data, .len = (size_t)INT_MAX + 1 };
+    io::printf("%d %d %d\n", precision("%s", s), precision("%s", (Str){}), precision("%s", huge) == INT_MAX);
+
+    return 0;
+}

@@ -9,7 +9,7 @@ import c "unistd.h";
 import std::fmt;    // Builder::printf
 import std::io;
 import std::libc::stdint { int64_t, uint64_t };
-import std::string { Builder, Str };
+import std::string { Builder, Str, String };
 
 enum Color { RED, GREEN };
 
@@ -44,10 +44,15 @@ impl Adder for Log {
     tagged("fine", "%d\n", ...args);
 }
 
+/** Its format describes a named parameter. */
+[[gnu::format(printf, 1, 2)]] void named(const char *format, Str text, ...args) {
+    (void)format;
+    (void)text;
+}
+
 /** Every mismatch, through one function. */
 void mismatches(size_t n, int i, Str s, char *v, const char *f, float<4> lanes, union both u) {
     io::printf("%d", n);
-    io::printf("%s", s);
     io::printf("%.*s", n, v);
     io::printf("%*d", s, i);
     io::printf("%s %d", v);
@@ -74,6 +79,29 @@ void mismatches(size_t n, int i, Str s, char *v, const char *f, float<4> lanes, 
     (void)scan("%d", i);
 }
 
+/** What a Str under a `%s` does not take, and where nothing takes a Str. */
+void texts(Str s, String owned, int i, const char *f) {
+    io::printf("%.3s", s);
+    io::printf("%.*s", 1, s);
+    io::printf("%1$s", s);
+    io::printf("%\0563s", s);
+    io::printf("%-10" "s", s);
+    io::printf("%" "s\n", s);
+    io::printf("%ls", s);
+    io::printf("%c %p", s, s);
+    io::printf("%s", owned);
+    io::printf("%s %d", s);
+    io::printf("%s", s, s);
+    io::printf(i ? "%s" : "%d", s);
+    io::printf(f, i, s);
+    (void)scan("%s", s);
+    (void)scanf("%s", s);
+    named("%s", s);
+}
+
+/** A call outside a function body has no statement to hold a temporary. */
+int outside = printf("%s", (Str){ "a", 1 });
+
 /** Its arguments are parameters, the last with a default. */
 [[gnu::format(printf, 1, 2)]] void pair(const char *format, int a, int b = 2) {
     io::printf(format, a, b);
@@ -88,6 +116,8 @@ void correct(size_t n, int i, Str s, char *v, const char *f, float x, struct bit
     io::printf("%x", i);
     io::printf("%p %p %p", v, &s, nullptr);
     io::printf("%.*s", (int)s.len, s.data);
+    io::printf("%s %-5s %*s", s, s, i, s);
+    io::printf(i ? "%s" : "none", s);
     io::printf("%%");
     io::printf("");
     io::printf(f, i);
@@ -140,6 +170,11 @@ void reached(int i, char *v, char *buffer, Log *log, Builder *text) {
     syslog(LOG_INFO, "%m %d", i);
     syslog(LOG_INFO, "%d", i, i);
 
+    (void)traced("%s", i);
+    (void)traced("%d", i);
+    (void)traced("%d", i, i);
+    (void)traced_at("%d", i);
+
     tagged("t", "%s", i);
     tagged("t", "%d", i);
     tagged("t", "%d", i, i);
@@ -147,9 +182,12 @@ void reached(int i, char *v, char *buffer, Log *log, Builder *text) {
     tagged(.tag = "t", .format = "none");
 }
 
-/** A bit-field wider than an int may be promoted to one, by its width. */
-void untold(struct bits *b) {
+/** A bit-field wider than an int may be promoted to one, by its width; the other arguments are judged. */
+void untold(int i, Str s, struct bits *b) {
     io::printf("%lu", b.wide);
+    io::printf("%d %lu", s, b.wide);
+    io::printf("%*d %d", b.wide, i, s);
+    io::printf("%s %lu", s, b.wide);
 }
 
 int main() {

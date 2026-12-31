@@ -35,10 +35,24 @@ struct std__error__Error logger__warn__va__(const char *fmt, [[maybe_unused]] va
 main.cove:6:37: error: '%d' takes 'int', but this argument has type 'unsigned long' (spec 7.6)
 ```
 
-An argument that no conversion uses is an error too. C ignores it, but it is a mistake in the format or in the call. A format in a variable stays allowed, as for translated messages, and then only an argument that no conversion could take is an error. The check runs in the compiler alone: the generated C is the same, and nothing is added at run time.
+An argument that no conversion uses is an error too. C ignores it, but it is a mistake in the format or in the call. A format in a variable stays allowed, as for translated messages, and then only an argument that no conversion could take is an error. The check runs in the compiler alone and adds nothing at run time.
+
+**`%s` with a `Str`.** C's `printf` has no conversion for a text with a length, only `%.*s`, which takes the length and the pointer apart. Cove knows the type of each argument, so it writes that form for you:
+
+```cove
+io::printf("%s: %d\n", name, count);    // Str name
+```
+
+```c
+[[maybe_unused]] struct std__string__Str cove_n8_15_1__;
+(cove_n8_15_1__ = name, std__io__printf("%.*s: %d\n", (int)(cove_n8_15_1__.len < __INT_MAX__ ? cove_n8_15_1__.len : __INT_MAX__), cove_n8_15_1__.data, count));
+```
+
+The temporary has the text evaluated once, also where `name` is a call. The length is cut to the largest `int`, where a cast alone could give a negative one, which `printf` reads as no limit. The cost over `%.*s` written by hand is that one comparison. A format in a variable cannot be rewritten, so a `Str` under one is an error.
 
 **Not chosen.**
 
 - `{}` placeholders, as in Rust or Zig: `printf`'s conversions are known to every C programmer, and one format syntax serves Cove's functions and C's.
+- The shorter of a precision and the length for `%.3s` with a `Str`: Cove would have to read the precision out of the conversion. It is an error instead.
 - A table of the conversions in Cove: clang has one, for `printf` and `scanf`, and Cove asks it, so the two always agree.
 - Copying the `va_list` on a forward: C passes it to `vprintf` without a copy, so Cove does too; use `va_copy` where you need one.

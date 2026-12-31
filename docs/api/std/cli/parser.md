@@ -802,7 +802,7 @@ set by [`parse`](#Parser.parse): the chosen command's name, empty when there is 
 
 ## <a id="impl-Parser"></a>`impl Parser`
 
-[lib/std/cli/parser.cove:1402](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L1402)
+[lib/std/cli/parser.cove:1399](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L1399)
 
 ### <a id="Parser.parse"></a>`Parser::parse`
 
@@ -851,4 +851,4 @@ status, run = build.parse(3, bad);    // build: '-j' cannot take 'x': invalid nu
 assert(!run && status == 2 && jobs == 4);
 ```
 
-[lib/std/cli/parser.cove:1442](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L1442)
+[lib/std/cli/parser.cove:1439](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L1439)

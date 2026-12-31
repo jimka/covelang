@@ -367,7 +367,7 @@ Error serve(Str text) {
         return bind_error;
     }
 
-    io::printf("Listening on %.*s\n", (int)text.len, text.data);
+    io::printf("Listening on %s\n", text);
 
     Store store = {};
     Worker worker = { .listener = listener, .store = &store };

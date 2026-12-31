@@ -36,7 +36,7 @@ size_t count_vowels(Str text) {
 int main() {
     Str word = "banana";
 
-    io::printf("%.*s has %zu bytes and %zu vowels\n", (int)word.len, word.data, word.len, count_vowels(word));
+    io::printf("%s has %zu bytes and %zu vowels\n", word, word.len, count_vowels(word));
 
     if (word.starts_with("ban") && word != "band") {
         io::write_line(word[0:3]);
@@ -72,9 +72,9 @@ You can read the bytes of a `Str` but not change them, so `word[0] = 'x'` is an 
 
 ## Printing a text
 
-`io::write_line` is the easy way to print a text alone. To print one among other values, use `%.*s` in `io::printf`. It takes two values: the length, as an `int`, and the place where the bytes are, which is `word.data`. That is why the program passes `(int)word.len, word.data`.
+`io::write_line` is the easy way to print a text alone. To print one among other values, use `%s` in `io::printf`, as the program does with `word`.
 
-You will also see `%s`. It is for an older kind of text, which marks its end with a zero byte, one whose value is 0, instead of keeping its length. Some functions give you such a text. If you pass a `Str` to `%s`, Cove reports an error and shows what to write instead, as the program could print nonsense or crash.
+`%s` also prints an older kind of text, a `const char *`. It marks its end with a zero byte, one whose value is 0, instead of keeping its length. Some functions give you such a text. In other people's programs you will also see `%.*s`, which takes a length and the place of the first byte.
 
 ## What happens underneath
 
