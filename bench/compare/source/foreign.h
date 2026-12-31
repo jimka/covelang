@@ -599,6 +599,12 @@ void tomlc17_sums(Inputs *in, size_t n);
 void rust_toml_parse(Inputs *in, size_t n);
 void rust_toml_sums(Inputs *in, size_t n);
 
+// The INI works, on the text at in's text. The read loops go over it n times, and write in result the last count of
+// entries, or 0 on an error, and in out_len the bytes of their names and values. The sums loops do so once, and count
+// the name of each entry's section too.
+void inih_read(Inputs *in, size_t n);
+void inih_sums(Inputs *in, size_t n);
+
 // The XML works, on the document at in's text. The read loops go over the whole document n times, and write in result
 // the last count of elements times XML_ELEMENT plus attributes; pugixml's, which builds a tree, the length of the
 // root's name. The sums loops do so once, and write in out_len the bytes of the attributes' values and of the text,
