@@ -104,7 +104,7 @@ It writes the shared header cache, whose directory `cache_home` (`src/support/so
 `write_inline` answers the kind `inline` for the local named at its first offset (`variable_at`), the second not read:
 
 - `evaluation` gives an expression or a statement one of three numbers, `FIXED` (0, the same value anywhere), `READS` (1, memory something may change) or `ACTS` (2, any call, a store, a volatile or atomic read), or `LABELED` (3) for a label;
-- `changed_in` first lists the locals the function changes and by what (`Changed`), without those that only stores to their own names change;
+- `changed_in` first lists the locals the function changes and by what (`Changed`), from `for_changes`, which also tells the checker whether a function changes a format it passes on ([stage 4](4-type-checker.md#formats-of-printf-calls)), without those that only stores to their own names change;
 - `follow_use` and `find_use` take the highest number of what may be evaluated between the declaration and each use, around its statement and inside its expression, and whether the use runs exactly once (`Use`);
 - `inline_refusal` asks `declaration_refusal`, `name_refusal` (names that change their meaning, those a macro reaches through others, `close_names`, preprocessor lines, skipped lines), `type_refusal` (which also sets the cast, needed as well for a bit-field, `Field::bit_field`) and, per use, `use_refusal`, which refuses when the initializer's number and the use's add up to more than `ACTS`, in this order, and `wrapping` gives the cast and parentheses of each `use` line.
 
