@@ -1,0 +1,1738 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * TOML 1.1, the format of many configuration files. `Document::parse` reads a whole text into a tree, and `Value`
+ * gives what is in it by key, by path, by index or in a walk. Every `Value` knows its place in the text, so that a
+ * program can name the line of a wrong setting. There is no writer.
+ *
+ * Example:
+ * ```cove
+ * import std::toml { Document };
+ * import std::types { size_t };
+ *
+ * // How many [[server]] tables a configuration has; 0 for a text that is no TOML.
+ * size_t count_servers(toml::Str config) {
+ *     Document doc, _ = Document::parse(config);
+ *     defer doc.free();
+ *
+ *     return doc.root()?.get("server")?.len() ?? 0;
+ * }
+ * ```
+ *
+ * See: [the std::toml guide](https://covelang.org/std/toml/), [std::toml](https://covelang.org/api/std/toml/).
+ */
+
+// The tree is one array of 24-byte nodes. A member is two neighbouring nodes, its key and its value, and an item of an
+// array is one. Since `[a.c]` may add to `a` after `[b]` was built, children are linked, and nodes are only ever added
+// at the end. A link is a distance in nodes from the node that holds it, so the array may move when it grows, and 0
+// means none. The text `[a]`, `x = 1`, `[b]`, `[a.c]`, each on its line, is
+//
+//     node  what                     next  first and last child
+//     0     TABLE, 2 members, root   -     +1, +5
+//     1     KEY `a`                  +4
+//     2     TABLE, 2 members         -     +1, +5
+//     3     KEY `x`                  +4
+//     4     INTEGER 1                -
+//     5     KEY `b`                  0
+//     6     TABLE, empty             -
+//     7     KEY `c`                  0
+//     8     TABLE, empty             -
+//
+// The document's copy of the text ends in scan::PADDING zero bytes. A zero byte is valid nowhere, so it ends every
+// loop, and only _unexpected() asks whether the text has ended.
+import std::error { Error };
+import std::fmt;
+import std::json::scan;
+import std::mem { Allocator };
+import std::slice { Slice };
+import std::string { Str };
+import std::text::ascii;
+import std::text::utf8;
+import std::time { DateTime };
+import std::libc::math { isinf, INFINITY, NAN };
+import std::libc::string as cstring { memcmp, memcpy, memset };    // `as`, since std::string may bind `string`
+import std::types { size_t, uint8_t, int32_t, int64_t, uint32_t, uint64_t, INT64_MAX, UINT32_MAX };
+
+// Importers get the types of the API.
+export { Str, Error, Allocator, DateTime, size_t, uint32_t, int64_t, uint64_t };
+
+/**
+ * What a `Value` is.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::toml { Document };
+ *
+ * // Whether a value stands alone, and is no table or array of others.
+ * bool is_single(toml::Kind kind) {
+ *     return kind != toml::TABLE && kind != toml::ARRAY;
+ * }
+ *
+ * int main() {
+ *     Document doc, toml::Error e = Document::parse("start = 07:30");
+ *     defer doc.free();
+ *
+ *     assert(!e.failed());
+ *     assert(is_single(doc.root().get("start").kind()));
+ * }
+ * ```
+ */
+enum Kind : uint8_t {
+    TABLE,               // keys and their values, as `[name]`, `{ … }` or a dotted key makes it
+    ARRAY,               // values in order, as `[ … ]` or `[[name]]` makes it
+    STRING,              // a text, in any of the four forms of quotes
+    INTEGER,             // a whole number, which fits an `int64_t`
+    FLOAT,               // a number with a point or an exponent, an infinity or a NaN
+    BOOLEAN,             // `true` or `false`
+    OFFSET_DATE_TIME,    // a date and time with an offset from UTC, so one moment
+    LOCAL_DATE_TIME,     // a date and time without an offset
+    LOCAL_DATE,          // a date alone
+    LOCAL_TIME,          // a time of day alone
+    KEY,                 // the key of a `Member`
+}
+
+/** How a table or array was made, which decides what may add to it. */
+enum _Form : uint8_t {
+    _IMPLICIT,    // by a part of a header before the last: `a` in `[a.b]`
+    _DOTTED,      // by a part of a key before the last: `a` in `a.b = 1`
+    _HEADER,      // by the last part of a header: `[a]`, or the array and each item of `[[a]]`; also the root
+    _CLOSED,      // as a value, `{ … }` or `[ … ]`, to which nothing can be added
+}
+
+/** Where the children of a table or array are: a table's are its keys. */
+struct _Children {
+    uint32_t _first;    // the nodes from the table or array to its first child
+    uint32_t _last;     // and to its last
+}
+
+/** The first word of a `Value`, by its kind. */
+union _Payload {
+    int64_t _integer;       // an `INTEGER`, and a `BOOLEAN` as 0 or 1
+    double _real;           // a `FLOAT`
+    const char *_text;      // a `STRING`, a `KEY` or one of the four dates, in the document's copy of the text
+    _Children _children;    // a `TABLE` or `ARRAY`; it holds nothing while `_len` is 0
+}
+
+/**
+ * One value of a `Document`: a table, an array, a string, a number, a boolean, a date or a time. A program holds it by
+ * pointer, since what a table or array holds stands after it in memory. The pointer, and each text and value it gives,
+ * is valid until the document is freed. A question that does not fit the value's kind gives null, an empty walk or
+ * `WRONG_TYPE`, so a chain of `?.get(…)` and `?.at(…)` needs one test for null, at its end.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::toml { Document, Value };
+ * import std::types { int64_t };
+ *
+ * Document doc, toml::Error e = Document::parse("[server]\nports = [80, 443]");
+ * defer doc.free();
+ * assert(!e.failed());
+ *
+ * const Value *last = doc.root()?.get("server")?.get("ports")?.at(1);
+ * assert(last != nullptr && last.offset == 22);    // the byte of `443`
+ *
+ * int64_t port, toml::Error e2 = last.as_int();
+ * assert(!e2.failed() && port == 443);
+ * ```
+ */
+struct Value {
+    _Payload _payload;    // what the kind says
+    uint32_t _len;        // the bytes of a text, or the members or items
+    uint32_t _next;       // the nodes to the next item, or from a key to its table's next key; 0 for the last
+    uint32_t offset;      // the byte of the text where it starts, or where a header or dotted key first names it
+    Kind _kind;           // what it is
+    _Form _form;          // of a table or array, how it was made
+    bool _indexed;        // of a table, while parsing: whether its keys are in the parser's index
+}
+
+static_assert(sizeof(Value) == 24, "the size of a node, which the guide promises");
+
+/**
+ * A member of a table: its key and its value.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::toml { Document, Member };
+ *
+ * Document doc, toml::Error e = Document::parse("\"max size\" = 10");
+ * defer doc.free();
+ * assert(!e.failed());
+ *
+ * auto walk = doc.root().members();
+ * const Member *first = walk.next();
+ * toml::Str name, _ = first.key.as_str();
+ *
+ * assert(name == "max size" && first.value.kind() == toml::INTEGER);
+ * ```
+ */
+struct Member {
+    Value key;      // of the kind `KEY`: `as_str()` gives its text, and `offset` its first byte, a quote included
+    Value value;    // the member's value
+}
+
+/**
+ * A walk over an array's items, from `Value::items`. It is empty when zero.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::toml { Document, Value };
+ * import std::types { int64_t };
+ *
+ * Document doc, toml::Error e = Document::parse("primes = [2, 3, 5]");
+ * defer doc.free();
+ * assert(!e.failed());
+ *
+ * toml::Items walk = doc.root().get("primes").items();
+ * int64_t sum = 0;
+ *
+ * for (const Value *item = walk.next(); item != nullptr; item = walk.next()) {
+ *     int64_t number, _ = item.as_int();
+ *     sum += number;
+ * }
+ *
+ * assert(sum == 10);
+ * ```
+ */
+struct Items {
+    const Value *_at;    // the next item, or null after the last
+}
+
+/**
+ * A walk over a table's members, from `Value::members`. It is empty when zero.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::toml { Document, Member };
+ * import std::types { size_t };
+ *
+ * Document doc, toml::Error e = Document::parse("a = 1\nb.c = 2");
+ * defer doc.free();
+ * assert(!e.failed());
+ *
+ * toml::Members walk = doc.root().members();
+ * size_t tables = 0;
+ *
+ * for (const Member *m = walk.next(); m != nullptr; m = walk.next()) {
+ *     tables += m.value.kind() == toml::TABLE;
+ * }
+ *
+ * assert(tables == 1);
+ * ```
+ */
+struct Members {
+    const Value *_at;    // the next member's key, or null after the last
+}
+
+impl Items {
+    /**
+     * The next item.
+     *
+     * Returns:
+     * - `const Value *`: the item, or null after the last.
+     *
+     * Cost:
+     * Two tests, a load and an add.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::toml { Document, Value };
+     *
+     * Document doc, toml::Error e = Document::parse("flags = [true]");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * auto walk = doc.root().get("flags").items();
+     * const Value *first = walk.next();
+     * const Value *second = walk.next();
+     *
+     * assert(first != nullptr && second == nullptr);
+     * ```
+     */
+    inline const Value *next() {
+        const Value *item = self._at;
+        self._at = item != nullptr && item._next != 0 ? item + item._next : nullptr;
+
+        return item;
+    }
+}
+
+impl Members {
+    /**
+     * The next member.
+     *
+     * Returns:
+     * - `const Member *`: the member, or null after the last.
+     *
+     * Cost:
+     * Two tests, a load and an add.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::toml { Document, Member };
+     *
+     * Document doc, toml::Error e = Document::parse("id = 7");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * auto walk = doc.root().members();
+     * const Member *id = walk.next();
+     * assert(id != nullptr && id.value.kind() == toml::INTEGER);
+     *
+     * id = walk.next();
+     * assert(id == nullptr);
+     * ```
+     */
+    inline const Member *next() {
+        const Value *key = self._at;
+        self._at = key != nullptr && key._next != 0 ? key + key._next : nullptr;
+
+        return (const Member *)(const void *)key;    // a key's node and its value's, which stand together
+    }
+}
+
+impl Value {
+    /**
+     * The text of a string, a key or a date.
+     *
+     * Returns:
+     * - `Str`: the text.
+     *
+     * Cost:
+     * Two loads.
+     */
+    inline Str _str() const {
+        return (Str){ self._payload._text, self._len };
+    }
+
+    /**
+     * The first child of a table or array.
+     *
+     * Returns:
+     * - `const Value *`: a table's first key or an array's first item, or null when it is empty.
+     *
+     * Cost:
+     * A test, a load and an add.
+     */
+    inline const Value *_first() const {
+        return self._len > 0 ? self + self._payload._children._first : nullptr;
+    }
+
+    /**
+     * What this value is.
+     *
+     * Returns:
+     * - `Kind`: its kind, `KEY` only for a `Member`'s key.
+     *
+     * Cost:
+     * A load.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::toml { Document };
+     *
+     * Document doc, toml::Error e = Document::parse("size = 1.5");
+     * defer doc.free();
+     *
+     * assert(!e.failed());
+     * assert(doc.root().kind() == toml::TABLE);
+     * assert(doc.root().get("size").kind() == toml::FLOAT);
+     * ```
+     */
+    inline Kind kind() const {
+        return self._kind;
+    }
+
+    /**
+     * How much this value holds.
+     *
+     * Returns:
+     * - `size_t`: a table's members, an array's items or a string's bytes; 0 for any other kind.
+     *
+     * Cost:
+     * Two loads and a compare.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::toml { Document };
+     *
+     * Document doc, toml::Error e = Document::parse("name = 'four'\nsize = 4");
+     * defer doc.free();
+     *
+     * assert(!e.failed());
+     * assert(doc.root().len() == 2);
+     * assert(doc.root().get("name").len() == 4);
+     * assert(doc.root().get("size").len() == 0);
+     * ```
+     */
+    inline size_t len() const {
+        return self._kind <= STRING ? self._len : 0;    // the first three kinds
+    }
+
+    /**
+     * The value of a key of this table.
+     *
+     * Parameters:
+     * - `key`: the key, decoded. A point in it is part of the key.
+     *
+     * Returns:
+     * - `const Value *`: the value, or null without the key, and when this is no table.
+     *
+     * Cost:
+     * O(n) in the members before the key: a few loads and compares and an add each, and a `memcmp` for a key of the
+     * same length. A program that looks up many keys of a large table puts its members into a `Map` first.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::toml { Document, Value };
+     *
+     * Document doc, toml::Error e = Document::parse("[hosts]\n\"example.org\" = 'main'");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * const Value *host = doc.root()?.get("hosts")?.get("example.org");    // null without either key
+     * assert(host != nullptr);
+     * toml::Str text, toml::Error e2 = host.as_str();
+     * assert(!e2.failed() && text == "main");
+     * assert(doc.root().get("example.org") == nullptr);    // only this table's own keys
+     * ```
+     */
+    const Value *get(Str key) const {
+        Members walk = self.members();
+
+        for (const Member *m = walk.next(); m != nullptr; m = walk.next()) {
+            if (m.key._str() == key) {
+                return &m.value;
+            }
+        }
+
+        return nullptr;
+    }
+
+    /**
+     * An item of this array by its index.
+     *
+     * Parameters:
+     * - `i`: the index, from 0.
+     *
+     * Returns:
+     * - `const Value *`: the item, or null past the last one, and when this is no array.
+     *
+     * Cost:
+     * O(n) in `i`: two tests, a load and an add for each item. A loop over all items uses `items()`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::toml { Document, Value };
+     *
+     * Document doc, toml::Error e = Document::parse("[[job]]\nname = 'a'\n[[job]]\nname = 'b'");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * const Value *jobs = doc.root().get("job");
+     * toml::Str name, toml::Error e2 = jobs.at(1).get("name").as_str();
+     * assert(!e2.failed() && name == "b");
+     * assert(jobs.at(2) == nullptr);
+     * ```
+     */
+    const Value *at(size_t i) const {
+        Items walk = self.items();
+        const Value *item = walk.next();
+
+        for (; i > 0 && item != nullptr; i--) {
+            item = walk.next();
+        }
+
+        return item;
+    }
+
+    /**
+     * A walk over the items of this array.
+     *
+     * Returns:
+     * - `Items`: the walk; an empty one when this is no array.
+     *
+     * Cost:
+     * Two loads, two compares and an add.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::toml { Document, Value };
+     * import std::types { size_t };
+     *
+     * Document doc, toml::Error e = Document::parse("mixed = ['a', [], 'b']");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * auto walk = doc.root().get("mixed").items();
+     * size_t strings = 0;
+     *
+     * for (const Value *item = walk.next(); item != nullptr; item = walk.next()) {
+     *     strings += item.kind() == toml::STRING;
+     * }
+     *
+     * assert(strings == 2);
+     * ```
+     */
+    inline Items items() const {
+        return (Items){ self._kind == ARRAY ? self._first() : nullptr };
+    }
+
+    /**
+     * A walk over the members of this table, in the order in which the text first names their keys.
+     *
+     * Returns:
+     * - `Members`: the walk; an empty one when this is no table.
+     *
+     * Cost:
+     * Two loads, two compares and an add.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Builder };
+     * import std::toml { Document, Member };
+     *
+     * Document doc, toml::Error e = Document::parse("PATH = '/bin'\nHOME = '/root'");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * Builder out = {};
+     * defer out.free();
+     * auto walk = doc.root().members();
+     *
+     * for (const Member *m = walk.next(); m != nullptr; m = walk.next()) {
+     *     toml::Str name, _ = m.key.as_str();
+     *     toml::Str value, _ = m.value.as_str();
+     *     out.append(name);
+     *     out.append("=");
+     *     out.append(value);
+     *     out.append(";");
+     * }
+     *
+     * assert(out.as_str() == "PATH=/bin;HOME=/root;");
+     * ```
+     */
+    inline Members members() const {
+        return (Members){ self._kind == TABLE ? self._first() : nullptr };
+    }
+
+    /**
+     * The text of a string, or of a `Member`'s key, decoded.
+     *
+     * Returns:
+     * - `Str`: the text, valid UTF-8 until the document is freed, which may hold zero bytes; empty on failure.
+     * - `Error`: `WRONG_TYPE` for any other kind.
+     *
+     * Cost:
+     * Three loads and two compares.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::toml { Document };
+     *
+     * Document doc, toml::Error e = Document::parse("text = \"one\\ntwo\"\npath = 'C:\\new'");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * toml::Str lines, toml::Error e2 = doc.root().get("text").as_str();
+     * assert(!e2.failed() && lines == "one\ntwo");
+     *
+     * toml::Str path, toml::Error e3 = doc.root().get("path").as_str();
+     * assert(!e3.failed() && path == "C:\\new");    // single quotes know no escapes
+     * ```
+     */
+    inline (Str, Error) as_str() const {
+        if (self._kind != STRING && self._kind != KEY) {
+            return "", error::from_std(error::WRONG_TYPE);
+        }
+
+        return self._str(), (Error){};
+    }
+
+    /**
+     * This integer.
+     *
+     * Returns:
+     * - `int64_t`: the integer; 0 on failure.
+     * - `Error`: `WRONG_TYPE` for any other kind, a `FLOAT` such as `1.0` or `1e3` included.
+     *
+     * Cost:
+     * Two loads and a compare.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::toml { Document };
+     * import std::types { int64_t };
+     *
+     * Document doc, toml::Error e = Document::parse("mask = 0xFF_FF\nratio = 1.0");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * int64_t mask, toml::Error e2 = doc.root().get("mask").as_int();
+     * assert(!e2.failed() && mask == 65535);
+     *
+     * _, e2 = doc.root().get("ratio").as_int();
+     * assert(e2.is(error::WRONG_TYPE, error::STD));
+     * ```
+     */
+    inline (int64_t, Error) as_int() const {
+        if (self._kind != INTEGER) {
+            return 0, error::from_std(error::WRONG_TYPE);
+        }
+
+        return self._payload._integer, (Error){};
+    }
+
+    /**
+     * This integer as a `uint64_t`, for a count or a size.
+     *
+     * Returns:
+     * - `uint64_t`: the integer; 0 on failure.
+     * - `Error`: `WRONG_TYPE` for any other kind, and `OUT_OF_RANGE` for an integer below 0.
+     *
+     * Cost:
+     * Two loads and two compares.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::toml { Document };
+     * import std::types { uint64_t };
+     *
+     * Document doc, toml::Error e = Document::parse("workers = 8\nretries = -1");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * uint64_t workers, toml::Error e2 = doc.root().get("workers").as_uint();
+     * assert(!e2.failed() && workers == 8);
+     *
+     * _, e2 = doc.root().get("retries").as_uint();
+     * assert(e2.is(error::OUT_OF_RANGE, error::STD));
+     * ```
+     */
+    (uint64_t, Error) as_uint() const {
+        int64_t value, Error e = self.as_int();
+
+        if (value < 0) {
+            return 0, error::from_std(error::OUT_OF_RANGE);
+        }
+
+        return (uint64_t)value, e;
+    }
+
+    /**
+     * This number as a `double`: a `FLOAT`, or an `INTEGER`, since people write `timeout = 5`.
+     *
+     * Returns:
+     * - `double`: the number, which may be an infinity or a NaN, as TOML writes `inf` and `nan`. An integer beyond 2^53
+     *   is rounded to the nearest `double`. 0 on failure.
+     * - `Error`: `WRONG_TYPE` for any other kind.
+     *
+     * Cost:
+     * Two loads, at most two compares, and a conversion for an integer.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::toml { Document };
+     *
+     * Document doc, toml::Error e = Document::parse("timeout = 5\nscale = 2.5e-1");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * double timeout, toml::Error e2 = doc.root().get("timeout").as_double();
+     * assert(!e2.failed() && timeout == 5.0);
+     *
+     * double scale, toml::Error e3 = doc.root().get("scale").as_double();
+     * assert(!e3.failed() && scale == 0.25);
+     * ```
+     */
+    (double, Error) as_double() const {
+        switch (self._kind) {
+        case INTEGER:
+            return (double)self._payload._integer, (Error){};
+        case FLOAT:
+            return self._payload._real, (Error){};
+        default:
+            return 0, error::from_std(error::WRONG_TYPE);
+        }
+    }
+
+    /**
+     * This boolean.
+     *
+     * Returns:
+     * - `bool`: whether it is `true`; false on failure.
+     * - `Error`: `WRONG_TYPE` for any value but `true` and `false`.
+     *
+     * Cost:
+     * Two loads and two compares.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::toml { Document };
+     *
+     * Document doc, toml::Error e = Document::parse("debug = true");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * bool on, toml::Error e2 = doc.root().get("debug").as_bool();
+     * assert(!e2.failed() && on);
+     * ```
+     */
+    inline (bool, Error) as_bool() const {
+        if (self._kind != BOOLEAN) {
+            return false, error::from_std(error::WRONG_TYPE);
+        }
+
+        return self._payload._integer != 0, (Error){};
+    }
+}
+
+/** The nodes that a new document has room for besides one per `NODE_BYTES`, so that most short texts never grow. */
+static constexpr size_t FIRST_NODES = 16;
+
+/**
+ * The bytes of text per node of the first estimate: 8. Most files have 11 or more, so their nodes are never copied to
+ * grow. What is left over of a large array is never touched, and takes no memory.
+ */
+static constexpr size_t NODE_BYTES = 8;
+
+/** The nodes that one call adds at most: a member's key and value. */
+static constexpr size_t MEMBER_NODES = 2;
+
+/**
+ * A TOML document in memory: a copy of its text with the strings decoded in place, and one 24-byte node per key and
+ * value. `parse` makes it, `root()` gives its table and `free` gives the memory back. The zero `Document` is empty.
+ *
+ * Example:
+ * ```cove
+ * import std::error;
+ * import std::libc::assert;
+ * import std::string { Str };
+ * import std::toml { Document };
+ * import std::types { size_t };
+ *
+ * Str text = "name = 'a'\nport = 80\nport = 81";
+ * Document doc, toml::Error e = Document::parse(text);
+ * defer doc.free();
+ * assert(e.is(error::DUPLICATE_KEY, error::STD));
+ *
+ * size_t line, size_t column = text.line_and_column(doc.offset);
+ * assert(line == 3 && column == 1);    // the second `port`
+ *
+ * line, column = text.line_and_column(doc.earlier);
+ * assert(line == 2 && column == 1);    // the first
+ * ```
+ */
+struct Document {
+    size_t offset;              // after a failed `parse`, the index in the text of the byte the error is about; or 0
+    size_t earlier;             // after `DUPLICATE_KEY`, the index of the key that was there first; or 0
+    char *_text;                // the copy of the text; null when the document is empty
+    size_t _size;               // the bytes of `_text`'s block, its padding included
+    Value *_nodes;              // the nodes, the root first; null when the document is empty
+    size_t _capacity;           // the nodes that `_nodes` has room for
+    const Allocator *_alloc;    // what both blocks are from
+}
+
+/** The end of a path such as `a.b.c`: its last part, and the table to look that up in. */
+struct _Path {
+    uint32_t _table;    // the table's node
+    uint32_t _depth;    // the tables and arrays around the last part, the root included
+    Str _key;           // the last part, decoded
+    const char *_at;    // its first byte in the document's copy of the text, a quote included
+}
+
+/** The state of `Document::parse`. */
+struct _Parser {
+    Document *_doc;      // the document, whose nodes may move whenever one is added
+    char *_p;            // the next byte to read
+    const char *_end;    // the text's end, after which scan::PADDING zero bytes stand
+    uint32_t _count;     // the nodes in use
+}
+
+/**
+ * Whether a byte may stand in a comment or a string.
+ *
+ * Parameters:
+ * - `c`: the byte.
+ *
+ * Returns:
+ * - `bool`: false for the control characters but the tab, a line break's included.
+ *
+ * Cost:
+ * At most three compares.
+ */
+static inline bool is_plain(char c) {
+    return ((unsigned char)c >= ' ' && c != 0x7F) || c == '\t';    // 0x7F: DEL, the control character after `~`
+}
+
+/**
+ * Whether a byte may stand in a key without quotes.
+ *
+ * Parameters:
+ * - `c`: the byte.
+ *
+ * Returns:
+ * - `bool`: true for an ASCII letter or digit, `_` and `-`.
+ *
+ * Cost:
+ * At most four compares and a subtraction or two.
+ */
+static inline bool is_bare(char c) {
+    return ascii::is_alnum(c) || c == '_' || c == '-';
+}
+
+/**
+ * The end of a value that has no quotes or brackets.
+ *
+ * Parameters:
+ * - `p`: its first byte, in a text that zero bytes follow.
+ *
+ * Returns:
+ * - `char *`: the first blank, control character, `,`, `]`, `}` or `#`, which may be `p` itself.
+ *
+ * Cost:
+ * O(n) in the bytes stepped over: a load and five compares each.
+ */
+static inline char *end_of_scalar(char *p) {
+    while ((unsigned char)*p > ' ' && *p != ',' && *p != ']' && *p != '}' && *p != '#') {
+        p++;
+    }
+
+    return p;
+}
+
+/**
+ * Drops the underscores of a number, in place.
+ *
+ * Parameters:
+ * - `p`: the byte after the number's sign or prefix.
+ * - `end`: the number's end, at a byte that is no digit.
+ * - `decimal`: whether the digits are decimal, not hexadecimal. Octal and binary digits count as the latter, since what
+ *   reads the digits afterwards refuses the others.
+ *
+ * Returns:
+ * - `char *`: the end without the underscores, or null when one does not stand between two digits.
+ *
+ * Cost:
+ * O(n) in the number's bytes: a load, a compare and a store each.
+ */
+static inline char *drop_underscores(char *p, const char *end, bool decimal) {
+    const char *first = p;
+    char *out = p;
+
+    for (; p < end; p++) {
+        if (*p != '_') {
+            *out = *p;
+            out++;
+            continue;
+        }
+
+        bool between = decimal ? ascii::is_digit(p[-1]) && ascii::is_digit(p[1])
+                               : ascii::is_hex_digit(p[-1]) && ascii::is_hex_digit(p[1]);
+
+        if (p == first || !between) {    // `first`, since the `b` of `0b` is a hexadecimal digit
+            return nullptr;
+        }
+    }
+
+    return out;
+}
+
+/**
+ * Reads the digits of a hexadecimal, octal or binary integer into a node.
+ *
+ * Parameters:
+ * - `text`: the digits, without the prefix and underscores.
+ * - `base`: 16, 8 or 2.
+ * - `value`: the node.
+ *
+ * Returns:
+ * - `int32_t`: 0, `INVALID_SYNTAX`, or `OUT_OF_RANGE` for an integer that an `int64_t` cannot hold.
+ *
+ * Cost:
+ * A `fmt::parse_uint`.
+ */
+static int32_t read_based(Str text, int base, Value *value) {
+    uint64_t number, Error e = fmt::parse_uint(text, base);
+
+    if (e.is(error::INVALID_NUMBER, error::STD)) {
+        return error::INVALID_SYNTAX;
+    }
+
+    if (e.failed() || number > (uint64_t)INT64_MAX) {
+        return error::OUT_OF_RANGE;
+    }
+
+    value._kind = INTEGER;
+    value._payload._integer = (int64_t)number;
+
+    return 0;
+}
+
+/**
+ * Reads a decimal integer or a float into a node.
+ *
+ * Parameters:
+ * - `text`: the number, without a `+` before it and without underscores. JSON's grammar for it is TOML's.
+ * - `value`: the node.
+ *
+ * Returns:
+ * - `int32_t`: 0, `INVALID_SYNTAX`, or `OUT_OF_RANGE` for an integer that an `int64_t` cannot hold and for a float
+ *   too large for a `double`.
+ *
+ * Cost:
+ * A `scan::read_number`, and for a float a `scan::value_of`.
+ */
+static int32_t read_decimal(Str text, Value *value) {
+    scan::Number n = {};
+    const char *end = text.data + text.len;
+    const char *after, int32_t code = scan::read_number(text.data, end, false, &n);
+
+    if (code != 0 || after != end) {
+        return error::INVALID_SYNTAX;
+    }
+
+    if (n.integer) {
+        if (n.many || n.digits > (uint64_t)INT64_MAX + n.negative) {    // INT64_MIN's magnitude is one more
+            return error::OUT_OF_RANGE;
+        }
+
+        value._kind = INTEGER;
+        value._payload._integer = (int64_t)(n.negative ? -n.digits : n.digits);    // two's complement
+
+        return 0;
+    }
+
+    value._kind = FLOAT;
+    value._payload._real = scan::value_of(&n, text);
+
+    return isinf(value._payload._real) ? error::OUT_OF_RANGE : 0;
+}
+
+/**
+ * What an escape of one letter stands for.
+ *
+ * Parameters:
+ * - `c`: the byte after the backslash.
+ *
+ * Returns:
+ * - `char`: the character, or 0 for a byte that is no such escape.
+ *
+ * Cost:
+ * A jump by the byte.
+ */
+static inline char escaped_letter(char c) {
+    switch (c) {
+    case '"':
+    case '\\':
+        return c;
+    case 'b':
+        return '\b';
+    case 'e':
+        return '\x1B';    // the escape character
+    case 'f':
+        return '\f';
+    case 'n':
+        return '\n';
+    case 'r':
+        return '\r';
+    case 't':
+        return '\t';
+    default:
+        return 0;
+    }
+}
+
+impl _Parser {
+    /**
+     * Records where the document's error is.
+     *
+     * Parameters:
+     * - `code`: the error's code in `error::STD`.
+     * - `at`: the byte it is about, in the document's copy of the text.
+     *
+     * Returns:
+     * - `Error`: the error.
+     *
+     * Cost:
+     * A subtraction and a store.
+     */
+    [[gnu::cold]] Error _fail(int32_t code, const char *at) {
+        self._doc.offset = (size_t)(at - self._doc._text);
+
+        return error::from_std(code);
+    }
+
+    /**
+     * Records that the next byte fits nothing the grammar allows.
+     *
+     * Returns:
+     * - `Error`: `UNEXPECTED_END` at the text's end, else `INVALID_SYNTAX`.
+     *
+     * Cost:
+     * A compare and what `_fail` costs.
+     */
+    [[gnu::cold]] Error _unexpected() {
+        return self._fail(self._p >= self._end ? error::UNEXPECTED_END : error::INVALID_SYNTAX, self._p);
+    }
+
+    /**
+     * Records that a key or table is defined twice, or added to where TOML forbids it.
+     *
+     * Parameters:
+     * - `at`: the key's first byte.
+     * - `node`: the value that the key has already.
+     *
+     * Returns:
+     * - `Error`: `DUPLICATE_KEY`.
+     *
+     * Cost:
+     * A load, a store and what `_fail` costs.
+     */
+    [[gnu::cold]] Error _defined_twice(const char *at, uint32_t node) {
+        self._doc.earlier = self._doc._nodes[node - 1].offset;    // the key stands before its value
+
+        return self._fail(error::DUPLICATE_KEY, at);
+    }
+
+    /**
+     * Steps over spaces and tabs.
+     *
+     * Cost:
+     * O(n) in them: a load and two compares each.
+     */
+    inline void _skip_blank() {
+        while (*self._p == ' ' || *self._p == '\t') {
+            self._p++;
+        }
+    }
+
+    /**
+     * Steps over a line break, if the next byte starts one.
+     *
+     * Returns:
+     * - `bool`: whether it did. A carriage return is one only before a line feed.
+     *
+     * Cost:
+     * A load or two, two or three compares and an add.
+     */
+    inline bool _newline() {
+        size_t len = *self._p == '\n' ? 1 : *self._p == '\r' && self._p[1] == '\n' ? 2 : 0;
+        self._p += len;
+
+        return len > 0;
+    }
+
+    /**
+     * Steps over spaces and tabs and then a comment, up to its line break or the first byte it may not hold.
+     *
+     * Cost:
+     * O(n) in the bytes stepped over: a load and at most three compares each.
+     */
+    void _skip_comment() {
+        self._skip_blank();
+
+        if (*self._p == '#') {
+            while (is_plain(*self._p)) {
+                self._p++;
+            }
+        }
+    }
+
+    /**
+     * Steps over blank lines, comments and the spaces before what follows them.
+     *
+     * Cost:
+     * O(n) in the bytes stepped over.
+     */
+    void _skip_lines() {
+        do {
+            self._skip_comment();
+        } while (self._newline());
+    }
+
+    /**
+     * Makes room for the nodes of one more member.
+     *
+     * Returns:
+     * - `Error`: `OUT_OF_MEMORY`, with the nodes as they were; or success.
+     *
+     * Cost:
+     * A compare; when the array is full, an `Allocator::resize` to twice its size, which may copy the nodes.
+     */
+    inline Error _reserve() {
+        Document *doc = self._doc;
+
+        if (self._count + MEMBER_NODES <= doc._capacity) {
+            return (Error){};
+        }
+
+        size_t size = doc._capacity * sizeof(Value);
+        Value *moved, Error e = doc._alloc.resize(doc._nodes, size, 2 * size, alignof(Value));
+
+        if (!e.failed()) {
+            doc._nodes = moved;
+            doc._capacity *= 2;
+        }
+
+        return e;
+    }
+
+    /**
+     * Makes a node the last child of a table or array.
+     *
+     * Parameters:
+     * - `parent`: the table's or array's node.
+     * - `child`: the key's or item's node, which is after `parent` and after the children it has.
+     *
+     * Cost:
+     * A few loads, subtractions and stores.
+     */
+    inline void _link(uint32_t parent, uint32_t child) {
+        Value *node = self._doc._nodes + parent;
+        _Children *children = &node._payload._children;
+
+        if (node._len == 0) {
+            children._first = child - parent;
+        } else {
+            node[children._last]._next = child - parent - children._last;
+        }
+
+        children._last = child - parent;
+        node._len++;
+    }
+
+    /**
+     * Looks for a key of a table.
+     *
+     * Parameters:
+     * - `table`: the table's node.
+     * - `key`: the key, decoded.
+     *
+     * Returns:
+     * - `uint32_t`: the value's node; 0 without the key, since node 0 is the root, which is nobody's member.
+     *
+     * Cost:
+     * A `Value::get`.
+     */
+    uint32_t _find(uint32_t table, Str key) const {
+        const Value *node = self._doc._nodes + table;
+        const Value *found = node.get(key);
+
+        return found == nullptr ? 0 : (uint32_t)(found - self._doc._nodes);
+    }
+
+    /**
+     * Adds a member to a table that has no such key: an empty table until its value is read.
+     *
+     * Parameters:
+     * - `table`: the table's node.
+     * - `key`: the key, decoded.
+     * - `at`: the key's first byte.
+     *
+     * Returns:
+     * - `uint32_t`: the value's node, directly after its key's; 0 on failure.
+     * - `Error`: `OUT_OF_MEMORY`, or what `random::fill_entropy` gives; or success.
+     *
+     * Cost:
+     * A `_reserve`, a `_link` and the stores of two nodes.
+     */
+    (uint32_t, Error) _add_member(uint32_t table, Str key, const char *at) {
+        // By value and not as a `_Path`, whose fields then stay in registers: 1.1 to 1.2 times as fast.
+        Error e = self._reserve();
+
+        if (e.failed()) {
+            return 0, e;
+        }
+
+        uint32_t added = self._count;
+        uint32_t offset = (uint32_t)(at - self._doc._text);
+        Value *node = self._doc._nodes + added;
+        node[0] = (Value){ ._payload._text = key.data, ._len = (uint32_t)key.len, .offset = offset, ._kind = KEY };
+        node[1] = (Value){ .offset = offset };
+        self._count += MEMBER_NODES;
+        self._link(table, added);
+
+        return added + 1, e;
+    }
+
+    /**
+     * Reads the digits of a `\x`, `\u` or `\U` escape, and writes the character in UTF-8.
+     *
+     * Parameters:
+     * - `out`: where it goes, at most the escape's place, which is never shorter than the character.
+     * - `digits`: how many digits it has.
+     *
+     * Returns:
+     * - `char *`: the byte after the character.
+     * - `Error`: `UNEXPECTED_END`, or `INVALID_ESCAPE` for a missing digit, a surrogate or a code above U+10FFFF.
+     *
+     * Cost:
+     * A test per digit, a `fmt::parse_uint` and a `utf8::encode`.
+     */
+    (char *, Error) _read_code(char *out, size_t digits) {
+        char *escape = self._p;
+        self._p += 2;    // the backslash and the letter
+
+        for (const char *end = self._p + digits; self._p < end; self._p++) {
+            if (!ascii::is_hex_digit(*self._p)) {
+                return out, self._p >= self._end ? self._unexpected() : self._fail(error::INVALID_ESCAPE, escape);
+            }
+        }
+
+        uint64_t c, _ = fmt::parse_uint((Str){ escape + 2, digits }, 16);    // at most eight digits, so it fits
+
+        if (c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) {    // past Unicode's last code point, or a surrogate
+            return out, self._fail(error::INVALID_ESCAPE, escape);
+        }
+
+        return out + utf8::encode((uint32_t)c, (Slice<char>){ out, utf8::ENCODE_BUFFER_SIZE }), (Error){};
+    }
+
+    /**
+     * Reads the escape at the next byte, a backslash, and writes what it stands for.
+     *
+     * Parameters:
+     * - `out`: where that goes, at most the escape's place.
+     * - `multi`: whether the string may span lines, where a backslash at a line's end drops all space up to the next
+     *   other character.
+     *
+     * Returns:
+     * - `char *`: the byte after what it wrote.
+     * - `Error`: `UNEXPECTED_END` or `INVALID_ESCAPE`, or success.
+     *
+     * Cost:
+     * A jump and a store for an escape of one letter; else a `_read_code`, or O(n) in the space dropped.
+     */
+    (char *, Error) _read_escape(char *out, bool multi) {
+        char *escape = self._p;
+        char letter = escaped_letter(escape[1]);
+
+        if (letter != 0) {
+            *out = letter;
+            self._p += 2;
+
+            return out + 1, (Error){};
+        }
+
+        size_t digits = escape[1] == 'x' ? 2 : escape[1] == 'u' ? 4 : escape[1] == 'U' ? 8 : 0;    // by TOML's grammar
+
+        if (digits > 0) {
+            char *after, Error e = self._read_code(out, digits);
+
+            return after, e;
+        }
+
+        self._p++;
+
+        if (multi) {
+            self._skip_blank();
+        }
+
+        if (self._p >= self._end) {
+            return out, self._unexpected();
+        }
+
+        if (!multi || !self._newline()) {
+            return out, self._fail(error::INVALID_ESCAPE, escape);
+        }
+
+        do {
+            self._skip_blank();
+        } while (self._newline());
+
+        return out, (Error){};
+    }
+
+    /**
+     * Reads a string of any of the four forms, and decodes it in place.
+     *
+     * Returns:
+     * - `Str`: the text, in the document's copy; empty on failure.
+     * - `Error`: `UNEXPECTED_END`, `INVALID_ESCAPE` or `INVALID_SYNTAX`, or success.
+     *
+     * Cost:
+     * O(n) in the string's bytes: a load, a store and a few compares each, and a `_read_escape` per escape.
+     */
+    (Str, Error) _read_string() {
+        char quote = *self._p;
+        bool multi = self._p[1] == quote && self._p[2] == quote;
+        self._p += multi ? 3 : 1;
+
+        if (multi) {
+            (void)self._newline();    // one directly after the quotes is dropped
+        }
+
+        const char *first = self._p;
+        char *out = self._p;    // never past `_p`, since nothing is longer decoded than written
+
+        while (true) {
+            char c = *self._p;
+
+            if (c == quote) {
+                size_t run = 1;
+
+                // One or two quotes may stand just inside the closing three, so five at most belong together.
+                while (multi && run < 5 && self._p[run] == quote) {
+                    run++;
+                }
+
+                self._p += run;
+                size_t kept = !multi ? 0 : run < 3 ? run : run - 3;
+                memset(out, quote, kept);
+                out += kept;
+
+                if (!multi || run >= 3) {
+                    return (Str){ first, (size_t)(out - first) }, (Error){};
+                }
+            } else if (c == '\\' && quote == '"') {
+                Error e = {};
+                out, e = self._read_escape(out, multi);
+
+                if (e.failed()) {
+                    return "", e;
+                }
+            } else if (is_plain(c)) {
+                *out = c;
+                out++;
+                self._p++;
+            } else if (multi && self._newline()) {
+                *out = '\n';
+                out++;
+            } else {
+                return "", self._unexpected();
+            }
+        }
+    }
+
+    /**
+     * Reads one part of a key.
+     *
+     * Returns:
+     * - `Str`: the part, decoded.
+     * - `Error`: what `_read_string` gives for a part in quotes; else `INVALID_SYNTAX` or `UNEXPECTED_END` when the
+     *   next byte starts no key; or success.
+     *
+     * Cost:
+     * O(n) in the part's bytes: a load and a few compares each.
+     */
+    (Str, Error) _read_key() {
+        char quote = *self._p;
+
+        if (quote == '"' || quote == '\'') {
+            if (self._p[1] == quote && self._p[2] == quote) {    // a key has no form with three quotes
+                self._p += 2;
+
+                return "", self._unexpected();
+            }
+
+            Str key, Error e = self._read_string();
+
+            return key, e;
+        }
+
+        const char *first = self._p;
+
+        while (is_bare(*self._p)) {
+            self._p++;
+        }
+
+        return (Str){ first, (size_t)(self._p - first) }, self._p == first ? self._unexpected() : (Error){};
+    }
+
+    /**
+     * Reads a path, the parts of a key or header with points between them, and enters each part before the last.
+     *
+     * Parameters:
+     * - `table`: the table where the path starts.
+     * - `depth`: the tables and arrays around its first part, that table included.
+     * - `header`: whether it is a header's.
+     *
+     * Returns:
+     * - `_Path`: the last part and its table. The spaces after it are read.
+     * - `Error`: what `_read_key` and `_enter` give, or success.
+     *
+     * Cost:
+     * A `_read_key` for each part, and an `_enter` for each before the last.
+     */
+    (_Path, Error) _read_path(uint32_t table, uint32_t depth, bool header) {
+        _Path path = { ._table = table, ._depth = depth };
+        Error e = {};
+        (void)header;
+        self._skip_blank();
+        path._at = self._p;
+        path._key, e = self._read_key();
+        self._skip_blank();
+
+        return path, e;
+    }
+
+    /**
+     * Reads a number into a node.
+     *
+     * Parameters:
+     * - `value`: the node.
+     * - `first`: the number's first byte.
+     * - `end`: its end. The text before it may change.
+     *
+     * Returns:
+     * - `Error`: `INVALID_SYNTAX` or `OUT_OF_RANGE` at the number, or success.
+     *
+     * Cost:
+     * O(n) in the number's bytes: a `drop_underscores`, then `read_decimal` or `read_based`.
+     */
+    Error _read_number(Value *value, char *first, char *end) {
+        // The number after a prefix has a digit at least; `0x` alone is read as decimal, which it is not either.
+        char letter = end - first > 2 && *first == '0' ? first[1] : 0;
+        int base = letter == 'x' ? 16 : letter == 'o' ? 8 : letter == 'b' ? 2 : 10;
+        char *p = first + (base != 10 ? 2 : *first == '+');
+        end = drop_underscores(p, end, base == 10);
+
+        if (end == nullptr || (*first == '+' && *p == '-')) {
+            return self._fail(error::INVALID_SYNTAX, first);
+        }
+
+        Str text = { p, (size_t)(end - p) };
+        int32_t code = base == 10 ? read_decimal(text, value) : read_based(text, base, value);
+
+        return code == 0 ? (Error){} : self._fail(code, first);
+    }
+
+    /**
+     * Reads a value that starts with no quote or bracket into a node.
+     *
+     * Parameters:
+     * - `node`: the node.
+     *
+     * Returns:
+     * - `Error`: `INVALID_TIME`, `INVALID_SYNTAX` or `OUT_OF_RANGE` at the value's first byte; `INVALID_SYNTAX` or
+     *   `UNEXPECTED_END` when there is none; or success.
+     *
+     * Cost:
+     * An `end_of_scalar`, a few compares, and then a `_read_number`.
+     */
+    Error _read_scalar(uint32_t node) {
+        char *first = self._p;
+        char *end = end_of_scalar(first);
+
+        if (end == first) {
+            return self._unexpected();
+        }
+
+        self._p = end;
+        Str text = { first, (size_t)(end - first) };
+        Value *value = self._doc._nodes + node;
+
+        if (text == "true" || text == "false") {
+            value._kind = BOOLEAN;
+            value._payload._integer = *first == 't';
+
+            return (Error){};
+        }
+
+        Str word = text.slice_from(*first == '+' || *first == '-');
+
+        if (word == "inf" || word == "nan") {
+            double real = word == "inf" ? (double)INFINITY : (double)NAN;
+            value._kind = FLOAT;
+            value._payload._real = *first == '-' ? -real : real;
+
+            return (Error){};
+        }
+
+        return self._read_number(value, first, end);
+    }
+
+    /**
+     * Reads a value of any kind into a node.
+     *
+     * Parameters:
+     * - `node`: the node, an empty table before.
+     * - `depth`: the tables around it.
+     *
+     * Returns:
+     * - `Error`: the first error, or success.
+     *
+     * Cost:
+     * O(n) in the value's bytes.
+     */
+    Error _read_value(uint32_t node, uint32_t depth) {
+        Value *value = self._doc._nodes + node;    // not used after anything that adds a node
+        value.offset = (uint32_t)(self._p - self._doc._text);
+
+        switch (*self._p) {
+        case '"':
+        case '\'': {
+            Str text, Error e = self._read_string();
+            value._kind = STRING;
+            value._payload._text = text.data;
+            value._len = (uint32_t)text.len;
+
+            return e;
+        }
+        default:
+            (void)depth;
+
+            return self._read_scalar(node);
+        }
+    }
+
+    /**
+     * Reads a key, its `=` and its value, and adds them to a table.
+     *
+     * Parameters:
+     * - `table`: the table where the key's path starts.
+     * - `depth`: the tables and arrays around the key, that table included.
+     *
+     * Returns:
+     * - `Error`: the first error, or success.
+     *
+     * Cost:
+     * A `_read_path`, a `_find`, an `_add_member` and a `_read_value`.
+     */
+    Error _read_pair(uint32_t table, uint32_t depth) {
+        _Path path, Error e = self._read_path(table, depth, false);
+
+        if (e.failed()) {
+            return e;
+        }
+
+        if (*self._p != '=') {
+            return self._unexpected();
+        }
+
+        uint32_t before = self._find(path._table, path._key);
+
+        if (before != 0) {
+            return self._defined_twice(path._at, before);
+        }
+
+        self._p++;
+        self._skip_blank();
+        uint32_t node, Error e2 = self._add_member(path._table, path._key, path._at);
+
+        return e2.failed() ? e2 : self._read_value(node, path._depth);
+    }
+
+    /**
+     * Reads the whole text: lines that are blank, a header or a pair.
+     *
+     * Returns:
+     * - `Error`: the first error, or success.
+     *
+     * Cost:
+     * O(n) in the text's bytes, in one pass.
+     */
+    Error _read_document() {
+        uint32_t table = 0;    // the node of the table that pairs go into, the root at first
+        uint32_t depth = 1;    // the tables and arrays around its members
+        Error e = {};
+        self._p += memcmp(self._p, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;    // a byte order mark in UTF-8
+
+        while (true) {
+            self._skip_lines();
+
+            if (self._p == self._end) {
+                return (Error){};
+            }
+
+            e = self._read_pair(table, depth);
+
+            if (e.failed()) {
+                return e;
+            }
+
+            self._skip_comment();
+
+            if (self._p < self._end && !self._newline()) {
+                return self._unexpected();
+            }
+        }
+    }
+}
+
+impl Document {
+    /**
+     * Makes the copy of the text and the first array of nodes.
+     *
+     * Parameters:
+     * - `text`: the text.
+     *
+     * Returns:
+     * - `Error`: `OUT_OF_MEMORY`, with what was allocated left for `free`; or success.
+     *
+     * Cost:
+     * Two allocations and O(n) in `text`'s bytes, copied by `memcpy`.
+     */
+    Error _allocate(Str text) {
+        size_t size = text.len + scan::PADDING;
+        char *copy, Error e = self._alloc.allocate(size, alignof(char));
+
+        if (e.failed()) {
+            return e;
+        }
+
+        self._text = copy;
+        self._size = size;
+
+        if (text.len > 0) {    // an empty Str's data may be null, which memcpy does not take
+            memcpy(copy, text.data, text.len);
+        }
+
+        memset(copy + text.len, 0, scan::PADDING);
+
+        size_t capacity = text.len / NODE_BYTES + FIRST_NODES;
+        self._nodes, e = self._alloc.allocate(capacity * sizeof(Value), alignof(Value));
+        self._capacity = e.failed() ? 0 : capacity;
+
+        return e;
+    }
+
+    /**
+     * Reads a whole TOML text into a tree. The text must be UTF-8, and is copied, so the caller may free it at once. A
+     * text without a key, an empty one included, is an empty table.
+     *
+     * Parameters:
+     * - `text`: the whole document, below 4 GiB.
+     * - `alloc`: where the document's memory comes from; null, its default, is `mem::heap`. It must outlive the tree.
+     *
+     * Returns:
+     * - `Self`: the document, for `free` to release; on failure an empty one, which holds no memory, and whose `offset`
+     *   and `earlier` say where the error is.
+     * - `Error`: `INVALID_ENCODING`, `INVALID_SYNTAX`, `INVALID_ESCAPE` or `UNEXPECTED_END` for a text that is no TOML;
+     *   `TOO_DEEP` for more than `MAX_DEPTH` levels; `DUPLICATE_KEY` for a key or table that is defined twice, or added
+     *   to where TOML forbids it; `INVALID_TIME` for a date or time that is damaged or does not exist; `OUT_OF_RANGE`
+     *   for an integer beyond an `int64_t`, a float too large for a `double` and a text of 4 GiB; and `OUT_OF_MEMORY`.
+     *   A table with more than 32 members needs random bytes for its index, and fails as `random::fill_entropy` does.
+     *
+     * Cost:
+     * O(n) in `text`'s bytes: a `utf8::validate`, a `memcpy` and one pass that builds the tree. Two allocations, and an
+     * `Allocator::resize` each time the nodes double, when the text has more than one per 16 bytes. Each key is
+     * compared with those of its table before it. A table with more than 32 members has its keys in a hash map
+     * instead, with a SipHash for each, which is freed at the end.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::string { Str };
+     * import std::toml { Document };
+     *
+     * Str text = "[server]\nport = 80 81";
+     * Document doc, toml::Error e = Document::parse(text);
+     * defer doc.free();
+     *
+     * assert(e.is(error::INVALID_SYNTAX, error::STD));
+     * assert(text.slice_from(doc.offset) == "81");
+     * ```
+     */
+    static (Self, Error) parse(Str text, const Allocator *alloc = nullptr) {
+        if (text.len >= UINT32_MAX) {    // more than a node's lengths and distances can say
+            return (Self){}, error::from_std(error::OUT_OF_RANGE);
+        }
+
+        utf8::Utf8 valid, bool ok = utf8::validate(text);
+
+        if (!ok) {
+            return (Self){ .offset = valid.bytes.len }, error::from_std(error::INVALID_ENCODING);
+        }
+
+        Self doc = { ._alloc = alloc ?? &mem::heap };
+        Error e = doc._allocate(text);
+
+        if (!e.failed()) {
+            doc._nodes[0] = (Value){ ._form = _HEADER };    // the root, an empty table
+            _Parser parser = { ._doc = &doc, ._p = doc._text, ._end = doc._text + text.len, ._count = 1 };
+            e = parser._read_document();
+        }
+
+        if (e.failed()) {
+            size_t offset = doc.offset;
+            size_t earlier = doc.earlier;
+            doc.free();
+
+            return (Self){ .offset = offset, .earlier = earlier }, e;
+        }
+
+        return doc, (Error){};
+    }
+
+    /**
+     * The document's table, which holds everything in it.
+     *
+     * Returns:
+     * - `const Value *`: the table, valid until `free`; null for an empty document, as a failed `parse` gives.
+     *
+     * Cost:
+     * A load.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::toml { Document };
+     *
+     * Document doc, toml::Error e = Document::parse("# nothing yet");
+     * defer doc.free();
+     * assert(!e.failed());
+     * assert(doc.root().kind() == toml::TABLE && doc.root().len() == 0);
+     *
+     * Document none = {};
+     * assert(none.root() == nullptr);
+     * ```
+     */
+    inline const Value *root() const {
+        return self._nodes;
+    }
+
+    /**
+     * Gives the document's memory back, which ends every value and text taken from it, and leaves the document empty.
+     * An empty document has nothing to free, so a second call does nothing.
+     *
+     * Cost:
+     * Two `Allocator::free`s, whatever the document's size.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::toml { Document };
+     *
+     * Document doc, toml::Error e = Document::parse("a = 1");
+     * assert(!e.failed());
+     *
+     * doc.free();
+     * assert(doc.root() == nullptr);
+     * ```
+     */
+    void free() {
+        if (self._text != nullptr) {
+            self._alloc.free(self._text, self._size, alignof(char));
+        }
+
+        if (self._nodes != nullptr) {
+            self._alloc.free(self._nodes, self._capacity * sizeof(Value), alignof(Value));
+        }
+
+        *self = (Self){};
+    }
+}
