@@ -29,6 +29,16 @@ struct std__error__Error logger__warn__va__(const char *fmt, [[maybe_unused]] va
 
 **Cost.** One extra function per variadic function, and a wrapper that is one line. A forwarding call costs a direct call. `inline` makes no copy of such a function, since C compilers do not inline a function that calls `va_start`.
 
+**Checked formats.** A `printf` call with a wrong argument is undefined behaviour in C: it prints nonsense or crashes. The C compiler only warns, at build time and with the generated names. Cove makes each mismatch an error at the argument, so the editor shows it while you type:
+
+```text
+main.cove:6:37: error: '%d' takes 'int', but this argument has type 'unsigned long' (spec 7.6)
+```
+
+An argument that no conversion uses is an error too. C ignores it, but it is a mistake in the format or in the call. A format in a variable stays allowed, as for translated messages, and then only an argument that no conversion could take is an error. The check runs in the compiler alone: the generated C is the same, and nothing is added at run time.
+
 **Not chosen.**
 
+- `{}` placeholders, as in Rust or Zig: `printf`'s conversions are known to every C programmer, and one format syntax serves Cove's functions and C's.
+- A table of the conversions in Cove: clang has one, for `printf` and `scanf`, and Cove asks it, so the two always agree.
 - Copying the `va_list` on a forward: C passes it to `vprintf` without a copy, so Cove does too; use `va_copy` where you need one.

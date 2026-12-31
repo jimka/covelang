@@ -59,3 +59,30 @@ int log__say__va__(const char *tag, const char *fmt, [[maybe_unused]] va_list ar
 and `say("warning", fmt, ...args)` to `log__say__va__("warning", fmt, args)`. The wrapper's temporary has the function's return type as written; a `void` function's wrapper calls the variant as a statement. With no parameter before `...args`, the wrapper calls `va_start(args, 0)`, since C23 reads only its first argument (C23 7.16.1.4). The variant's prototype follows the function's, in the module's header, or in its `.c` file for a `static` function, after `#include <stdarg.h>`. The variant gets the function's attributes, except `deprecated` and `gnu::sentinel`, however spelled, which stay on the function, so the C compiler checks neither on a forwarding call, and `gnu::format(printf, 2, 3)`, also spelled `__format__`, which becomes `gnu::format(printf, 2, 0)`, the form for a function that takes a `va_list`. C code may call the variant with a `va_list` of its own.
 
 Why the lowering is C23-equivalent: the wrapper invokes `va_start` and `va_end` in the same function, as C23 7.16.1 requires, and a `va_list` may be passed to another function, which reads the variable arguments with `va_arg` in order (C23 7.16). The variant's result initializes a temporary of the same type, so no conversion happens, and the wrapper returns it. A forwarding call passes its other arguments to the variant's parameters, which are the function's, so they convert as in a call of the function (C23 6.5.3.3).
+
+## Formats
+
+A call whose callee takes a `printf` or `scanf` format is checked against it. The callee is one of these:
+
+- a Cove function or method declared with `[[gnu::format(printf, f, a)]]`, also spelled `__format__`, where `f` is the number of the format's parameter and `a` that of its first argument, a method's hidden `self` being number 1;
+- a C function with `...` that clang knows to take a format, as `fprintf`, when its last named parameter points to `char`.
+
+A call through a function pointer or by a function-like macro is the C compiler's to check. So is a call that leaves the format, or an argument the format describes, to a default (7.15), and one of a C function that takes a struct or union by value before its format. For any other call, each of these is an error, at the argument or the conversion it is about:
+
+- an argument of a type that its conversion does not take, as clang's `-Wformat` judges it, the `int` of a `*` for a width or a precision included. `%d` does not take a `size_t`, and `%s` takes a `char *`, not a `Str`;
+- a conversion without an argument;
+- an argument that no conversion uses, which C evaluates and ignores (C23 7.23.6.1);
+- a conversion that clang does not know or calls undefined.
+
+```cove
+io::printf("%zu\n", count);                       // count is a size_t
+io::printf("%.*s\n", (int)name.len, name.data);   // name is a Str
+io::printf("%d\n", count);                        // error: '%d' takes 'int'
+io::printf("%d\n", 1, 2);                         // error: no conversion uses the 2
+```
+
+- **Known formats:** the format is known when it is a string literal, a concatenation with macros such as `"%" PRId64` included, or a `?:` whose branches are both known. Each branch is checked.
+- **Any other format,** as one in a variable, is allowed. Its arguments are not judged, except that a struct, a union, a vector or a matrix is an error, since no conversion takes one.
+- **Forwarding:** in a call that ends in `...args`, or of a function whose `a` is 0, only the format's own text is checked.
+- **Type parameters:** where the type of an argument depends on a type parameter, each copy is checked with its own types (8.4), so a generic function that nothing calls reports nothing.
+- **Types Cove cannot tell:** a call with an argument of such a type (2.4) is the C compiler's to check, with a warning that says so. A bit-field of a type wider than `int` is such an argument, since its width decides whether C promotes it to `int`. In a call that each copy checks, Cove gives no warning.

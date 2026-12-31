@@ -80,7 +80,7 @@ $ cove run counter.cove
 - Documented C names: `[[doc(memcpy)]];` under a doc comment gives a C name Cove's own text in hover and the API reference ([why](docs/rationale/documenting-c-names.md)).
 - Inlining: `inline` and `[[inline]]` place bodies for the C compiler to inline ([why](docs/rationale/inlining.md)).
 - Copies per instruction set: `[[cpu("avx2")]]` compiles a function for AVX2 too and picks the copy when the program runs ([why](docs/rationale/copies-per-instruction-set.md)).
-- Named variadic parameters: `...args` forwards variable arguments without writing a `v` twin ([why](docs/rationale/named-variadic-parameters.md)).
+- Named variadic parameters: `...args` forwards variable arguments without writing a `v` twin, and the arguments of a `printf` call are checked against its format ([why](docs/rationale/named-variadic-parameters.md)).
 - Default arguments: `int indent(int depth, int width = 8)` lets a call leave out trailing arguments, filled in where it is compiled, so `String::from("name")` needs no `nullptr` allocator ([why](docs/rationale/default-arguments.md)).
 - Named arguments: `indent(2, .tabs = true)` names an argument and leaves the defaults before it out, so `sort_stable_with(people, .compare = by_name)` takes no allocator ([why](docs/rationale/named-arguments.md)).
 - String literals as `Str`: `"…"` becomes a pointer and a length where a `Str` is wanted, and a `String` or `Utf8` passes to a `Str` parameter as its view ([why](docs/rationale/string-literals-as-str.md)).
