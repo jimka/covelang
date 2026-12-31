@@ -1,0 +1,151 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * Where some bytes stand in 64 bytes of text, found eight at a time with integer arithmetic (SWAR), which
+ * `std::text::marks` passes on where no target file replaces it: `of` looks for one byte, `of_any` for three. It is not
+ * for programs.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::text::marks::portable;
+ *
+ * // How many of the 64 bytes at `text` are spaces.
+ * size_t count_spaces(const char *text) {
+ *     return (size_t)__builtin_popcountll(portable::of(text, ' '));
+ * }
+ * ```
+ *
+ * See: [std::text::marks::portable](https://covelang.org/api/std/text/marks/portable/).
+ */
+
+import std::libc::stddef { size_t };
+import std::libc::stdint;
+import std::libc::string;
+
+// Importers get uint64_t, the type of the results.
+export { stdint::uint64_t };
+
+static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "the first byte of a word must be its lowest");
+
+// Bit 0 of each byte; the portable file's own, not part of the leaf's API.
+static constexpr uint64_t LOW_BITS = 0x0101010101010101;
+// Bit 7 of each byte; the portable file's own, not part of the leaf's API.
+static constexpr uint64_t HIGH_BITS = 0x8080808080808080;
+
+/**
+ * Marks the bytes of a word that differ from one byte, exactly.
+ *
+ * Parameters:
+ * - `v`: eight bytes.
+ * - `wanted`: the byte.
+ *
+ * Returns:
+ * - `uint64_t`: bit 7 of each byte that differs is set, and of no other; the other bits mean nothing.
+ *
+ * Cost:
+ * Four operations of one cycle each, and a multiply that a constant `wanted` leaves out.
+ */
+inline uint64_t _differing(uint64_t v, char wanted) {
+    uint64_t x = v ^ LOW_BITS * (unsigned char)wanted;
+
+    // The add cannot carry from one byte into the next.
+    return ((x & ~HIGH_BITS) + ~HIGH_BITS) | x;
+}
+
+/**
+ * Gathers bit 7 of each byte into one byte.
+ *
+ * Parameters:
+ * - `v`: eight bytes, whose other bits do not matter.
+ *
+ * Returns:
+ * - `uint64_t`: bit 7 of the lowest byte as bit 0, and so on up to bit 7; the bits above are 0.
+ *
+ * Cost:
+ * An and, two shifts and a multiply.
+ */
+inline uint64_t _gather(uint64_t v) {
+    // The multiply gathers bit 0 of each byte into the top byte, byte k's into its bit k.
+    return ((v & HIGH_BITS) >> 7) * 0x0102040810204080 >> 56;
+}
+
+/**
+ * Marks the bytes of 64 that equal one byte.
+ *
+ * Parameters:
+ * - `p`: 64 readable bytes.
+ * - `wanted`: the byte.
+ *
+ * Returns:
+ * - `uint64_t`: a bit for each byte equal to `wanted`, the first byte's lowest.
+ *
+ * Cost:
+ * For each of eight 8-byte words, a load, about ten operations of one cycle and a multiply.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string { memcpy, memset };
+ * import std::text::marks::portable;
+ *
+ * char block[64];
+ * memset(block, ' ', sizeof(block));
+ * memcpy(block, "say \"hi\"", 8);
+ *
+ * assert(portable::of(block, '"') == (1 << 4 | 1 << 7));    // both quotes
+ * ```
+ */
+inline uint64_t of(const char *p, char wanted) {
+    uint64_t found = 0;
+
+    for (size_t i = 0; i < 64; i += 8) {
+        uint64_t v;
+        memcpy(&v, p + i, sizeof(v));
+        found |= _gather(~_differing(v, wanted)) << i;
+    }
+
+    return found;
+}
+
+/**
+ * Marks the bytes of 64 that equal one of three bytes.
+ *
+ * Parameters:
+ * - `p`: 64 readable bytes.
+ * - `a`: the first byte.
+ * - `b`: the second byte.
+ * - `c`: the third byte, which may equal another to look for two.
+ *
+ * Returns:
+ * - `uint64_t`: a bit for each byte equal to one of them, the first byte's lowest.
+ *
+ * Cost:
+ * For each of eight 8-byte words, a load, about 20 operations of one cycle and a multiply.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string { memcpy, memset };
+ * import std::text::marks::portable;
+ *
+ * char block[64];
+ * memset(block, ' ', sizeof(block));
+ * memcpy(block, "a,b\r\n", 5);
+ *
+ * assert(portable::of_any(block, ',', '\n', '\r') == (1 << 1 | 1 << 3 | 1 << 4));
+ * ```
+ */
+inline uint64_t of_any(const char *p, char a, char b, char c) {
+    uint64_t found = 0;
+
+    for (size_t i = 0; i < 64; i += 8) {
+        uint64_t v;
+        memcpy(&v, p + i, sizeof(v));
+        found |= _gather(~(_differing(v, a) & _differing(v, b) & _differing(v, c))) << i;
+    }
+
+    return found;
+}

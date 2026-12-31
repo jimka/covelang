@@ -2,16 +2,16 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::json::stop: first_stop and marks as this build uses them, a target file's or the portable ones, and the portable
-// ones, each against a loop over the bytes.
+// std::json::stop: first_stop as this build uses it, a target file's or the portable one, and the portable one, each
+// against a loop over the bytes.
 import std::json::stop;
 import std::json::stop::portable;
 import std::types;
 import std::test;
 
 enum : size_t {
-    BLOCK = 64,       // the bytes marks reads
-    CASES = 20000,    // random blocks: each byte below stands at each place about 1,000 times
+    BLOCK = 16,       // the bytes first_stop reads
+    CASES = 20000,    // random blocks: each byte below stands at each place about 500 times
 };
 
 /** The bytes that the functions look for, their neighbours, and others that a wrong mask could take for them. */
@@ -31,29 +31,17 @@ static uint64_t next() {
     return state;
 }
 
-/** Checks both `first_stop`s and both `marks` on 64 bytes against a loop over them. */
+/** Checks both `first_stop`s on 16 bytes against a loop over them. */
 static void check_block(const char *block) {
-    size_t first = 16;    // none of the 16 bytes that first_stop reads
-    uint64_t quotes = 0;
-    uint64_t slashes = 0;
-    uint64_t opens = 0;
-    uint64_t closes = 0;
+    size_t first = BLOCK;    // none
 
     for (size_t i = BLOCK; i-- > 0;) {
         unsigned char c = (unsigned char)block[i];
-        first = i < 16 && (c == '"' || c == '\\' || c < 0x20) ? i : first;
-        quotes |= (uint64_t)(c == '"') << i;
-        slashes |= (uint64_t)(c == '\\') << i;
-        opens |= (uint64_t)(c == '{' || c == '[') << i;
-        closes |= (uint64_t)(c == '}' || c == ']') << i;
+        first = c == '"' || c == '\\' || c < 0x20 ? i : first;
     }
 
     test::equal<size_t>(stop::first_stop(block), first);
     test::equal<size_t>(portable::first_stop(block), first);
-    stop::Marks used = stop::marks(block);
-    test::check(used.quotes == quotes && used.slashes == slashes && used.opens == opens && used.closes == closes);
-    portable::Marks plain = portable::marks(block);
-    test::check(plain.quotes == quotes && plain.slashes == slashes && plain.opens == opens && plain.closes == closes);
 }
 
 [[test]] void each_byte_at_each_place() {
