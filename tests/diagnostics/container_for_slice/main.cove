@@ -93,6 +93,15 @@ int main() {
     exactly(list);
     view = named;
     (void)count(&heap);
+
+    // A pointer to a container is told what the container gives, unless the slice is of the containers themselves.
+    take(&heap);
+    take_long(&list);
+    Slice<const Heap<int>> heaps = &heap;
+    Slice<const List<int>> lists = &list;
+    (void)heaps;
+    (void)lists;
+
     Pair pair = {};
     const Pair still = {};
     view = pair;
