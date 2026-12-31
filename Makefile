@@ -70,6 +70,9 @@ SIMDUTF_STAMP   := $(SIMDUTF_WORK)/installed-$(SIMDUTF_COMMIT)
 # documents are the registries of Vulkan and OpenGL, of two projects at a commit each, checked by XML_SUMS.
 # inih, which std::ini is measured against, comes as tomlc17 does; INIH_REPO may name a local clone. The INI files are
 # PHP's configuration and Vim's desktop entry, of two projects at a commit each, checked by INI_SUMS.
+# protozero, which std::protobuf is measured against, comes as pugixml does, and is only headers. The message is a map
+# tile of mvt-fixtures at a commit, checked by PROTOBUF_SUMS. That project names no licence, so the tile is only
+# fetched, never added to this repository.
 CGLM_VERSION := v0.9.6
 CGLM_COMMIT  := 144d1e7c29b3b0c6dede7917a0476cc95248559c
 CGLM_REPO    ?= https://github.com/recp/cglm.git
@@ -113,6 +116,13 @@ VIM_COMMIT   := e7e21018fc0b60c153c8e668f696d95e574cc5a4
 INI_DATA_URL ?= https://raw.githubusercontent.com
 INI_FILES    := php/php-src/$(PHP_COMMIT)/php.ini-development vim/vim/$(VIM_COMMIT)/runtime/vim.desktop
 INI_SUMS     := bench/compare/ini.sha256
+PROTOZERO_VERSION := v1.8.2
+PROTOZERO_COMMIT  := af2f6e274e0a873a00e34d8c9ab99fca76898047
+PROTOZERO_REPO    ?= https://github.com/mapbox/protozero.git
+MVT_COMMIT        := 54e216ce6bb52c8ceee97b2b9f65438d8eb67b34
+PROTOBUF_DATA_URL ?= https://raw.githubusercontent.com/mapbox/mvt-fixtures/$(MVT_COMMIT)
+PROTOBUF_FILES    := real-world/osm-qa-astana/12-2860-1368.mvt
+PROTOBUF_SUMS     := bench/compare/protobuf.sha256
 BENCH_DEPS   ?= $(abspath $(ROOT_BUILDDIR)/bench-deps)
 CGLM_STAMP   := $(BENCH_DEPS)/cglm-installed-$(CGLM_COMMIT)
 GLM_STAMP    := $(BENCH_DEPS)/glm-fetched-$(GLM_COMMIT)
@@ -136,6 +146,10 @@ INIH_DIR      := $(BENCH_DEPS)/inih-$(INIH_COMMIT)
 INIH_STAMP    := $(INIH_DIR)/fetched
 INI_DIR       := $(BENCH_DEPS)/ini-$(PHP_COMMIT)-$(VIM_COMMIT)
 INI_STAMP     := $(INI_DIR)/fetched
+PROTOZERO_DIR   := $(BENCH_DEPS)/protozero-$(PROTOZERO_COMMIT)
+PROTOZERO_STAMP := $(PROTOZERO_DIR)/fetched
+PROTOBUF_DIR    := $(BENCH_DEPS)/protobuf-$(MVT_COMMIT)
+PROTOBUF_STAMP  := $(PROTOBUF_DIR)/fetched
 
 # libclang reads the headers that `import c` names (architecture/6-c-headers.md). Set LLVM_CONFIG for another version.
 LLVM_CONFIG   ?= llvm-config-20
@@ -312,6 +326,7 @@ BENCH_ENV = LLVM22_CONFIG=$(LLVM22_CONFIG) ZIG=$(ZIG) YYJSON_DIR=$(YYJSON_DIR) J
 	TOMLC17_DIR=$(TOMLC17_DIR) TOML_DIR=$(TOML_DIR) \
 	PUGIXML_DIR=$(PUGIXML_DIR) XML_DIR=$(XML_DIR) \
 	INIH_DIR=$(INIH_DIR) INI_DIR=$(INI_DIR) \
+	PROTOZERO_DIR=$(PROTOZERO_DIR) PROTOBUF_DIR=$(PROTOBUF_DIR) \
 	PKG_CONFIG_PATH=$(if $(BENCH_PKG_DIRS),$(patsubst %:,%,$(BENCH_PKG_DIRS))$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH) \
 	CPLUS_INCLUDE_PATH=$(if $(wildcard $(GLM_STAMP)),$(BENCH_DEPS)/glm$${CPLUS_INCLUDE_PATH:+:$$CPLUS_INCLUDE_PATH},$$CPLUS_INCLUDE_PATH)
 
@@ -409,9 +424,23 @@ $(INI_STAMP):
 	cd $(INI_DIR) && sha256sum --check --quiet $(abspath $(INI_SUMS))
 	touch $@
 
+# protozero is header-only.
+$(PROTOZERO_STAMP):
+	git -c advice.detachedHead=false clone --quiet --depth 1 --branch $(PROTOZERO_VERSION) $(PROTOZERO_REPO) $(PROTOZERO_DIR)
+	test "$$(git -C $(PROTOZERO_DIR) rev-parse HEAD)" = $(PROTOZERO_COMMIT)
+	touch $@
+
+$(PROTOBUF_STAMP):
+	mkdir -p $(PROTOBUF_DIR)
+	for file in $(PROTOBUF_FILES); do \
+		curl --fail --silent --show-error --location -o $(PROTOBUF_DIR)/$${file##*/} $(PROTOBUF_DATA_URL)/$$file || exit 1; \
+	done
+	cd $(PROTOBUF_DIR) && sha256sum --check --quiet $(abspath $(PROTOBUF_SUMS))
+	touch $@
+
 bench-deps: $(CGLM_STAMP) $(GLM_STAMP) $(YYJSON_STAMP) $(JSON_STAMP) $(ZSV_STAMP) $(CSV_STAMP) $(TOMLC17_STAMP) $(TOML_STAMP) \
             $(PUGIXML_STAMP) $(XML_STAMP) \
-            $(INIH_STAMP) $(INI_STAMP)
+            $(INIH_STAMP) $(INI_STAMP) $(PROTOZERO_STAMP) $(PROTOBUF_STAMP)
 
 bench-compare: $(TARGET)
 	$(Q)command -v $(LLVM22_CONFIG) >/dev/null || { echo "bench-compare: $(LLVM22_CONFIG) not found; install clang 22 (apt.llvm.org's llvm.sh 22)" >&2; exit 1; }

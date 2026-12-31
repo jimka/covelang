@@ -29,6 +29,24 @@ enum {
 /** What each row of a CSV text adds to a read loop's result: more than any text of the works has fields. */
 #define CSV_ROW ((uint64_t)1 << 32)
 
+/** What each field adds to out_len in a loop that reads Protocol Buffers: more than any message has bytes of text. */
+#define PROTOBUF_FIELD ((uint64_t)1 << 32)
+
+/** The items that the Protocol Buffers works write. */
+#define PROTOBUF_ITEMS ((size_t)2000)
+
+/** An item of the Protocol Buffers works, whose fields have the numbers 1 to 6 in this order. */
+typedef struct ProtobufItem {
+    int32_t id;
+    const char *name;
+    size_t name_len;
+    double price;
+    const int32_t *tags;    // packed
+    size_t tag_count;
+    bool in_stock;
+    int64_t updated;
+} ProtobufItem;
+
 /** A heap work's record of 32 bytes, ordered by key alone. */
 typedef struct HeapRecord {
     int64_t key;
@@ -619,6 +637,19 @@ void pugi_xml_sums(Inputs *in, size_t n);
 void rust_xml_read(Inputs *in, size_t n);
 void rust_xml_events(Inputs *in, size_t n);
 void rust_xml_sums(Inputs *in, size_t n);
+
+// The Protocol Buffers works. The read loops go over the message at in's text n times. They write in result the sum of
+// its numbers, a double by its bits, and in out_len PROTOBUF_FIELD for each field, a packed run counting as one, plus
+// the bytes of its texts. The write loops write PROTOBUF_ITEMS items from in's map, or copy the map tile at in's text
+// field by field, and give in result the bytes written; pz_written gives the last ones, valid until the next write.
+// pz_accepts says whether protozero finds a message without groups right, as far as it looks without a schema.
+void pz_read_items(Inputs *in, size_t n);
+void pz_read_tile(Inputs *in, size_t n);
+void pz_read_packed(Inputs *in, size_t n);
+void pz_write_items(Inputs *in, size_t n);
+void pz_copy_tile(Inputs *in, size_t n);
+const char *pz_written(void);
+bool pz_accepts(const char *text, size_t len);
 
 // Each side's sizeof(Inputs), which the same-answer tests compare.
 size_t cxx_inputs_size(void);

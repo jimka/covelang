@@ -1,0 +1,536 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::protobuf against protozero, on generated items, packed numbers and a map tile (docs/performance.md).
+import harness;
+import foreign;
+import std::bench;
+import std::error { Error };
+import std::fs;
+import std::protobuf { Reader, Writer, SGROUP, VARINT };
+import std::random { Rng };
+import std::string { Str, String, Builder };
+import std::test;
+import std::types;
+import std::libc::stdlib { free, getenv, malloc };
+import std::libc::string as cstring { memcpy };    // `as`, since std::string binds `string`
+
+enum : size_t {
+    NAME_MOST = 29,          // the bytes of the longest name
+    TAGS_MOST = 8,           // the most tags of an item
+    PACKED_COUNT = 20000,    // the packed numbers
+    WIDEST = 64,             // more than the bytes of SAMPLE and one more
+};
+
+/** The items that the write works write, and what their pointers point to. */
+static ProtobufItem items[PROTOBUF_ITEMS];
+static char names[PROTOBUF_ITEMS][NAME_MOST];
+static int32_t tags[PROTOBUF_ITEMS][TAGS_MOST];
+
+/** The messages that the read works read: the items, one item, the packed numbers and the map tile. */
+static Builder items_message;
+static Str one_item;
+static Builder packed_message;
+static String tile;
+
+/** Where the write works write. It keeps its memory from one pass to the next. */
+static Builder out;
+
+/** Fills items: names of 6 to 29 bytes, up to 8 tags below 300, and times in milliseconds. */
+static void make_items() {
+    Rng rng = Rng::make(7);
+
+    for (size_t i = 0; i < PROTOBUF_ITEMS; i++) {
+        ProtobufItem *item = &items[i];
+        item.id = (int32_t)i;
+        item.name = names[i];
+        item.name_len = 6 + rng.below(NAME_MOST - 5);
+
+        for (size_t k = 0; k < item.name_len; k++) {
+            names[i][k] = (char)('a' + rng.below(26));    // 26: the letters
+        }
+
+        item.price = (double)rng.below(100000) / 100;    // up to 999.99
+        item.tags = tags[i];
+        item.tag_count = rng.below(TAGS_MOST + 1);
+
+        for (size_t k = 0; k < item.tag_count; k++) {
+            tags[i][k] = (int32_t)rng.below(300);    // of one and two bytes
+        }
+
+        item.in_stock = rng.below(2) == 1;
+        item.updated = 1700000000000 + (int64_t)rng.below(100000000);    // a day in 2023
+    }
+}
+
+/** Writes one item. */
+static void write_item(Writer *w, const ProtobufItem *item) {
+    w.write_int32(1, item.id);
+    w.write_string(2, (Str){ item.name, item.name_len });
+    w.write_double(3, item.price);
+
+    if (item.tag_count != 0) {
+        w.begin_packed(4);
+
+        for (size_t k = 0; k < item.tag_count; k++) {
+            w.write_int32(4, item.tags[k]);
+        }
+
+        w.end_packed();
+    }
+
+    if (item.in_stock) {
+        w.write_bool(5, true);
+    }
+
+    w.write_int64(6, item.updated);
+}
+
+/** Writes all items as one message into `to`. */
+static void write_items(Builder *to) {
+    to.clear();
+    Writer w = Writer::over(to);
+
+    for (size_t i = 0; i < PROTOBUF_ITEMS; i++) {
+        w.begin_message(1);
+        write_item(&w, &items[i]);
+        w.end_message();
+    }
+
+    if (w.finish().failed()) {    // which the works' answers then show
+        to.clear();
+    }
+}
+
+/** Makes the messages and reads the map tile, once per process. */
+static void make_messages() {
+    if (items_message.len() != 0) {
+        return;
+    }
+
+    const char *dir = getenv("PROTOBUF_DIR");
+
+    if (dir == nullptr) {
+        test::skip("PROTOBUF_DIR is not set; make bench-compare sets it to what make bench-deps fetched");
+    }
+
+    Builder path = {};
+    defer path.free();
+    path.append(dir.to_str());
+    path.append("/12-2860-1368.mvt");
+    String bytes, Error e = fs::read_file(path.as_str());    // kept for the process's life
+    test::succeeded(e);
+    tile = bytes;
+
+    make_items();
+    write_items(&items_message);
+    harness::inputs.map = items;
+    Reader r = Reader::over(items_message.as_str());
+    r.field(0);
+    one_item = r.skip();
+
+    Rng rng = Rng::make(3);
+    Writer w = Writer::over(&packed_message);
+    w.begin_packed(1);
+
+    for (size_t i = 0; i < PACKED_COUNT; i++) {
+        w.write_uint64(1, rng.bits() >> (uint32_t)rng.below(64));    // 64: so varints of 1 to 10 bytes
+    }
+
+    w.end_packed();
+    test::succeeded(w.finish());
+}
+
+/** Points inputs' text at a message. */
+static void use_message(Str message) {
+    harness::inputs.text = message.data;
+    harness::inputs.text_len = message.len;
+}
+
+/** What foreign.h says that a read loop counts. */
+struct Counts {
+    uint64_t fields;
+    uint64_t numbers;
+    uint64_t bytes;
+}
+
+/** The bits of a double, which is how its value is added up. */
+static inline uint64_t bits_of(double value) {
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+
+    return bits;
+}
+
+/** Reads an item. */
+static void read_item(Counts *counts, Reader *r) {
+    size_t level = r.enter();
+
+    while (r.field(level)) {
+        counts.fields++;
+
+        switch (r.number) {
+        case 1:
+            counts.numbers += (uint64_t)r.take_int32();
+            break;
+        case 2:
+            counts.bytes += r.take_string().len;
+            break;
+        case 3:
+            counts.numbers += bits_of(r.take_double());
+            break;
+        case 4:
+            while (r.item(VARINT)) {
+                counts.numbers += (uint64_t)r.take_int32();
+            }
+
+            break;
+        case 5:
+            counts.numbers += r.take_bool();
+            break;
+        case 6:
+            counts.numbers += (uint64_t)r.take_int64();
+            break;
+        }
+    }
+}
+
+/** Reads the message of items. */
+static void read_items(Counts *counts, Reader *r) {
+    while (r.field(0)) {
+        counts.fields++;
+
+        if (r.number == 1) {
+            read_item(counts, r);
+        }
+    }
+}
+
+/** Reads a feature of a map tile: its id, tags, type and geometry. */
+static void read_feature(Counts *counts, Reader *r) {
+    size_t level = r.enter();
+
+    while (r.field(level)) {
+        counts.fields++;
+
+        switch (r.number) {
+        case 1:
+            counts.numbers += r.take_uint64();
+            break;
+        case 2:
+        case 4:
+            while (r.item(VARINT)) {
+                counts.numbers += r.take_uint32();
+            }
+
+            break;
+        case 3:
+            counts.numbers += r.take_uint32();
+            break;
+        }
+    }
+}
+
+/** Reads a value of a map tile, one field of several types. */
+static void read_value(Counts *counts, Reader *r) {
+    size_t level = r.enter();
+
+    while (r.field(level)) {
+        counts.fields++;
+
+        switch (r.number) {
+        case 1:
+            counts.bytes += r.take_string().len;
+            break;
+        case 3:
+            counts.numbers += bits_of(r.take_double());
+            break;
+        case 4:
+            counts.numbers += (uint64_t)r.take_int64();
+            break;
+        case 5:
+            counts.numbers += r.take_uint64();
+            break;
+        case 7:
+            counts.numbers += r.take_bool();
+            break;
+        }
+    }
+}
+
+/** Reads a map tile, whose field 3 is a layer. */
+static void read_tile(Counts *counts, Reader *r) {
+    while (r.field(0)) {
+        counts.fields++;
+
+        if (r.number != 3) {
+            continue;
+        }
+
+        size_t layer = r.enter();
+
+        while (r.field(layer)) {
+            counts.fields++;
+
+            switch (r.number) {
+            case 1:
+            case 3:
+                counts.bytes += r.take_string().len;
+                break;
+            case 2:
+                read_feature(counts, r);
+                break;
+            case 4:
+                read_value(counts, r);
+                break;
+            case 5:
+            case 15:
+                counts.numbers += r.take_uint32();
+                break;
+            }
+        }
+    }
+}
+
+/** Reads packed varints. */
+static void read_packed(Counts *counts, Reader *r) {
+    while (r.field(0)) {
+        counts.fields++;
+
+        while (r.item(VARINT)) {
+            counts.numbers += r.take_uint64();
+        }
+    }
+}
+
+/** Runs a read function n times, and gives what the last pass counted, or nothing after an error. */
+[[gnu::always_inline]] static inline void read_times(Inputs *in, size_t n, void (*read)(Counts *, Reader *)) {
+    Counts counts = {};
+
+    for (size_t i = 0; i < n; i++) {
+        counts = (Counts){};
+        Reader r = Reader::over((Str){ in.text, in.text_len });
+        read(&counts, &r);
+        counts = r.finish().failed() ? (Counts){} : counts;
+        bench::keep(&counts);
+    }
+
+    in.result = counts.numbers;
+    in.out_len = counts.fields * PROTOBUF_FIELD + counts.bytes;
+}
+
+static void std_read_items(Inputs *in, size_t n) {
+    read_times(in, n, read_items);
+}
+
+static void std_read_tile(Inputs *in, size_t n) {
+    read_times(in, n, read_tile);
+}
+
+static void std_read_packed(Inputs *in, size_t n) {
+    read_times(in, n, read_packed);
+}
+
+/** The items into a builder that keeps its memory, n times. */
+static void std_write_items(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        write_items(&out);
+        bench::keep(out.as_str().data);
+    }
+
+    in.result = out.len();
+}
+
+/** Copies a feature of a map tile. */
+static void copy_feature(Writer *w, Reader *r) {
+    size_t level = r.enter();
+    w.begin_message(2);
+
+    while (r.field(level)) {
+        uint32_t number = r.number;
+
+        switch (number) {
+        case 1:
+            w.write_uint64(1, r.take_uint64());
+            break;
+        case 2:
+        case 4:
+            w.begin_packed(number);
+
+            while (r.item(VARINT)) {
+                w.write_uint32(number, r.take_uint32());
+            }
+
+            w.end_packed();
+            break;
+        case 3:
+            w.write_uint32(3, r.take_uint32());
+            break;
+        }
+    }
+
+    w.end_message();
+}
+
+/** Copies a layer of a map tile. */
+static void copy_layer(Writer *w, Reader *r) {
+    size_t level = r.enter();
+    w.begin_message(3);
+
+    while (r.field(level)) {
+        uint32_t number = r.number;
+
+        switch (number) {
+        case 1:
+        case 3:
+        case 4:
+            w.write_bytes(number, r.take_bytes());
+            break;
+        case 2:
+            copy_feature(w, r);
+            break;
+        case 5:
+        case 15:
+            w.write_uint32(number, r.take_uint32());
+            break;
+        }
+    }
+
+    w.end_message();
+}
+
+/** The map tile, each field read and written again, n times. */
+static void std_copy_tile(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        out.clear();
+        Reader r = Reader::over((Str){ in.text, in.text_len });
+        Writer w = Writer::over(&out);
+
+        while (r.field(0)) {
+            if (r.number == 3) {
+                copy_layer(&w, &r);
+            }
+        }
+
+        if (r.finish().failed() || w.finish().failed()) {
+            out.clear();
+        }
+
+        bench::keep(out.as_str().data);
+    }
+
+    in.result = out.len();
+}
+
+[[bench]] void reads_protobuf() {
+    harness::prepare();
+    make_messages();
+    use_message(items_message.as_str());
+    harness::measure("protobuf read, items", std_read_items, "protozero (C++)", pz_read_items);
+    use_message(tile.as_str());
+    harness::measure("protobuf read, a map tile", std_read_tile, "protozero (C++)", pz_read_tile);
+    use_message(packed_message.as_str());
+    harness::measure("protobuf read, packed varints", std_read_packed, "protozero (C++)", pz_read_packed);
+    use_message(one_item);
+    harness::measure("protobuf read, one item", std_read_items, "protozero (C++)", pz_read_items);
+}
+
+[[bench]] void writes_protobuf() {
+    harness::prepare();
+    make_messages();
+    harness::measure("protobuf write, items", std_write_items, "protozero (C++)", pz_write_items);
+    use_message(tile.as_str());
+    harness::measure("protobuf copy, a map tile", std_copy_tile, "protozero (C++)", pz_copy_tile);
+}
+
+/** Checks that two loops that read a message count the same. */
+static void check_reads_alike(Str message, Loop std_loop, Loop other) {
+    Inputs *in = &harness::inputs;
+    use_message(message);
+    harness::run(std_loop, 2);
+    uint64_t numbers = in.result;
+    size_t counted = in.out_len;
+    test::check(counted >= PROTOBUF_FIELD);
+    harness::run(other, 2);
+    test::check(in.result == numbers && in.out_len == counted);
+}
+
+[[test]] void reads_protobuf_alike() {
+    harness::prepare();
+    make_messages();
+    test::equal<size_t>(items_message.len(), 98875);    // as docs/performance/how-it-measures.md says
+    check_reads_alike(items_message.as_str(), std_read_items, pz_read_items);
+    check_reads_alike(tile.as_str(), std_read_tile, pz_read_tile);
+    check_reads_alike(packed_message.as_str(), std_read_packed, pz_read_packed);
+    check_reads_alike(one_item, std_read_items, pz_read_items);
+}
+
+/** Checks that two loops that write a message write the same bytes. */
+static void check_writes_alike(Loop std_loop, Loop other) {
+    Inputs *in = &harness::inputs;
+    harness::run(std_loop, 2);
+    size_t len = in.result;
+    test::check(len > 0);
+    harness::run(other, 2);
+    test::check(in.result == len && out.as_str() == (Str){ pz_written(), len });
+}
+
+[[test]] void writes_protobuf_alike() {
+    harness::prepare();
+    make_messages();
+    check_writes_alike(std_write_items, pz_write_items);
+    use_message(tile.as_str());
+    check_writes_alike(std_copy_tile, pz_copy_tile);
+    test::check(out.as_str() == tile.as_str());    // whose writer left out nothing and chose the shortest forms
+}
+
+/** How many changed messages check_agreement compared, and how many of them were right. */
+static size_t compared;
+static size_t right;
+
+/** Checks that the reader and protozero agree on whether a message, in a block of its size, is right. */
+static void check_agreement(const char *text, size_t len) {
+    char *block = malloc(len);
+    defer free(block);
+    memcpy(block, text, len);
+    Reader r = Reader::over((Str){ block, len });
+
+    while (r.field(0)) {
+        if (r.type == SGROUP) {    // which protozero does not read
+            return;
+        }
+    }
+
+    Error e = r.finish();
+    compared++;
+    right += !e.failed();
+    test::checkf(pz_accepts(block, len) == !e.failed(), "message %zu: %s at %zu, but protozero does not agree",
+                 compared, e.message(), r.offset());
+}
+
+[[test]] void protozero_agrees_on_which_messages_are_right() {
+    // No varint here is longer than three bytes, so that no change makes a tag of more than 32 bits, whose upper bits
+    // protozero drops.
+    static const Str SAMPLE = "\x08\x96\x01\x10\x81\x80\x01\x19" "12345678\x25" "1234\x2A\x03" "abc\x1A\x04\x08\x01"
+                              "\x10\x03\x32\x04\x01\xAC\x02\x03\xA2\x06\x01x";
+    char changed[WIDEST];
+
+    for (size_t at = 0; at < SAMPLE.len; at++) {
+        Str rest = SAMPLE[at:];
+        memcpy(changed, SAMPLE.data, at);
+        check_agreement(changed, at);    // cut short
+        memcpy(changed + at, rest.data + 1, rest.len - 1);
+        check_agreement(changed, SAMPLE.len - 1);    // a byte removed
+
+        for (int byte = 0; byte < 256; byte++) {
+            changed[at] = (char)byte;
+            memcpy(changed + at + 1, rest.data + 1, rest.len - 1);
+            check_agreement(changed, SAMPLE.len);    // a byte replaced
+            memcpy(changed + at + 1, rest.data, rest.len);
+            check_agreement(changed, SAMPLE.len + 1);    // a byte put in
+        }
+    }
+
+    test::checkf(right >= compared / 10 && right <= compared - compared / 10, "%zu of %zu are right", right, compared);
+}
