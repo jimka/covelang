@@ -445,6 +445,16 @@ inline constexpr const char *TRANSPARENT_UNION_RULE =
 /** The shape rule a conversion breaks: none, one a type parameter decides (spec 8.4), spec 7.17's or spec 7.11's two. */
 enum class ShapeRule : uint8_t { None, Undecided, Matrix, Vector, Lanes };
 
+/** The type of the object that `value`, checked, is or points to, no parameter declared as an array. */
+const SemType *held_object(const Expr *value);
+
+/** How a container gives a slice of its elements: by its impl of std::slice's `AsSliceMut` or `AsSlice` (spec 7.14). */
+struct SliceView {
+    const TraitFunctions *functions = nullptr;  // the impl's; null for a type that gives none
+    std::string method;                         // `as_slice_mut` or `as_slice`
+    const SemType *element = nullptr;           // the slice's element type, `const` for `as_slice`
+};
+
 /** A call in an `[[inline]]` statement (spec 7.5), checked once every body has been. */
 struct InlineCall {
     Expr *call = nullptr;
@@ -863,6 +873,8 @@ private:
     void convert_to_item(Expr *expr, const SemType *target);
     void adopt_literal(Expr *expr, const Expr *literal, const SemType *target);
     bool view_as_str(Expr *&value, const Loc &place);
+    SliceView slice_view(const SemType *type, bool writable);
+    void view_as_slice(Expr *&value, const SemType *target, const Loc &place);
     bool view_as_key(Expr *&value, const SemType *form, const Symbol &key, const Loc &place);
     bool make_view(Expr *&value, const TraitFunctions *found, const std::string &method, const std::string &form,
                    const Loc &place);

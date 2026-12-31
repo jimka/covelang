@@ -199,11 +199,11 @@ their lane type from a typedef, `Vec3f::scale_all` ([spec 8.6](../spec/8-generic
 | `Vec3f::scale_all(points, factors, out)` | `p * factors` of every point, one factor per axis |
 | `q.rotate_all(points, out)` on `Quatf` | every point turned by one quaternion |
 
-Arrays and slices convert to the parameters in the call. The `[a:b]` form needs `import std::slice;` in the caller:
+Arrays, slices and lists convert to the parameters in the call. The `[a:b]` form needs `import std::slice;` in the caller:
 
 ```cove
 Vec3f::normalize_all(normals, normals);                          // an array, in place
-world.transform_points(mesh.as_slice(), moved[0:mesh.len()]);    // a List<Vec3f> into an array
+world.transform_points(mesh, moved[0:mesh.len()]);               // a List<Vec3f> into an array
 Vec3f::length_all(offsets, distances);                           // an array of float
 view_projection.transform_all(corners, clip);                    // arrays of Vec4f
 Mat4f::affine_all(positions, turns, sizes, models);              // the matrix of every object

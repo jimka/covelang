@@ -49,6 +49,8 @@ cd ext
 printf '[project]\nname = "ext"\n' >cove.project
 cat >source/main.cove <<'COVE'
 import std::libc::io;
+import std::list { List };
+import std::slice { Slice };
 import std::string { Str, String };
 
 struct Point {
@@ -81,6 +83,10 @@ T first<T>(T a, T b) {
     return a;
 }
 
+int length(Slice<const int> v) {
+    return (int)v.len;
+}
+
 int twice(int v) {
     return 2 * v;
 }
@@ -103,6 +109,8 @@ int main() {
     [[inline]] int t = twice(2);
     total += (int)width(name);
     total += (int)both("a", name);
+    List<int> list = {};
+    total += length(list);
     total += name == "n";
     total += "m" == name;
     io::printf("%s %d\n", buf, p.area() + (int)width("ab") + first<int>(t, 0));
@@ -157,6 +165,12 @@ prints 'refuse|Select a whole expression of a statement.' extract 'p.area() + (i
 # The view a string type becomes, as an argument or a comparison's operand, is written nowhere of its own.
 prints 'refuse|Select a whole expression of a statement.' extract '(name)'
 prints 'refuse|Select a whole expression of a statement.' extract '("a", name)'
+# A `List` passed for a slice parameter is a made call too, at the call's `(`.
+prints '-    total += length(list);
++    auto value = length(list);
++    total += value;
+rename|value;' extract 'length(list)'
+prints 'refuse|Select a whole expression of a statement.' extract '(list)'
 prints 'refuse|Select a whole expression of a statement.' extract 'name =='
 prints 'refuse|Select a whole expression of a statement.' extract '== name'
 prints 'refuse|This string literal becomes a Str only where it is written (spec 7.7).' extract '"ab"'
@@ -849,6 +863,10 @@ int addresses() {
         (void)(sum5 + (int)few5.len());
     }
     {
+        SmallList<int, Cap4> few6 = {}; int sum6 = length_of(few6);
+        (void)(sum6 + (int)few6.len());
+    }
+    {
         Deque<int> line = {}; int lead3 = line[0];
         (void)(lead3 + (int)line.len());
     }
@@ -1006,6 +1024,9 @@ prints '+        SmallList<int, Cap4> few, int lead2 = helper();
 prints "+        SmallList<int, Cap4> few5, int sum5 = helper();
 +static (SmallList<int, Cap4>, int) helper() {
 message|The new function returns copies. If a call in it keeps the address of 'few5', that address is invalid once the function returns." results 'SmallList<int, Cap4> few5' $'\n'
+prints "+        SmallList<int, Cap4> few6, int sum6 = helper();
++static (SmallList<int, Cap4>, int) helper() {
+message|The new function returns copies. If a call in it keeps the address of 'few6', that address is invalid once the function returns." results 'SmallList<int, Cap4> few6' $'\n'
 prints "+        SmallList<int, Cap4> few2, Slice<int> tail3 = helper();
 +static (SmallList<int, Cap4>, Slice<int>) helper() {
 message|The new function returns copies. If a call in it keeps the address of 'few2', that address is invalid once the function returns." results 'SmallList<int, Cap4> few2' $'\n'

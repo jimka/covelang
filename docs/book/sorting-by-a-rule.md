@@ -52,7 +52,7 @@ int by_votes(const Entry<Str, int> *a, const Entry<Str, int> *b) {
         entry = walk.next();
     }
 
-    sort::sort_with(entries[:], by_votes);
+    sort::sort_with(entries, by_votes);
 
     return entries, (Error){};
 }

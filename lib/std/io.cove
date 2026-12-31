@@ -387,7 +387,8 @@ impl FileWriter {
      *
      * Parameters:
      * - `file`: the stream to write; it must outlive the writer.
-     * - `buffer`: the caller's array, its length the size; it must outlive the writer.
+     * - `buffer`: the caller's array, its length the size; it must outlive the writer. A `List<char>` passes its
+     *   `len()` bytes, not its capacity.
      *
      * Returns:
      * - `Self`: the writer.
@@ -838,7 +839,8 @@ impl Fd {
      * repeated, as is one that `EINTR` interrupts.
      *
      * Parameters:
-     * - `buffer`: where the bytes go; an empty slice makes no call.
+     * - `buffer`: where the bytes go; an empty slice makes no call. A `List<char>` passes its `len()` bytes, not its
+     *   capacity, so an empty one reads nothing.
      *
      * Returns:
      * - `size_t`: the number read, less than `buffer.len` at end of file or on a read error.
@@ -897,7 +899,8 @@ impl Fd {
      * arrived, as from a pipe or a socket. End of file is 0, not an error. A read that `EINTR` interrupts is repeated.
      *
      * Parameters:
-     * - `buffer`: where the bytes go; an empty slice makes no call.
+     * - `buffer`: where the bytes go; an empty slice makes no call. A `List<char>` passes its `len()` bytes, not its
+     *   capacity, so an empty one reads nothing.
      *
      * Returns:
      * - `size_t`: the number read; 0 at end of file, for an empty `buffer` and on failure.
@@ -1174,7 +1177,8 @@ impl LineReader {
      * Parameters:
      * - `from`: the descriptor, borrowed, such as a `net::TcpStream`'s `fd`.
      * - `buffer`: the array, which nothing else may use while lines are read. It must hold at least 1 byte, which
-     *   `read_line` asserts in debug builds; a longer line than it holds comes in pieces.
+     *   `read_line` asserts in debug builds; a longer line than it holds comes in pieces. A `List<char>` passes its
+     *   `len()` bytes, not its capacity.
      *
      * Returns:
      * - `Self`: the reader.
@@ -1800,7 +1804,7 @@ impl File {
      * Parameters:
      * - `buffer`: where the line goes, at most `buffer.len - 1` bytes of it, then the null byte. Its length is at
      *   least 2, which debug builds assert; above `INT_MAX`, a call reads at most `INT_MAX - 1` bytes, since `fgets`
-     *   takes an `int`.
+     *   takes an `int`. A `List<char>` passes its `len()` bytes, not its capacity.
      *
      * Returns:
      * - `Str`: the line, a view of `buffer`, or an empty `Str` at end of file or on a read error. The view ends at the
@@ -1858,7 +1862,8 @@ impl File {
      * Reads bytes, as `fread` does with items of 1 byte.
      *
      * Parameters:
-     * - `buffer`: where the bytes go; an empty slice reads nothing.
+     * - `buffer`: where the bytes go; an empty slice reads nothing. A `List<char>` passes its `len()` bytes, not its
+     *   capacity, so an empty one reads nothing.
      *
      * Returns:
      * - `size_t`: the number read, less than `buffer.len` at end of file or on a read error.

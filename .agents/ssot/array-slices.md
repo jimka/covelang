@@ -1,6 +1,6 @@
 # Arrays as slices
 
-`Slice<T>` a language item, as `Str` is for literals: an array converts to a slice where a slice is the target, `Slice<T>` to `Slice<const T>`, `s[i]` and `Slice::at` checked in every build, `s.data[i]` unchecked, `x[a:b]`, the same subscripts on a `Str`, a `List` and a `SmallList`, and `[i]` alone on a `SegmentedList` and a `Deque`; after tier 1, before the compiler port, with a review of std's pointer-and-length APIs, which added slice versions beside them; five functions, std::sort's nine, the seven that fill a buffer with bytes and the seven that write text into a buffer of a fixed least size, whose length they check in every build, take a slice alone since 2026-12-27.
+`Slice<T>` a language item, as `Str` is for literals: an array converts to a slice where a slice is the target, `Slice<T>` to `Slice<const T>`, `s[i]` and `Slice::at` checked in every build, `s.data[i]` unchecked, `x[a:b]`, the same subscripts on a `Str`, a `List` and a `SmallList`, and `[i]` alone on a `SegmentedList` and a `Deque`; a container with an impl of `AsSlice` or `AsSliceMut` becomes its slice as an argument; after tier 1, before the compiler port, with a review of std's pointer-and-length APIs, which added slice versions beside them; five functions, std::sort's nine, the seven that fill a buffer with bytes and the seven that write text into a buffer of a fixed least size, whose length they check in every build, take a slice alone since 2026-12-27.
 
 ## Decisions
 
@@ -31,7 +31,15 @@ A `p[i]` with `p` a pointer to one list (user decisions, 2026-12-27):
 - The errors that the mistake causes get a note that shows `(*p)[i]`, and a quick fix where it really solves the error.
 - The message about `p[i].len` no longer advises to call `len()` where the element has a member of that name, as the call counts the list.
 - The silent case is a known gap (below).
-- The list guide and The Book of Cove teach passing a slice, `f(list[:])`.
+
+Containers as slice arguments (user decisions, 2026-12-31):
+
+- A container becomes its slice as an argument, as a `String` becomes a `Str`, also where the slice is writable: `sort::sort(list)` changes the list with nothing at the call that shows it, as `sort::sort(array)` does. So the list guide and The Book of Cove teach `f(list)`, no longer `f(list[:])` (2026-12-27).
+- `x[a:b]` on every type with the two traits is left for a later plan.
+- A `String` does not pass for a writable `Slice<char>`; `text.as_slice_mut()` stays written.
+
+One form for std's functions:
+
 - One version, taking a slice (user decision, 2026-12-27), replacing "Add, don't replace" for these functions: `File::read_line`, `Builder::over`, `from_utf16`, `from_utf16_length` and `from_utf32` take a `Slice`, and their `_slice` versions are removed. Code that calls the old forms stops compiling, which the user accepted.
 - Bytes to write, send or hash are a `Str` (user decision, 2026-12-27, answering `research/std-slice-parameters.md`'s groups 2 and 5): the functions of the table in plan `bytes-as-str` take a `Str`, `WriterFunctions::write` too, `bytes_of` gives an array's bytes, and `File::write_bytes` is removed.
 - Buffers to fill are slices (user decision, 2026-12-27, approving group 3 of `research/std-slice-parameters.md`): `read_bytes`, `read_some` and `receive_from` take a `Slice<char>`, and `read_exact`, `Rng::fill` and `fill_entropy` a `Slice<T>`.
@@ -79,7 +87,7 @@ From plan `list-indexing` (2026-12-27), not the user's and open to change:
 
 - A `List` takes the same path as a container, not a view: it owns its elements (`owns` of `std_subscripts`). A type is named there, in one line, rather than found by its twin `_at` in std, which would let a private name of the library switch a language feature on.
 - The list's own `const` decides between `at_mut` and `at` (`subscript_method`), as an array's does in C, not how the element is used.
-- `list[a:b]` works too. It is `list.as_slice_mut()[a:b]`, or `as_slice()` on a `const` list, so `List` has no `slice` method and the message for wrong bounds speaks of a slice. `list[:]` passes a list where a slice is wanted; a `List` does not convert to one.
+- `list[a:b]` works too. It is `list.as_slice_mut()[a:b]`, or `as_slice()` on a `const` list, so `List` has no `slice` method and the message for wrong bounds speaks of a slice. `list[:]` is the slice where an argument does not already become one (plan `slice-argument-conversion`).
 - `List::at` and `at_mut` are the same operation as `list[i]`, through the twins `_at` and `_at_mut`. `at_unchecked(i)` is the unchecked form that debug builds still check (plan `unchecked-access`), and `data()[i]` the one that no build checks. The measured cost is in `docs/rationale/arrays-as-slices.md`: nothing in a loop up to `len()`, and 4 to 5 ns a row where a check stays in the inner loop of a matrix product, which is twice the time at 64 elements a row and 14% more at 512. clang still vectorizes that loop, but leaves each row's last one to eight elements to scalar code (corrected 2026-12-30: this line and the rationale said that it does not vectorize it).
 - `Pool` has an `assert` of its own, so its access stays checked in debug builds only ([Pools](pools.md)).
 
@@ -145,14 +153,23 @@ From plan `output-buffer-slices` (2026-12-28), not the user's and open to change
 
 From plan `beginner-error-notes` (2026-12-28; the user asked for the clearer message, the wording and design are the plan's and open to change):
 
-- A `List` or `SmallList` where a slice is wanted, or a pointer to one, keeps the conversion error and gets a note that shows `list[:]` or `(*p)[:]`, where that slice converts. A type the user writes cannot be sliced by `[:]`, so there is no other.
-- Inference matches such an argument with a `Slice<T>` parameter by its element, without the `const` of the container, so that a `const` list for a `Slice<T>` gets the error without the note: a copy for `const int` may not be possible. Such an argument decides only what no other argument that is not a constant does, so it never clashes with one.
+- A container that does not become its slice keeps the conversion error and gets a note that shows the slice where it would convert, `list[:]` or `(*p)[:]`. Plan `slice-argument-conversion` widened the note and replaced this plan's rule for inference.
 - A parameter declared as an array of lists gets no `(*lists)[:]`, which is the first list's, as for `(*p)[i]` (`array_parameter`).
 - No quick fix is offered.
 
+From plan `slice-argument-conversion` (2026-12-31), not the user's and open to change:
+
+- Two traits of std::slice, `AsSlice<T>` and `AsSliceMut<T>`, say which types convert, not a column of `std_subscripts`: a `Heap`, an arena's `Builder` and a type of the user's own need no line in the compiler. A `Heap` has only the first, as a write could break its order.
+- The argument becomes a call of the impl's function, `list.as_slice()`, so the generated C and its cost are those of the written call. `Checker::slice_view` answers how a type gives a slice, for the conversion, inference, `list[a:b]` and the error's note.
+- Only where the callee declares the parameter `Slice<…>`, not for one declared `T`, and never for an `[[exact]]` one. An initializer, an assignment and a `return` do not convert, as the slice would outlive the statement.
+- A type with `AsSliceMut` alone also passes for a read-only slice, through `as_slice_mut()`, unless it is `const`.
+- A writable slice needs an lvalue. A `SmallList` returned by value holds its elements in the copy, so a change to it would be lost.
+- Inference matches a container by the element type of the slice it gives, writable if it can be, as it matches an array: a `const List<int>` or a `Heap<int>` beside `Slice<T>` gives `T = const int`.
+- The note shows `list[:]`, or `heap.as_slice()` for a type without `[:]`. Where the slice does not fit, it says of what type it is.
+
 ## Known gaps
 
-- With a `List<Str> *names`, some uses of `names[i]` take a whole list without a message (`gap:container-pointer-subscript`): `names[i].len()`, `names[i][j]`, `names[i] = names[j]`, `&names[i]` and an argument for a `List<Str>` parameter. Cove cannot tell a pointer to one list from one to an array of lists, and the user decided against a warning.
+- With a `List<Str> *names`, some uses of `names[i]` take a whole list without a message (`gap:container-pointer-subscript`): `names[i].len()`, `names[i][j]`, `names[i] = names[j]`, `&names[i]` and an argument for a `List<Str>` parameter or, since 2026-12-31, for a slice of `Str`. Cove cannot tell a pointer to one list from one to an array of lists, and the user decided against a warning.
 - An assignment of a slice of a local array to an object that outlives the array is not reported, as C's pointers are not; only `return` is (`gap:slice-outlives-its-array`).
 - A returned part of a local `SmallList` is not reported, `return small[0:1];`, nor is `return small.as_slice();`, although the elements end with the list while they are inline (`gap:slice-outlives-its-small-list`). Whether they are inline is known only when the program runs.
 - `constexpr int k = sizeof(1 ? a : b);` with a `Slice<int>` and a `Slice<const int>` passes `cove check` and fails in clang (`gap:sizeof-of-converted-slices`), and so does such a `?:` in a file-scope array's designator (`gap:designator-of-converted-slices`), as the conversion to `Slice<const int>` prints a compound literal, whose initializer C wants constant at file scope (plan `checker-context`).

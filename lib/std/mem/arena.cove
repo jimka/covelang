@@ -32,7 +32,7 @@ import std::libc::stddef { size_t };
 import std::mem { Allocator, Index };
 import std::error { Error };
 import std::ops;
-import std::slice { Slice };
+import std::slice { Slice, AsSlice, AsSliceMut };
 import std::posix::mman;
 import std::libc::assert;
 import std::libc::errno;
@@ -983,73 +983,6 @@ impl<T> Builder<T> {
     }
 
     /**
-     * The elements pushed as a read-only `Slice`.
-     *
-     * Returns:
-     * - `Slice<const T>`: the elements; valid as `data()` is.
-     *
-     * Cost:
-     * Two loads.
-     *
-     * Example:
-     * ```cove
-     * import std::libc::assert;
-     * import std::mem::arena { Arena, Builder };
-     * import std::sort;
-     * import std::types { size_t };
-     *
-     * Arena arena, arena::Error e = Arena::reserve(1 << 20);
-     * assert(!e.failed());
-     * defer arena.release();
-     *
-     * Builder<int> stops = Builder<int>::start(&arena);
-     * stops.push(10);
-     * stops.push(25);
-     * stops.push(40);
-     * stops.finish();
-     *
-     * arena::Slice<const int> all = stops.as_slice();    // for functions that take a Slice
-     * size_t at, bool found = sort::search(all, 25);
-     * assert(found && at == 1);
-     * ```
-     */
-    Slice<const T> as_slice() const {
-        return (Slice<const T>){ self._data, self._len };
-    }
-
-    /**
-     * The elements pushed as a writable `Slice`.
-     *
-     * Returns:
-     * - `Slice<T>`: the elements; valid as `data()` is.
-     *
-     * Cost:
-     * Two loads.
-     *
-     * Example:
-     * ```cove
-     * import std::libc::assert;
-     * import std::mem::arena { Arena, Builder };
-     * import std::sort;
-     *
-     * Arena arena, arena::Error e = Arena::reserve(1 << 20);
-     * assert(!e.failed());
-     * defer arena.release();
-     *
-     * Builder<int> times = Builder<int>::start(&arena);
-     * times.push(31);
-     * times.push(12);
-     * times.push(25);
-     * sort::sort(times.as_slice_mut());    // in place, before finish or after
-     * times.finish();
-     * assert(times.data()[0] == 12 && times.data()[2] == 31);
-     * ```
-     */
-    Slice<T> as_slice_mut() {
-        return (Slice<T>){ self._data, self._len };
-    }
-
-    /**
      * The number of elements pushed.
      *
      * Returns:
@@ -1154,6 +1087,36 @@ impl<T> Builder<T> {
      */
     void finish() {
         self._arena.grow_top(self._data, self._len * sizeof(T));
+    }
+}
+
+impl<T> AsSlice<T> for Builder<T> {
+    /**
+     * The elements pushed as a read-only `Slice`.
+     *
+     * Returns:
+     * - `Slice<const T>`: the elements; valid as `data()` is.
+     *
+     * Cost:
+     * Two loads.
+     */
+    Slice<const T> as_slice() const {
+        return (Slice<const T>){ self._data, self._len };
+    }
+}
+
+impl<T> AsSliceMut<T> for Builder<T> {
+    /**
+     * The elements pushed as a writable `Slice`.
+     *
+     * Returns:
+     * - `Slice<T>`: the elements; valid as `data()` is.
+     *
+     * Cost:
+     * Two loads.
+     */
+    Slice<T> as_slice_mut() {
+        return (Slice<T>){ self._data, self._len };
     }
 }
 

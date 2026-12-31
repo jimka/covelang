@@ -12,7 +12,7 @@ Plan choices of `plans/implemented/std-const-element-access.md`, not the user's 
 
 Iteration (plan `std-iteration-convention`, 2026-12-08, [Iteration](iteration.md)) applies the rule to walks: `Map` and `Set` have `iter()`, const and read-only, and `iter_mut()`; `List` and `SmallList` have `iter()` as `as_slice()` and `iter_mut()` as `as_slice_mut()`.
 
-Subscripts (plans `list-indexing` and `container-indexing`, 2026-12-27, [Arrays as slices](array-slices.md)): `c[i]` on a `List`, a `SmallList`, a `SegmentedList` or a `Deque` calls `at_mut`, or `at` on a `const` one, and `c[a:b]` on the first two takes `as_slice_mut` or `as_slice` in the same way.
+Subscripts (plans `list-indexing` and `container-indexing`, 2026-12-27, [Arrays as slices](array-slices.md)): `c[i]` on a `List`, a `SmallList`, a `SegmentedList` or a `Deque` calls `at_mut`, or `at` on a `const` one, and `c[a:b]` on the first two takes `as_slice_mut` or `as_slice` in the same way. The two methods are functions of trait impls, std::slice's `AsSliceMut` and `AsSlice`, by which a container is also a slice argument (plan `slice-argument-conversion`, 2026-12-31).
 
 Unchecked access (plan `unchecked-access`, 2026-12-27, [Arrays as slices](array-slices.md)): the same four containers have the read-only `at_unchecked(i)` and the writable `at_unchecked_mut(i)`, which return what `at` and `at_mut` do and check the index in debug builds only.
 

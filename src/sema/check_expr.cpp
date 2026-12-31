@@ -665,7 +665,8 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
 
     // A string type's view converts by itself only as an argument; anywhere else `as_str()` writes it, where that
     // calls its impl of `AsStr` rather than an inherent `as_str`, naming the impl's module out of scope (spec 3.5, 7.7).
-    const TraitFunctions *view = is_std_str(to) ? find_as_str_functions(functions_of(_impls, from)) : nullptr;
+    const TraitFunctions *view =
+        is_std_str(to) ? find_std_functions(functions_of(_impls, from), "std::string", "AsStr") : nullptr;
 
     if (view != nullptr && lookup_impl_member(from, "as_str").function == view->find("as_str")) {
         const Module &impl = *view->impl->module;
@@ -843,30 +844,52 @@ std::optional<bool> Checker::element_member(const Expr *member, bool called) {
     return !bound && (found.outcome == NotFound || found.outcome == Incomplete) ? std::nullopt : std::optional(solves);
 }
 
+const SemType *held_object(const Expr *value) {
+    return is_pointer(value->sem) && !array_parameter(value) ? value->sem->base : value->sem;
+}
+
 /**
  * The container of std that sub_slice_type takes where the checker stands, so that `x[:]` is its slice (spec 7.14),
  * which `value`, checked, is or points to, no parameter declared as an array; else null.
  */
 const SemType *Checker::sliced_container(const Expr *value) {
-    const SemType *object = is_pointer(value->sem) && !array_parameter(value) ? value->sem->base : value->sem;
+    const SemType *object = held_object(value);
     const StdSubscripts *own = std_subscripts(object);
     bool takes = own != nullptr && own->owns && own->parts;
 
     return takes && impl_in_scope(*_at.module, *object->tag->sym->module) ? object : nullptr;
 }
 
-/** Note at `loc` why `value`, checked, is no slice of `element`, or the slice of it that would do (spec 7.14). */
+/**
+ * Note at `loc` why `value`, checked, is no slice of `element`, or the slice of it that would do: `x[:]`, or for a type
+ * without it the method, where that calls its impl's function, naming the impl's module out of scope (spec 3.5, 7.14).
+ */
 void Checker::note_slice_refusal(const Expr *value, const SemType *element, const Loc &loc) {
     bool array = value->sem->kind == SemKind::Array;
-    const SemType *own = value->made ? nullptr : sliced_container(value);
+    const SemType *object = held_object(value);
+    SliceView view = slice_view(object, (element->quals & QUAL_CONST) == 0);
 
     if (value->kind == ExprKind::StringLiteral) {
         note(loc, "a string literal converts to 'Str', never to a slice (spec 7.14)");
     } else if (array && !is_lvalue(value)) {
         note(loc, "the array belongs to a value that is not an lvalue, which ends with its full expression; store the "
                   "value in a variable first (spec 7.14)");
-    } else if (own != nullptr && adds_qualifiers(_types.with_quals(own->tag->type_args[0], own->quals), element)) {
-        note(loc, "the slice of its elements is '" + object_example(value, true) + "[:]' (spec 7.14)");
+    } else if (adds_qualifiers(view.element, element)) {
+        const Module &impl = *view.functions->impl->module;
+        std::string hint = impl_in_scope(*_at.module, impl) ? "" : out_of_scope_hint(view.method, {impl.name});
+        bool subscript = sliced_container(value) != nullptr;
+
+        if (subscript || lookup_impl_member(object, view.method).function == view.functions->find(view.method)) {
+            note(loc, "the slice of its elements is '" + object_example(value, true) +
+                          (subscript ? "[:]" : "." + view.method + "()") +
+                          "'; a container becomes its slice by itself only as an argument for a parameter declared as "
+                          "a slice, never through a pointer, and a writable slice only when it is an lvalue "
+                          "(spec 7.14)" + hint);
+        }
+    } else if (view.element != nullptr && !is_pointer(value->sem)) {
+        note(loc, "a '" + describe_type(object) + "' gives a slice of '" + describe_type(view.element) +
+                      "', which converts only to a slice of that type, to which qualifiers such as 'const' may be "
+                      "added, but not 'atomic' (spec 7.14)");
     } else if (array && !value->sem->length.has_value() && !value->sem->untold_length) {
         note(loc, "'" + describe_type(value->sem) + "' has no length to give the slice (spec 7.14)");
     } else {
@@ -894,9 +917,10 @@ void Checker::note_slice_type(const SemType *type, const SemType *element, const
  * names and too few, the parameter each takes (place_arguments, spec 7.15, 7.16), and each one's conversion at its
  * parameter: a string literal becomes a `Str` (spec 7.7), a value of a string type its view where the callee declares
  * the parameter `Str` (view_as_str, spec 7.7), a value its key form for a parameter a `Key` bound names as one
- * (view_as_key, spec 7.7, 8.8), then an [[exact]] parameter of `declaration` takes no conversion (spec 7.13) and any
- * other goes to check_conversion. The arguments of a format wait for check_formats (note_format, spec 7.6). A callee of
- * unknown type, such as a function-like macro, takes any.
+ * (view_as_key, spec 7.7, 8.8), then an [[exact]] parameter of `declaration` takes no conversion (spec 7.13), and at
+ * any other a container becomes its slice where the callee declares the parameter a slice (view_as_slice, spec 7.14)
+ * and the value goes to check_conversion. The arguments of a format wait for check_formats (note_format, spec 7.6). A
+ * callee of unknown type, such as a function-like macro, takes any.
  */
 void Checker::check_call_arguments(Expr *call, const SemType *function, size_t skipped, const Decl *declaration) {
     const SemType *pointer = _types.decayed(function);
@@ -1008,6 +1032,11 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
                                             exact ? "its [[exact]] parameter" : "its parameter", "argument",
                                             exact ? "" : fitting.mapped()});
         } else {
+            // A container becomes its slice for a parameter declared as one (spec 7.14).
+            if (at < declared->params.size() && slice_element(declared->params[at]) != nullptr) {
+                view_as_slice(call->args.edit()[i], params[at], call->loc);
+            }
+
             convert_value(args[i], params[at], args[i]->loc, true);
         }
     }
@@ -2465,9 +2494,46 @@ void Checker::adopt_literal(Expr *expr, const Expr *literal, const SemType *targ
  */
 bool Checker::view_as_str(Expr *&value, const Loc &place) {
     const SemType *own = _types.without_quals(value->sem);
-    const TraitFunctions *found = is_std_str(own) ? nullptr : find_as_str_functions(functions_of(_impls, own));
+    const TraitFunctions *found =
+        is_std_str(own) ? nullptr : find_std_functions(functions_of(_impls, own), "std::string", "AsStr");
 
     return found != nullptr && make_view(value, found, "as_str", "Str", place);
+}
+
+/**
+ * How a value of type `type` gives a slice of its elements (spec 7.14): by its impl of std::slice's `AsSliceMut` where
+ * the type is not `const` and either `writable` or without one of `AsSlice`, else by that; no functions for a type that
+ * gives none.
+ */
+SliceView Checker::slice_view(const SemType *type, bool writable) {
+    const SemType *own = _types.without_quals(type);
+    const TypeFunctions &functions = functions_of(_impls, own);
+    const TraitFunctions *read = find_std_functions(functions, "std::slice", "AsSlice");
+    const TraitFunctions *mut = find_std_functions(functions, "std::slice", "AsSliceMut");
+    bool changes = mut != nullptr && (type->quals & QUAL_CONST) == 0 && (writable || read == nullptr);
+    const TraitFunctions *found = changes ? mut : read;
+    auto args = found != nullptr ? implemented_arguments(_impls, _types, own, *found->impl->trait) : std::nullopt;
+
+    if (!args.has_value()) {
+        return {};
+    }
+
+    return {found, changes ? "as_slice_mut" : "as_slice", _types.with_quals(args->front(), changes ? 0 : QUAL_CONST)};
+}
+
+/**
+ * Make `value`, checked, a container that gives a slice (slice_view) whose element type is that of the slice `target`
+ * or gains qualifiers, and an lvalue if that slice is writable, the call `value.as_slice()` or `value.as_slice_mut()`
+ * of its impl's function (make_view, spec 3.5, 7.14); any other value stays as it is.
+ */
+void Checker::view_as_slice(Expr *&value, const SemType *target, const Loc &place) {
+    const SemType *element = slice_element(target);
+    bool writable = (element->quals & QUAL_CONST) == 0;
+    SliceView view = slice_view(value->sem, writable);
+
+    if (adds_qualifiers(view.element, element) && (!writable || is_lvalue(value))) {
+        make_view(value, view.functions, view.method, describe_type(_types.without_quals(target)), place);
+    }
 }
 
 /**
@@ -2575,8 +2641,8 @@ bool Checker::end_slice_wait(Expr *expr, const SemType *target) {
 
 /**
  * A new node of `kind` at `loc` in the module's own AST, marked `Expr::made`, such as the `s.at(i)` a slice's `s[i]`
- * is made into (spec 7.14) and the `x.as_str()` a value of a string type becomes as a comparison's operand or an
- * argument (view_as_str, spec 7.7, 8.8).
+ * is made into (spec 7.14), the `x.as_str()` a value of a string type becomes as a comparison's operand or an argument
+ * (view_as_str, spec 7.7, 8.8) and the `x.as_slice()` a container becomes as an argument (view_as_slice, spec 7.14).
  */
 Expr *Checker::made_expr(ExprKind kind, const Loc &loc) {
     Expr *made = const_cast<Ast &>(_at.module->ast).make<Expr>(kind, loc);
@@ -2598,7 +2664,8 @@ const SemType *Checker::sub_slice_type(Expr *expr) {
 
     // A container's part is its slice's. Out of scope, the error below names the import.
     if (!is_pointer(object) && sliced_container(expr->lhs) != nullptr) {
-        make_view(expr->lhs, nullptr, subscript_method(object, "as_slice"), "", expr->loc);
+        SliceView view = slice_view(object, true);
+        make_view(expr->lhs, view.functions, view.method, "", expr->loc);
         object = expr->lhs->sem;
     }
 

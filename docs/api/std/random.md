@@ -335,7 +335,7 @@ Type parameters:
 
 Parameters:
 
-- `items`: the elements, changed in place; an array or a container's `as_slice_mut()` converts.
+- `items`: the elements, changed in place; an array or a container such as a `List` converts.
 
 Cost:  
 O(n) in `items.len`: n − 1 calls of [`below`](#Rng.below) and as many swaps of a `T`.

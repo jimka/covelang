@@ -358,7 +358,7 @@ defer command.free();
 list::Error e = command.extend_args(args.rest());
 assert(!e.failed());
 assert(command.len() == 2);
-assert(command[0] == "tool" && command[1] == "-v");    // os::run(command[:]) would run it
+assert(command[0] == "tool" && command[1] == "-v");    // os::run(command) would run it
 ```
 
 [lib/std/cli.cove:314](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L314)

@@ -1414,7 +1414,8 @@ impl UdpSocket {
      * repeated.
      *
      * Parameters:
-     * - `buffer`: where the datagram's bytes go; an empty one still takes a datagram, whose bytes are lost.
+     * - `buffer`: where the datagram's bytes go; an empty one still takes a datagram, whose bytes are lost. A
+     *   `List<char>` passes its `len()` bytes, not its capacity, so an empty one loses the datagram's bytes.
      *
      * Returns:
      * - `size_t`: the bytes written to `buffer`; 0 on failure.

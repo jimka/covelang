@@ -28,7 +28,7 @@ import std::libc::stddef { size_t };
 import std::error { Error };
 import std::mem { Allocator };
 import std::list { List };
-import std::slice { Slice };
+import std::slice { Slice, AsSlice };
 import std::ops;
 import std::sort;
 
@@ -312,7 +312,7 @@ void _push_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T
  * for (size_t i = 0; i < 3; i++) {
  *     list::Error e = alarms.push(times[i]);
  *     assert(!e.failed());
- *     heap::push_last<int>(alarms.as_slice_mut());    // the new element joins the heap before it
+ *     heap::push_last<int>(alarms);    // the new element joins the heap before it
  * }
  *
  * assert(alarms[0] == 630);
@@ -434,9 +434,9 @@ void _pop_to_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const
  * defer waiting.free();
  * list::Error e = waiting.extend(tickets);
  * assert(!e.failed());
- * heap::heapify<int>(waiting.as_slice_mut());
+ * heap::heapify<int>(waiting);
  *
- * heap::pop_to_last<int>(waiting.as_slice_mut());
+ * heap::pop_to_last<int>(waiting);
  * int next, bool any = waiting.pop();    // takes it off the end
  * assert(any && next == 12);
  * assert(waiting[0] == 25);    // the rest is a heap still
@@ -573,7 +573,7 @@ impl<T: ops::Ord> Heap<T> {
      * ```
      */
     static Self from_list(List<T> items) {
-        heapify<T>(items.as_slice_mut());
+        heapify<T>(items);
 
         return (Self){ ._items = items };
     }
@@ -673,38 +673,6 @@ impl<T: ops::Ord> Heap<T> {
      */
     const T *peek() const {
         return self._items.len() == 0 ? nullptr : self._items.data();
-    }
-
-    /**
-     * The elements in heap order.
-     *
-     * Returns:
-     * - `Slice<const T>`: the elements, the least first; valid until the heap changes.
-     *
-     * Cost:
-     * Two reads.
-     *
-     * Example:
-     * ```cove
-     * import std::libc::assert;
-     * import std::heap { Heap };
-     * import std::list { List };
-     *
-     * Heap<int> live = {};
-     * defer live.free();
-     * heap::Error e = live.push(8);
-     * heap::Error e2 = live.push(3);
-     * assert(!e.failed() && !e2.failed());
-     *
-     * List<int> saved = {};
-     * defer saved.free();
-     * e = saved.extend(live.as_slice());    // a copy that is a heap too, as it keeps the order
-     * assert(!e.failed());
-     * assert(saved.len() == 2 && saved[0] == 3);
-     * ```
-     */
-    Slice<const T> as_slice() const {
-        return self._items.as_slice();
     }
 
     /**
@@ -894,7 +862,7 @@ impl<T: ops::Ord> Heap<T> {
      * ```
      */
     Slice<const T> sort() {
-        sort::sort<T>(self._items.as_slice_mut());
+        sort::sort<T>(self._items);
 
         return self._items.as_slice();
     }
@@ -951,6 +919,21 @@ impl<T: ops::Ord> Heap<T> {
      */
     void free() {
         self._items.free();
+    }
+}
+
+impl<T: ops::Ord> AsSlice<T> for Heap<T> {
+    /**
+     * The elements in heap order.
+     *
+     * Returns:
+     * - `Slice<const T>`: the elements, the least first; valid until the heap changes.
+     *
+     * Cost:
+     * Two reads.
+     */
+    Slice<const T> as_slice() const {
+        return self._items.as_slice();
     }
 }
 

@@ -252,6 +252,8 @@ interrupts.
 The buffer to read into is a `Slice<char>`, on an `Fd` as on a `File`:
 
 - A `char` array is passed as it is, and brings its length: `fd.read_bytes(block)`.
+- A `List<char>` passes its `len()` bytes, not its capacity. Give it its length first with `resize`. An empty one reads
+  nothing.
 - A part of it is a sub-slice, with `import std::slice;`: `block[:n]` is its first `n` bytes, and `block[n:]` the rest.
 - [`room_of`](../api/std/string.md#room_of) gives the memory of an array or a slice of any other type:
   `fd.read_bytes(room_of(packet))` for a `uint8_t packet[64]`, with `import std::string { room_of };`. The count

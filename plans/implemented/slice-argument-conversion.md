@@ -753,3 +753,14 @@ In `tests/diagnostics/pointer_subscripts`, `x = sum(p[0]);` (line 134) now compi
 [^tried]: Checked with `build/release/cove` at 4ac7fff66 for `fixed[:]`, `heap.as_slice()`, a `const` array, and the clash of `sort::search(longs[:], i)`. Matching a `const` list as `int`, as today, would give the shorter error for `sort::sort(fixed)`, but would refuse `f(fixed)`, which works for a `const` array, and needs a rule for containers alone.
 
 [^moved]: Tried on 2026-12-31 with a copy of `lib/`: all of `tests/std` passes `cove check --tests` without an error or a warning, in the same time and memory as before (0.37 s, 142 MB). `std::list`, `std::heap` and `std::mem::arena` import `std::slice` already, and `std::slice` imports none of them, so there is no import cycle. An impl in the type's own module is in scope wherever the inherent method was (spec 3.5). No C name of the four methods is written in `lib/`, `tests/` or `tools/`.
+
+---
+
+## Implementation Notes
+
+- **A `const` list in `tests/diagnostics/container_for_slice`.** The plan keeps `sort::sort(fixed)` there. Its error now comes from the copy for `const int`, whose notes name places in `lib/std/sort.cove` by the absolute path of the checkout, which an `expected.txt` cannot hold. The row is `fill(fixed, 3)`, a generic function of the test's own, which gives the same error and one note in `main.cove`.
+- **`tests/project/test_index_imports.sh`,** not in the plan's table, had the row `x = sum(p[0]);` with a conversion error, for a `List<int> *p`. It compiles now, as the plan says of the same line in `pointer_subscripts`, so the row is gone.
+- **`slice_view`** also answers with `as_slice_mut` where a read-only slice is wanted from a type that has `AsSliceMut` alone and is not `const`, a case the plan's table does not have. Such a type was refused without a note, although it gives a slice. The rule: a container that can give a slice of the elements wanted does. Its readers, the conversion, inference, `x[a:b]` and the note, take the element type from the same answer (review round 1).
+- **`infer_type_args`** has two passes, so its loop is over `late`, and the check of the pass is part of the check above it. A pointer to a container is matched through `held_object`, as the note does, not `sliced_container`: that asks for `[:]`, so `count(&heap)` got the advice to write type arguments (review round 1). The rule: inference and the note agree on what a pointer leads to.
+- **`note_slice_refusal`** no longer asks whether Cove made the value. The one made value that reaches it is a slice already, which `slice_view` answers with none.
+- **In `tests/std`,** one argument was `c.as_slice()` with a pointer `c`. It is `*c`, as a pointer does not convert.

@@ -1,0 +1,6 @@
+import std::list { List };
+import std::slice { Slice };
+
+List<int> make() { return (List<int>){}; }
+int sum(Slice<const int> items) { return (int)items.len; }
+int count<T>(Slice<const T> items) { return (int)items.len; }

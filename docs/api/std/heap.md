@@ -209,7 +209,7 @@ const int times[] = { 900, 630, 715 };
 for (size_t i = 0; i < 3; i++) {
     list::Error e = alarms.push(times[i]);
     assert(!e.failed());
-    heap::push_last<int>(alarms.as_slice_mut());    // the new element joins the heap before it
+    heap::push_last<int>(alarms);    // the new element joins the heap before it
 }
 
 assert(alarms[0] == 630);
@@ -299,9 +299,9 @@ List<int> waiting = {};
 defer waiting.free();
 list::Error e = waiting.extend(tickets);
 assert(!e.failed());
-heap::heapify<int>(waiting.as_slice_mut());
+heap::heapify<int>(waiting);
 
-heap::pop_to_last<int>(waiting.as_slice_mut());
+heap::pop_to_last<int>(waiting);
 int next, bool any = waiting.pop();    // takes it off the end
 assert(any && next == 12);
 assert(waiting[0] == 25);    // the rest is a heap still
@@ -355,7 +355,7 @@ int main() {
 }
 ```
 
-Impls: [`impl<T: ops::Ord> Heap<T>`](#impl-T-ops.Ord-Heap-T).
+Impls: [`impl<T: ops::Ord> Heap<T>`](#impl-T-ops.Ord-Heap-T), [`impl<T: ops::Ord> AsSlice<T> for Heap<T>`](#impl-T-ops.Ord-AsSlice-T-for-Heap-T).
 
 [lib/std/heap.cove:506](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L506)
 
@@ -555,50 +555,13 @@ assert(due && deadlines.len() == 2);
 
 [lib/std/heap.cove:674](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L674)
 
-### <a id="Heap.as_slice"></a>`Heap::as_slice`
-
-```cove
-Slice<const T> as_slice() const
-```
-
-The elements in heap order.
-
-Returns:
-
-- `Slice<const T>`: the elements, the least first; valid until the heap changes.
-
-Cost:  
-Two reads.
-
-Example:
-
-```cove
-import std::libc::assert;
-import std::heap { Heap };
-import std::list { List };
-
-Heap<int> live = {};
-defer live.free();
-heap::Error e = live.push(8);
-heap::Error e2 = live.push(3);
-assert(!e.failed() && !e2.failed());
-
-List<int> saved = {};
-defer saved.free();
-e = saved.extend(live.as_slice());    // a copy that is a heap too, as it keeps the order
-assert(!e.failed());
-assert(saved.len() == 2 && saved[0] == 3);
-```
-
-[lib/std/heap.cove:706](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L706)
-
 ### <a id="Heap.iter"></a>`Heap::iter`
 
 ```cove
 Slice<const T> iter() const
 ```
 
-The elements in heap order, as [`as_slice()`](#Heap.as_slice), for a walk with `next()`.
+The elements in heap order, as `as_slice()`, for a walk with `next()`.
 
 Returns:
 
@@ -630,7 +593,7 @@ for (const int *t = walk.next(); t != nullptr; t = walk.next()) {
 assert(total == 25 && jobs.len() == 2);
 ```
 
-[lib/std/heap.cove:741](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L741)
+[lib/std/heap.cove:709](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L709)
 
 ### <a id="Heap.reserve"></a>`Heap::reserve`
 
@@ -673,7 +636,7 @@ assert(distances.capacity() == room);
 assert(*distances.peek() == 1);
 ```
 
-[lib/std/heap.cove:778](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L778)
+[lib/std/heap.cove:746](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L746)
 
 ### <a id="Heap.push"></a>`Heap::push`
 
@@ -712,7 +675,7 @@ assert(!e.failed());
 assert(*fares.peek() == 12);
 ```
 
-[lib/std/heap.cove:811](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L811)
+[lib/std/heap.cove:779](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L779)
 
 ### <a id="Heap.pop"></a>`Heap::pop`
 
@@ -751,7 +714,7 @@ _, any = landings.pop();
 assert(!any);
 ```
 
-[lib/std/heap.cove:851](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L851)
+[lib/std/heap.cove:819](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L819)
 
 ### <a id="Heap.sort"></a>`Heap::sort`
 
@@ -790,7 +753,7 @@ assert(!e.failed());
 assert(*marks.peek() == 1);
 ```
 
-[lib/std/heap.cove:896](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L896)
+[lib/std/heap.cove:864](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L864)
 
 ### <a id="Heap.clear"></a>`Heap::clear`
 
@@ -821,7 +784,7 @@ assert(frontier.peek() == nullptr);
 assert(frontier.capacity() == room);
 ```
 
-[lib/std/heap.cove:925](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L925)
+[lib/std/heap.cove:893](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L893)
 
 ### <a id="Heap.free"></a>`Heap::free`
 
@@ -852,7 +815,55 @@ assert(!e.failed());
 alerts.free();
 ```
 
-[lib/std/heap.cove:952](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L952)
+[lib/std/heap.cove:920](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L920)
+
+## <a id="impl-T-ops.Ord-AsSlice-T-for-Heap-T"></a>`impl<T: ops::Ord> AsSlice<T> for Heap<T>`
+
+[lib/std/heap.cove:925](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L925)
+
+### <a id="Heap.AsSlice.as_slice"></a>`Heap::AsSlice::as_slice`
+
+```cove
+Slice<const T> as_slice() const
+```
+
+The elements in heap order.
+
+Returns:
+
+- `Slice<const T>`: the elements, the least first; valid until the heap changes.
+
+Cost:  
+Two reads.
+
+From [`AsSlice::as_slice`](slice.md#AsSlice.as_slice):
+
+The elements, read-only. An argument for a slice parameter needs no call of it.
+
+Returns:
+
+- `Slice<const T>`: the elements; valid while the container keeps them where they are.
+
+Cost:  
+O(1): an impl reads where its elements are and how many.
+
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+
+const int finish[] = { 31, 12, 25 };
+List<int> times = {};
+defer times.free();
+list::Error e = times.extend(finish);
+assert(!e.failed());
+
+auto first_two = times.as_slice()[:2];
+assert(first_two.len == 2 && first_two[0] == 31);
+```
+
+[lib/std/heap.cove:935](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L935)
 
 ## <a id="Reverse"></a>`Reverse`
 
@@ -891,7 +902,7 @@ Fields:
 
 Impls: [`impl<T: ops::Ord> ops::Ord for Reverse<T>`](#impl-T-ops.Ord-ops.Ord-for-Reverse-T).
 
-[lib/std/heap.cove:981](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L981)
+[lib/std/heap.cove:964](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L964)
 
 ### <a id="Reverse.value"></a>`Reverse.value`
 
@@ -901,11 +912,11 @@ T value
 
 the value, ordered the other way round
 
-[lib/std/heap.cove:982](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L982)
+[lib/std/heap.cove:965](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L965)
 
 ## <a id="impl-T-ops.Ord-ops.Ord-for-Reverse-T"></a>`impl<T: ops::Ord> ops::Ord for Reverse<T>`
 
-[lib/std/heap.cove:985](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L985)
+[lib/std/heap.cove:968](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L968)
 
 ### <a id="Reverse.Ord.compare"></a>`Reverse::Ord::compare`
 
@@ -955,4 +966,4 @@ assert(offered > installed);
 assert(installed.compare(&installed) == 0);
 ```
 
-[lib/std/heap.cove:993](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L993)
+[lib/std/heap.cove:976](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L976)

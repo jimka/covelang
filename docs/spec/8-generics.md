@@ -94,7 +94,7 @@ A generic is named with its type arguments, as many as it has parameters, or few
 **Inference.** A call of a function with type parameters of its own may leave out all of its own type arguments, never some: `max(a, b)`, `box::max(a, b)`, `s.map(half)`, `Stack<int>::from(a, 3, f)`, `a.apply(half)` on a bounded `T` and `Mapper::apply(&n, half)`. The call's arguments decide them. A generic impl's parameters still come from the receiver, from the struct's arguments before `::` or from `Self`, and from their bounds (8.6), so `Stack::from(a, 3, f)` stays an error. The callee may be in parentheses, as in `(max)(1, 2)` (3.4). Any other use of a generic function, `&max` or `int (*f)(int) = id;`, writes its type arguments. Inference never looks at the type a result goes to.
 
 - **Which arguments take part:** each argument written for a parameter, by position or by name (7.16). A parameter left out for its default (7.15) and the arguments of `...` take no part.
-- **Matching:** each argument's type is matched with its parameter's declared type, the impl's parameters and a trait's `Self` put in, part by part: through pointers, function types with as many parameters, and instances of one generic struct. Where the parameter's type is one of the function's type parameters, the parameter gets the argument's type at that place without the qualifiers the parameter's type writes there. The argument's own qualifiers go first, as a value has none, and an array or a function becomes a pointer, except an array beside a `Slice<…>` parameter, which is matched by its element type (7.14). An argument decides by the type it has before the call converts it. Parts that differ in kind or shape decide nothing, and the call's check of its arguments then reports them, as for the call with its type arguments written.
+- **Matching:** each argument's type is matched with its parameter's declared type, the impl's parameters and a trait's `Self` put in, part by part: through pointers, function types with as many parameters, and instances of one generic struct. Where the parameter's type is one of the function's type parameters, the parameter gets the argument's type at that place without the qualifiers the parameter's type writes there. The argument's own qualifiers go first, as a value has none, and an array or a function becomes a pointer, except an array beside a `Slice<…>` parameter, which is matched by its element type (7.14). A container there is matched by the element type of the slice it gives, writable where it gives one that is. An argument decides by the type it has before the call converts it. Parts that differ in kind or shape decide nothing, and the call's check of its arguments then reports them, as for the call with its type arguments written.
 
     | Parameter type | Argument | Gives |
     | --- | --- | --- |
@@ -104,7 +104,9 @@ A generic is named with its type arguments, as many as it has parameters, or few
     | `Ref<T, I>` | `Ref<Item, uint32_t>` | `T = Item`, `I = unsigned int` |
     | `Slice<const T>` | `int arr[8]` | `T = int` |
     | `Slice<T>` | `const int arr[8]` | `T = const int` |
-    | `Slice<T>` | `List<int> list` or `&list`, `const` or not | `T = int`, where no other argument that is not a constant decides `T`; then the conversion error of 7.14, whose note shows `list[:]` |
+    | `Slice<T>` or `Slice<const T>` | `List<int> list` | `T = int` |
+    | `Slice<T>` | `const List<int> list` or `Heap<int> heap` | `T = const int`, as their slices are read-only |
+    | `Slice<T>` | a pointer to a container, `&list` with `List<int> list` | `T = int`; then the conversion error of 7.14, whose note shows `list[:]` |
     | `U (*f)(int)` | `half`, a `double (int)` | `U = double` |
     | `int (*)(const T *, const T *)` | `by_age`, an `int (const Person *, const Person *)` | `T = Person` |
     | `T *` | `5` | nothing |
@@ -555,7 +557,7 @@ trait Key<L> {
 
 An impl that gives no type arguments is for two values of its type: in `impl ops::Mul for Quatf`, `Other` and `Result` are both `Self`. One that names another type is for an operator **between two types** (below).
 
-The compiler knows these traits, `Float` and `Key` among them, and `std::string`'s `AsStr` (below), by their module and name; no user module can be called `std::ops` (2.6).
+The compiler knows these traits, `Float` and `Key` among them, `std::string`'s `AsStr` (below) and `std::slice`'s `AsSlice` and `AsSliceMut` (7.14), by their module and name; no user module can be called `std::ops` (2.6).
 
 **Built-in types** satisfy them as C defines the operators, with no impl: `Eq` arithmetic types, enums and pointers; `Ord` arithmetic types but complex ones (7.10), enums and pointers to objects; `Add`, `Sub`, `Mul` and `Div` arithmetic built-in types. Vector types satisfy `Add`, `Sub`, `Mul` and `Div` as C defines their operators, lane by lane, and neither `Eq` nor `Ord`, since their `==` gives one `bool` (7.11). Matrix types satisfy none of them (7.17). A copy for a built-in or vector type keeps C's operator, its result converted to `T` where C promotes it (**Results**, below). `Float` is satisfied by `float` and `double`, unqualified, and nothing else; a type parameter bounded by it satisfies all seven, as `float` and `double` do. No type takes an impl of `Float`: `impl ops::Float for P` is an error, `'P' takes no impl of 'Float' from std::ops: only 'float' and 'double' satisfy it (spec 8.8)`.
 

@@ -160,7 +160,7 @@ impl<K: ops::Ord> Groups<K> {
             entry = walk.next();
         }
 
-        sort::sort_with(groups[:], busiest_first<K>);
+        sort::sort_with(groups, busiest_first<K>);
 
         return groups, (Error){};
     }

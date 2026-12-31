@@ -74,7 +74,7 @@ A type parameter with the bound std::ops' `Float` (`is_float_param`, `is_float_t
 
 Operator traits (spec 8.8):
 
-- the `OperatorTrait` table in `src/sema/impls.cpp` (`find_operator`, `find_operator_trait` recognises `std::ops`'s traits by module and name, `find_operator_functions` a type's entry of one, `find_as_str_functions` its entry of std::string's `AsStr`);
+- the `OperatorTrait` table in `src/sema/impls.cpp` (`find_operator`, `find_operator_trait` recognises `std::ops`'s traits by module and name, `find_operator_functions` a type's entry of one, `find_std_functions` its entry of a trait of another std module, such as std::string's `AsStr` or std::slice's `AsSlice`);
 - `binary_type` sends an operator on a `T` to `bounded_operator_type` (O1, O2) and one with a struct operand, which `operator_struct` picks for it, to `struct_operator_type` (O3), which first asks `compared_struct` whether a comparison of string types compares `Str`s, making each other string operand its view by `view_as_str`, which makes the call `x.as_str()` (`made_expr`) with its `Callee` set to the `AsStr` impl's function, which `member_call_type` then calls without looking up the name, reporting at the value, naming the impl's module, an impl `impl_in_scope` does not find in scope, then converts the other operand to the struct by `convert_value`, and `record_operator` sets a `Method` `Callee` for a struct or a `Bound` one for a `T`, and how each operand is passed (`Expr::receiver`, `Expr::rhs_receiver`): by address when it is an lvalue qualified at most `const`, else copied.
 
 ## Operators between two types

@@ -14,7 +14,7 @@ by default in release builds. `sort::sort_stable` and `sort::sort_stable_with` a
 stable sort of Rust's standard library, which keeps equal elements in their input order; it needs a scratch buffer, from
 the stack when that holds it, else from an [`Allocator`](mem.md), so it returns an [`Error`](error.md).
 `sort::sort_stable_scratch` sorts through a buffer the caller gives and cannot fail. All take the elements as a
-[`Slice`](slice.md). An array converts to one, so `sort::sort(values)` needs no length; a `List` passes `list[:]`, and a
+[`Slice`](slice.md). An array and a `List` convert to one, so `sort::sort(values)` needs no length, and a
 caller with a pointer passes `(Slice<int>){ p, n }`. A module that writes `values[:n]` or `Slice` itself also has
 `import std::slice { Slice };`. `import std::sort;` gives `sort::sort`, `sort::sort_with`,
 `sort::search`, `sort::search_with`, `sort::sort_stable`, `sort::sort_stable_with`, `sort::sort_stable_scratch`,
@@ -143,9 +143,9 @@ static int age_is(const Person *p, const int *age) {
     return ops::compare(p.age, *age);
 }
 
-sort::sort(people[:]);    // people is a List<Person>; by name
-sort::sort_with(people[:], by_age);
-size_t at, bool found = sort::search_with(people[:], 42, age_is);    // the first aged 42 or more
+sort::sort(people);    // people is a List<Person>; by name
+sort::sort_with(people, by_age);
+size_t at, bool found = sort::search_with(people, 42, age_is);    // the first aged 42 or more
 ```
 
 `n` is the number of elements; a *comparison* is C's operator for a built-in `T`, else one direct call of `T`'s
