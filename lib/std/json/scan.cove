@@ -29,7 +29,7 @@
 // Three rules give the speed. Each replaces an addition of a computed length, which every later load waits for, by a
 // branch that the processor predicts:
 //
-// - a string's end is reached by a `switch` on the index that `first_stop` gives (end_of_string);
+// - a string's end is reached by a `switch` on an index, not by adding it (std::text::scan's find_stop);
 // - spaces are skipped 8 at a time by a compare and a branch (skip_space);
 // - a run of digits is read by a `switch` on its length (read_number).
 //
@@ -39,10 +39,11 @@
 // follow `end`, so that no test for the end is needed before a load.
 import std::error;
 import std::fmt;
-import std::json::stop;
 import std::slice { Slice };
 import std::string { Str, NOT_FOUND };
 import std::text::ascii;
+import std::text::scan as text_scan;    // `as`, since this module is a `scan` too
+import std::text::stop;
 import std::text::utf8;
 import std::libc::string as cstring { memcmp, memcpy, memmove };    // `as`, since std::string binds `string`
 import std::types { size_t, int32_t, int64_t, uint32_t, uint64_t };
@@ -308,6 +309,22 @@ inline bool is_word(const char *p, const char *end, bool padded, Str word) {
 }
 
 /**
+ * The index of the first byte that a JSON string cannot hold as it is: a quote, a backslash or a control character.
+ *
+ * Parameters:
+ * - `p`: 16 readable bytes.
+ *
+ * Returns:
+ * - `size_t`: the index of the first `"`, `\` or byte below 0x20, or 16 when there is none.
+ *
+ * Cost:
+ * A `stop::first_stop`.
+ */
+inline size_t _first_stop(const char *p) {
+    return stop::first_stop(p, '"', '\\', '"', '"', true);
+}
+
+/**
  * Checks the rest of a string that holds an escape, up to its closing quote.
  *
  * Parameters:
@@ -319,7 +336,8 @@ inline bool is_word(const char *p, const char *end, bool padded, Str word) {
  * - `int32_t`: 0; `UNEXPECTED_END` without a closing quote; `INVALID_ESCAPE`; or `INVALID_SYNTAX` below 0x20.
  *
  * Cost:
- * O(n) in the bytes up to the quote: a `check_escape` per escape, and a `first_stop` per 16 plain bytes.
+ * O(n) in the bytes up to the quote: a `check_escape` per escape, and a `std::text::stop::first_stop` per 16 plain
+ * bytes.
  *
  * Example:
  * ```cove
@@ -347,7 +365,7 @@ inline bool is_word(const char *p, const char *end, bool padded, Str word) {
         } else if ((unsigned char)*p < ' ') {
             return p, error::INVALID_SYNTAX;
         } else {
-            p += end - p >= 16 ? stop::first_stop(p) : 1;    // 16: the bytes first_stop reads
+            p += end - p >= 16 ? _first_stop(p) : 1;    // 16: the bytes _first_stop reads
         }
     }
 
@@ -369,7 +387,7 @@ inline bool is_word(const char *p, const char *end, bool padded, Str word) {
  * - `bool`: whether the place is a backslash.
  *
  * Cost:
- * O(n) in the string's bytes: a `first_stop` and an indirect jump per 16; without padding, the last 15 singly.
+ * O(n) in the string's bytes, as `std::text::scan::find_stop`, which finds the place.
  *
  * Example:
  * ```cove
@@ -383,69 +401,11 @@ inline bool is_word(const char *p, const char *end, bool padded, Str word) {
  * ```
  */
 inline (const char *, int32_t, bool) end_of_string(const char *q, const char *end, bool padded) {
-    while (padded || end - q >= 16) {    // 16: the bytes first_stop reads
-        // One case per count, not `q += k`: the next load then depends on a predicted branch, not on this count.
-        switch (stop::first_stop(q)) {
-        case 0:
-            break;
-        case 1:
-            q += 1;
-            break;
-        case 2:
-            q += 2;
-            break;
-        case 3:
-            q += 3;
-            break;
-        case 4:
-            q += 4;
-            break;
-        case 5:
-            q += 5;
-            break;
-        case 6:
-            q += 6;
-            break;
-        case 7:
-            q += 7;
-            break;
-        case 8:
-            q += 8;
-            break;
-        case 9:
-            q += 9;
-            break;
-        case 10:
-            q += 10;
-            break;
-        case 11:
-            q += 11;
-            break;
-        case 12:
-            q += 12;
-            break;
-        case 13:
-            q += 13;
-            break;
-        case 14:
-            q += 14;
-            break;
-        case 15:
-            q += 15;
-            break;
-        default:    // none of the 16 bytes ends the run
-            q += 16;
-            continue;
-        }
+    // The zeros after a padded text are control characters, so the search ends at the first of them at the latest.
+    [[inline]] q = text_scan::find_stop(q, padded ? end + PADDING : end, '"', '\\', '"', '"', true);
 
-        break;
-    }
-
-    while (!padded && q < end && *q != '"' && *q != '\\' && (unsigned char)*q >= ' ') {
-        q++;
-    }
-
-    if ((padded || q < end) && *q == '"') {
+    // Without the hint, stepping through a document of many strings took 3.5 to 4.8% longer.
+    if (__builtin_expect((padded || q < end) && *q == '"', 1)) {
         return q, 0, false;
     }
 
@@ -613,7 +573,7 @@ size_t decode(Str raw, char *out) {
         }
 
         // No byte past the run is written, since `p` has not read the bytes there yet.
-        size_t run = stop::first_stop(p);
+        size_t run = _first_stop(p);
 
         if (run >= 8) {    // the first 8 and the last 8, which may overlap; both are read before either is written
             uint64_t first = fmt::_read_eight(p);
