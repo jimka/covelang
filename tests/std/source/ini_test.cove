@@ -1,0 +1,203 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::ini's API (docs/std/ini.md): Reader. The texts are copied into blocks of their exact
+// size, so that a run with `--cflag -fsanitize=address` finds a read past them.
+import std::error { Error, INVALID_ENCODING, INVALID_SYNTAX, STD };
+import std::ini { Reader, END, ENTRY, SECTION };
+import std::libc::stdlib { free, malloc };
+import std::libc::string as cstring { memcpy };    // `as`, since std::string binds `string`
+import std::string { Str, Builder };
+import std::test;
+import std::types;
+
+/** A copy of `text` in a block of its exact size, which the caller frees. */
+static Str exact_copy(Str text) {
+    char *block = malloc(text.len);
+
+    if (text.len > 0) {
+        memcpy(block, text.data, text.len);
+    }
+
+    return (Str){ block, text.len };
+}
+
+/** Frees what exact_copy gave. */
+static void drop(Str copy) {
+    free((void *)(uintptr_t)copy.data);    // through a uintptr_t, since a Str's bytes are const
+}
+
+/** Checks a reader's error and its place, which without an error is the text's end. */
+static void check_end(const Reader *r, Error e, int32_t code, size_t offset, Str text) {
+    test::checkf(e.is(code, code == 0 ? 0 : STD), "%s: got %s", text, e.message());
+    size_t place = code == 0 ? text.len : offset;
+    test::checkf(r.offset() == place, "%s: ended at %zu, not %zu", text, r.offset(), place);
+}
+
+/**
+ * Appends a step and a `/`: `[section]`, or `name=value`.
+ */
+static void append_step(Builder *out, const Reader *r) {
+    if (r.kind == SECTION) {
+        out.append("[");
+        out.append(r.section);
+        out.append("]/");
+        test::check(r.name == "" && r.value == "");
+
+        return;
+    }
+
+    out.append(r.name);
+    out.append("=");
+    out.append(r.value);
+    out.append("/");
+}
+
+/** Reads a text by steps, by one step and finish(), and by finish() alone, and checks the steps, as append_step writes
+ * them, the error and its place. */
+static void check_text(Str text, Str steps, int32_t code = 0, size_t offset = 0, bool utf8 = true) {
+    Str copy = exact_copy(text);
+    defer drop(copy);
+    Builder got = {};
+    defer got.free();
+    Reader r = Reader::over(copy, .utf8 = utf8);
+
+    while (r.next() != END) {
+        test::check(!r.error().failed());
+        append_step(&got, &r);
+    }
+
+    test::equal_text(got.as_str(), steps);
+    test::check(r.kind == END && r.name == "" && r.value == "");
+    check_end(&r, r.error(), code, offset, text);
+    test::check(r.next() == END);    // the end stays the end
+    check_end(&r, r.finish(), code, offset, text);
+    check_end(&r, r.finish(), code, offset, text);
+
+    Reader left = Reader::over(copy, .utf8 = utf8);
+    left.next();
+    check_end(&left, left.finish(), code, offset, text);
+
+    Reader unread = Reader::over(copy, .utf8 = utf8);
+    check_end(&unread, unread.finish(), code, offset, text);
+}
+
+[[test]] void sections_and_entries() {
+    const struct {
+        Str text;
+        Str steps;
+    } cases[] = {
+        { "", "" },
+        { "\n", "" },
+        { " \t", "" },
+        { "; x", "" },
+        { " # x\r\n", "" },
+        { "a=1\n[s]\nb = 2", "a=1/[s]/b=2/" },
+        { "[ s ]\n\n[s]", "[s]/[s]/" },
+        { "[s] \n", "[s]/" },
+        { "[remote \"x\"]", "[remote \"x\"]/" },
+        { "[a]b]", "[a]b]/" },
+        { "[a=b;c]\nd=1", "[a=b;c]/d=1/" },
+        { "\ta b \t=\t c d \t", "a b=c d/" },
+        { "a=\nb==c", "a=/b==c/" },
+        { "a=1\r\nb=2\rc=3\n", "a=1/b=2/c=3/" },
+        { "\xEF\xBB\xBF" "a=1", "a=1/" },
+        { "\xEF\xBB\xBF", "" },
+        { "a=x ;y\n", "a=x ;y/" },
+        { "a=x #y\n", "a=x #y/" },
+        { "u=http://h/#f\n", "u=http://h/#f/" },
+        { "a=\"x\"\n", "a=\"x\"/" },
+        { "a=x\\\nb='\n", "a=x\\/b='/" },
+        { "a:1=2\n", "a:1=2/" },
+        { "a=1\na=2\nA=3\n", "a=1/a=2/A=3/" },
+        { "\xC3\xA5=\xE2\x82\xAC\n", "\xC3\xA5=\xE2\x82\xAC/" },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        check_text(cases[i].text, cases[i].steps);
+    }
+}
+
+[[test]] void lines_that_are_neither_are_an_error() {
+    const struct {
+        Str text;
+        Str steps;
+        size_t offset;
+    } cases[] = {
+        { "a=1\nb\n", "a=1/", 4 },
+        { "a=1\nb", "a=1/", 4 },
+        { "a=1\n =2", "a=1/", 5 },
+        { "=1", "", 0 },
+        { " = 1", "", 1 },
+        { "[s", "", 0 },
+        { "[]", "", 0 },
+        { "[ ]", "", 0 },
+        { "[s] x", "", 0 },
+        { "[s] ; x", "", 0 },
+        { "[", "", 0 },
+        { "]", "", 0 },
+        { "a=1\n [", "a=1/", 5 },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        check_text(cases[i].text, cases[i].steps, INVALID_SYNTAX, cases[i].offset);
+    }
+}
+
+[[test]] void a_null_byte_is_an_error_everywhere() {
+    check_text((Str){ "a\0=1", 4 }, "", INVALID_SYNTAX, 1);
+    check_text((Str){ "a=\0", 3 }, "", INVALID_SYNTAX, 2);
+    check_text((Str){ "a=\0\n", 4 }, "", INVALID_SYNTAX, 2);
+    check_text((Str){ "#\0", 2 }, "", INVALID_SYNTAX, 1);
+    check_text((Str){ "[\0]", 3 }, "", INVALID_SYNTAX, 1);
+    check_text((Str){ "\0", 1 }, "", INVALID_SYNTAX, 0);
+    check_text((Str){ "a=1\n  \0", 7 }, "a=1/", INVALID_SYNTAX, 6);
+}
+
+[[test]] void text_that_is_not_utf_8_is_an_error() {
+    check_text("a=1\nb=\xE5", "", INVALID_ENCODING, 6);
+    check_text("a=\xE5", "a=\xE5/", .utf8 = false);
+    check_text((Str){ "\xFF\xFE" "a\0", 4 }, "", INVALID_ENCODING, 0);
+    check_text((Str){ "\xFF\xFE" "a\0", 4 }, "", INVALID_ENCODING, 0, .utf8 = false);
+    check_text((Str){ "\xFE\xFF\0a", 4 }, "", INVALID_ENCODING, 0, .utf8 = false);
+}
+
+[[test]] void a_line_deeper_than_its_entry() {
+    const struct {
+        Str text;
+        Str steps;
+        size_t offset;    // the error's; 0 for none, by default
+    } cases[] = {
+        { "a=1\n  b=2", "a=1/", 6 },
+        { "a=1\n\n; c\n\tb=2", "a=1/", 10 },
+        { "a=1\n [s]", "a=1/", 5 },
+        { "  a=1\n  b=2", "a=1/b=2/", 0 },
+        { "[s]\n  a=1", "[s]/a=1/", 0 },
+        { "a=1\n[s]\n  a=1", "a=1/[s]/a=1/", 0 },
+        { "  a=1\nb=2", "a=1/b=2/", 0 },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        size_t offset = cases[i].offset;
+        check_text(cases[i].text, cases[i].steps, offset == 0 ? 0 : INVALID_SYNTAX, offset);
+    }
+}
+
+[[test]] void the_section_stays_until_the_next() {
+    Reader r = Reader::over("a=1\n[s]\nb=2\n[t]\nx");
+    test::check(r.section == "" && r.next() == ENTRY && r.section == "");
+    test::check(r.next() == SECTION && r.section == "s");
+    test::check(r.next() == ENTRY && r.section == "s");
+    test::check(r.next() == SECTION && r.section == "t");
+    test::check(r.next() == END && r.section == "t" && r.error().failed());
+}
+
+[[test]] void a_place_before_an_error_is_the_steps() {
+    Reader r = Reader::over("\xEF\xBB\xBF" "a=1\n[ s ]\n  b = 2");
+    test::check(r.offset() == 3);
+    test::check(r.next() == ENTRY && r.offset() == 3);
+    test::check(r.next() == SECTION && r.offset() == 9);
+    test::check(r.next() == ENTRY && r.offset() == 15);
+    test::check(r.next() == END && r.offset() == 20);
+}

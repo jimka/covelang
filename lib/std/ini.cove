@@ -1,0 +1,605 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * INI files: sections in brackets, and `name = value` lines. `Reader` steps through a text in memory, gives each
+ * section and each entry as views into it, and allocates nothing. It keeps its first error.
+ *
+ * Example:
+ * ```cove
+ * import std::ini;
+ *
+ * ini::Error count_entries(ini::Str text, ini::size_t *count) {
+ *     ini::Reader r = ini::Reader::over(text);
+ *
+ *     while (r.next() != ini::END) {
+ *         *count += r.kind == ini::ENTRY;
+ *     }
+ *
+ *     return r.finish();
+ * }
+ * ```
+ *
+ * See: [the std::ini guide](https://covelang.org/std/ini/), [std::ini](https://covelang.org/api/std/ini/).
+ */
+
+import std::error { Error };
+import std::libc::string as cstring { memcpy, memset };    // `as`, since std::string binds `string`
+import std::string { Str };
+import std::text::marks;
+import std::text::utf8;
+import std::types { size_t, int32_t, uint8_t, uint64_t, SIZE_MAX };
+
+// Importers get the types of the API: Error, that of texts, and size_t for offsets.
+export { Str, Error, size_t };
+
+/**
+ * What a step of a `Reader` read.
+ *
+ * Example:
+ * ```cove
+ * import std::ini { Kind, Reader };
+ * import std::libc::assert;
+ *
+ * Reader r = Reader::over("[server]\nport = 80\n");
+ * Kind first = r.next();
+ * Kind second = r.next();
+ * Kind third = r.next();
+ *
+ * assert(first == ini::SECTION && second == ini::ENTRY && third == ini::END);
+ * ```
+ */
+enum Kind : uint8_t {
+    END,        // the end of the text, or a failure
+    SECTION,    // a section's header; `section` is its name
+    ENTRY,      // a name and its value
+}
+
+/** What a `Reader` found in a block of 64 bytes and has not passed yet: a bit per byte, the first byte's lowest. */
+struct _Block {
+    const char *start;    // the first of the 64 bytes
+    uint64_t ends;        // the line ends and null bytes; the first byte past the text's end counts as a null byte
+    uint64_t equals;      // the `=`
+}
+
+static constexpr size_t NO_ENTRY = SIZE_MAX;    // an indentation that no line is deeper than
+
+/**
+ * Whether a byte is a space or a tab, which INI files have around names and values.
+ *
+ * Parameters:
+ * - `c`: the byte.
+ *
+ * Returns:
+ * - `bool`: whether it is.
+ *
+ * Cost:
+ * Two compares.
+ */
+inline bool _is_blank(char c) {
+    return c == ' ' || c == '\t';
+}
+
+/**
+ * The first byte of a text that is no space or tab.
+ *
+ * Parameters:
+ * - `p`: where to start.
+ * - `end`: the text's end.
+ *
+ * Returns:
+ * - `const char *`: the byte, or `end` when there is none; `p` itself when it lies past `end`.
+ *
+ * Cost:
+ * O(n) in the spaces and tabs, one at a time.
+ */
+inline const char *_skip_blanks(const char *p, const char *end) {
+    while (p < end && _is_blank(*p)) {
+        p++;
+    }
+
+    return p;
+}
+
+/**
+ * A text without the spaces and tabs at its end.
+ *
+ * Parameters:
+ * - `p`: the text's start.
+ * - `end`: its end, at `p` or later.
+ *
+ * Returns:
+ * - `Str`: the text.
+ *
+ * Cost:
+ * O(n) in the spaces and tabs, one at a time.
+ */
+inline Str _trimmed(const char *p, const char *end) {
+    while (end > p && _is_blank(end[-1])) {
+        end--;
+    }
+
+    return (Str){ p, (size_t)(end - p) };
+}
+
+/**
+ * Finds the line ends, null bytes and `=` of 64 bytes.
+ *
+ * Parameters:
+ * - `p`: the first byte.
+ * - `end`: the end of the text, at `p` or later. Bytes past it are not read, and are marked as null bytes.
+ *
+ * Returns:
+ * - `_Block`: where they are.
+ *
+ * Cost:
+ * A `marks::of_any` and a `marks::of`; for the last block of a text, also a `memset` and a `memcpy` of 64
+ * bytes.
+ */
+inline _Block _load(const char *p, const char *end) {
+    char last[64];    // the text's last bytes, then nulls, which end its last line; 64: what the marks read
+    const char *from = p;
+
+    if (__builtin_expect(end - p < 64, 0)) {
+        memset(last, 0, sizeof(last));
+        memcpy(last, p, (size_t)(end - p));
+        from = last;
+    }
+
+    return (_Block){ p, marks::of_any(from, '\n', '\r', '\0'), marks::of(from, '=') };
+}
+
+/**
+ * Finds the end of a line.
+ *
+ * Parameters:
+ * - `b`: the marks from a place in the line on.
+ * - `end`: the text's end.
+ *
+ * Returns:
+ * - `const char *`: the line feed, carriage return or null byte that ends it, or `end`.
+ * - `_Block`: the block of that byte, with the marks from it on.
+ *
+ * Cost:
+ * O(n) in the bytes up to it: a `_load` for each 64.
+ */
+inline (const char *, _Block) _line_end(_Block b, const char *end) {
+    while (b.ends == 0 && end - b.start > 64) {    // 64: the bytes of a block, so that the text goes on behind it
+        b = _load(b.start + 64, end);
+    }
+
+    return b.ends != 0 ? b.start + __builtin_ctzll(b.ends) : end, b;
+}
+
+/**
+ * A reader of the lines of an INI file. It steps through a text in memory and allocates nothing, so it needs no `free`.
+ * `section`, `name` and `value` are views of the text, without the spaces and tabs around them, and live as long as it.
+ *
+ * It keeps its first error. After that `next()` gives `END`, so a loop over the text ends by itself. `finish()` returns
+ * the error: a program that does not call it cannot tell a broken file from a short one.
+ *
+ * INI has no standard, and programs disagree on it. By default the reader takes what most of them share. `[name]`
+ * starts a section, whose name runs to the last `]` of the line. `name = value` is an entry, whose name ends at the
+ * first `=`. The value may be empty, but not the name. A line that starts with `;` or `#`, after any spaces, is a
+ * comment.
+ *
+ * Everything in a value is data: `;`, `#`, quotes and backslashes too. Any other line is `INVALID_SYNTAX`. So is one
+ * indented deeper than the entry before it, since in some files it goes on with that entry's value.
+ *
+ * Names keep their case, and a name or section that is there twice is given twice.
+ *
+ * Example:
+ * ```cove
+ * import std::ini { Reader, Str };
+ * import std::libc::assert;
+ *
+ * Reader r = Reader::over("; the paint\ncolor = red\n\n[size]\nwidth = 3\n");
+ * Str color = "";
+ * Str width = "";
+ *
+ * while (r.next() != ini::END) {
+ *     if (r.section == "" && r.name == "color") {
+ *         color = r.value;
+ *     } else if (r.section == "size" && r.name == "width") {
+ *         width = r.value;
+ *     }
+ * }
+ *
+ * ini::Error e = r.finish();
+ * assert(!e.failed() && color == "red" && width == "3");
+ * ```
+ */
+struct Reader {
+    Str section;    // the current section's name; empty before the first header, and only there
+    Str name;       // the entry's name; else empty
+    Str value;      // the entry's value; else empty
+    Kind kind;      // what the last step read
+
+    size_t _indent;       // the last entry's indentation; `NO_ENTRY` when no entry can go on
+    const char *_at;      // where the next line starts; after a failure the byte of the error
+    const char *_end;     // the end of the text; after a failure `_at`, so that every step ends at once
+    const char *_text;    // the start of the text
+    _Block _block;        // the marks around `_at`
+    Error _error;         // the first error, or success
+}
+
+impl Reader {
+    /**
+     * A reader of a text in memory. A byte order mark of UTF-8 at its start is skipped, and one of UTF-16 is
+     * `INVALID_ENCODING`. A null byte anywhere is `INVALID_SYNTAX`, which finds UTF-16 without a mark.
+     *
+     * Parameters:
+     * - `text`: the text, which must outlive the reader and the views that it gives.
+     * - `utf8`: whether the text must be UTF-8, true by default. Another byte is `INVALID_ENCODING`, before any step.
+     *   False takes bytes of any encoding whose first 128 are ASCII's.
+     *
+     * Returns:
+     * - `Self`: a reader before the first line.
+     *
+     * Cost:
+     * Stores of the reader's fields, 120 bytes, a search of the text's first 64 bytes, and with `utf8` a
+     * `utf8::validate`, which is O(n) in the text's bytes.
+     *
+     * Example:
+     * ```cove
+     * import std::ini { Reader };
+     * import std::libc::assert;
+     *
+     * Reader r = Reader::over("motto = one; two\n");
+     * r.next();
+     *
+     * assert(r.name == "motto" && r.value == "one; two");
+     * ```
+     */
+    static Self over(Str text, bool utf8 = true) {
+        const char *start = text.data ?? "";    // a null pointer takes no offset, not even 0
+
+        Self r = { ._indent = NO_ENTRY, ._at = start, ._end = start + text.len, ._text = start };
+
+        if (text.starts_with("\xEF\xBB\xBF")) {    // the byte order mark in UTF-8
+            r._at += 3;
+        }
+
+        size_t valid = text.len;
+
+        if (utf8) {
+            utf8::Utf8 prefix, _ = utf8::validate(text);
+            valid = prefix.bytes.len;
+        } else if (text.starts_with("\xFF\xFE") || text.starts_with("\xFE\xFF")) {    // the marks of UTF-16
+            valid = 0;
+        }
+
+        if (valid < text.len) {
+            r._fail(error::INVALID_ENCODING, start + valid);
+        }
+
+        r._block = _load(r._at, r._end);
+
+        return r;
+    }
+
+    /**
+     * Keeps the first error and its place, and ends the reading.
+     *
+     * Parameters:
+     * - `code`: a code of std's.
+     * - `p`: the byte that the error is about.
+     *
+     * Cost:
+     * A test and four stores.
+     */
+    [[gnu::cold, gnu::noinline]] void _fail(int32_t code, const char *p) {
+        if (!self._error.failed()) {
+            self._error = error::from_std(code);
+            self._at = p;
+        }
+
+        self._end = self._at;
+    }
+
+    /**
+     * Ends a step that found an error.
+     *
+     * Parameters:
+     * - `code`: a code of std's.
+     * - `p`: the byte that the error is about.
+     *
+     * Returns:
+     * - `Kind`: `END`.
+     *
+     * Cost:
+     * A `_fail` and a `_clear`.
+     */
+    [[discardable, gnu::cold, gnu::noinline]] Kind _refuse(int32_t code, const char *p) {
+        self._fail(code, p);
+
+        return self._clear(END);
+    }
+
+    /**
+     * Sets the fields for a step without a name and a value.
+     *
+     * Parameters:
+     * - `kind`: the step's kind.
+     *
+     * Returns:
+     * - `Kind`: the same.
+     *
+     * Cost:
+     * Five stores.
+     */
+    [[discardable]] inline Kind _clear(Kind kind) {
+        self.name = "";
+        self.value = "";
+        self.kind = kind;
+
+        return kind;
+    }
+
+    /**
+     * Reads the value that goes to the end of its line.
+     *
+     * Parameters:
+     * - `p`: where it starts, before any spaces.
+     * - `b`: the marks from there on.
+     * - `kind`: the step's kind.
+     *
+     * Returns:
+     * - `Kind`: the same; `END` on an error.
+     *
+     * Cost:
+     * A `_line_end` and a step for each space around the value.
+     */
+    [[discardable]] inline Kind _read_value(const char *p, _Block b, Kind kind) {
+        const char *end = self._end;
+        const char *q;
+        [[inline]] q, b = _line_end(b, end);
+
+        if (q < end && *q == '\0') {
+            return self._refuse(error::INVALID_SYNTAX, q);
+        }
+
+        p = _skip_blanks(p, q);
+        self.value = _trimmed(p, q);
+        self.kind = kind;
+        self._at = q + (q < end);
+        self._block = b;
+
+        return kind;
+    }
+
+    /**
+     * Reads a section's header.
+     *
+     * Parameters:
+     * - `p`: its `[`, in the reader's block.
+     *
+     * Returns:
+     * - `Kind`: `SECTION`; `END` on an error.
+     *
+     * Cost:
+     * A `_line_end` and a step for each space around the name.
+     */
+    [[discardable, gnu::noinline]] Kind _header(const char *p) {
+        const char *end = self._end;
+        const char *q;
+        _Block b;
+        q, b = _line_end(self._block, end);
+
+        if (q < end && *q == '\0') {
+            return self._refuse(error::INVALID_SYNTAX, q);
+        }
+
+        Str line = _trimmed(p, q);
+        const char *close = line.data + line.len - 1;    // the line has at least its `[`
+        Str name = {};
+
+        if (*close == ']') {
+            name = _trimmed(_skip_blanks(p + 1, close), close);
+        }
+
+        if (name.len == 0) {
+            return self._refuse(error::INVALID_SYNTAX, p);
+        }
+
+        self.section = name;
+        self._indent = NO_ENTRY;    // entries may be indented below their header
+        self._at = q + (q < end);
+        self._block = b;
+
+        return self._clear(SECTION);
+    }
+
+    /**
+     * Reads the next section or entry, and says which. The fields then describe it until the next step.
+     *
+     * Returns:
+     * - `Kind`: what was read; `END` at the end of the text and from the first error on, with `name` and `value` empty
+     *   and `section` as it was.
+     *
+     * Cost:
+     * O(n) in the bytes read, 64 a step, and a step for each space around a name or a value. No memory is allocated.
+     *
+     * Example:
+     * ```cove
+     * import std::ini { Kind, Reader };
+     * import std::libc::assert;
+     *
+     * Reader r = Reader::over("[deps]\nneeds = zlib\n");
+     * Kind k = r.next();
+     * assert(k == ini::SECTION && r.section == "deps");
+     *
+     * k = r.next();
+     * assert(k == ini::ENTRY && r.name == "needs" && r.value == "zlib");
+     * ```
+     */
+    [[discardable]] Kind next() {
+        // One function for the comments, the name and the value, so that the place and the marks stay in registers.
+        const char *end = self._end;
+        const char *p = self._at;
+
+        // Field by field: `_Block b = self._block;` loads two fields at once that were stored one at a time, and the
+        // processor must then wait for both stores. That made short lines take 1.7 times as long.
+        _Block b = { self._block.start, self._block.ends, self._block.equals };
+        const char *line;
+
+        while (true) {
+            line = p;
+            p = _skip_blanks(p, end);
+
+            if (p - b.start >= 64) {    // 64: the bytes of a block
+                b = _load(p, end);
+            }
+
+            if (p >= end) {
+                self._at = p;
+                self._block = b;
+
+                return self._clear(END);
+            }
+
+            uint64_t from = ~(uint64_t)0 << (p - b.start);    // below 64, as the block was loaded above if not
+            b.ends &= from;
+            b.equals &= from;
+
+            if (*p != ';' && *p != '#') {
+                if (*p != '\n' && *p != '\r') {
+                    break;
+                }
+
+                p++;
+                continue;
+            }
+
+            [[inline]] p, b = _line_end(b, end);
+
+            if (p < end && *p++ == '\0') {
+                return self._refuse(error::INVALID_SYNTAX, p - 1);
+            }
+        }
+
+        self._block = b;    // for `_header`, which takes no block: an argument would keep `b` in memory
+        const char *name = p;
+        size_t indent = (size_t)(p - line);
+
+        if (indent > self._indent) {
+            return self._refuse(error::INVALID_SYNTAX, p);
+        }
+
+        if (*p == '[') {
+            return self._header(p);
+        }
+
+        self._indent = indent;
+
+        while ((b.ends | b.equals) == 0 && end - b.start > 64) {
+            b = _load(b.start + 64, end);
+        }
+
+        uint64_t found = b.ends | b.equals;
+        p = found != 0 ? b.start + __builtin_ctzll(found) : end;
+
+        if (p >= end || (b.ends & found & -found) != 0) {    // the first of them is no separator
+            return self._refuse(error::INVALID_SYNTAX, p < end && *p == '\0' ? p : name);
+        }
+
+        if (p == name) {
+            return self._refuse(error::INVALID_SYNTAX, p);
+        }
+
+        self.name = _trimmed(name, p);
+
+        [[inline]] return self._read_value(p + 1, b, ENTRY);
+    }
+
+    /**
+     * The byte that the error is about. Without an error it is where the last step's section name or entry name
+     * starts. So a program can say where something that it refuses stands.
+     *
+     * Returns:
+     * - `size_t`: the byte's index in the text, its length at the end. `Str::line_and_column` turns it into a line and
+     *   a column.
+     *
+     * Cost:
+     * Up to three tests and a subtract.
+     *
+     * Example:
+     * ```cove
+     * import std::ini { Reader, Str };
+     * import std::libc::assert;
+     *
+     * Str text = "[paint]\ncolour = red\n";
+     * Reader r = Reader::over(text);
+     * r.next();
+     * r.next();
+     * ini::size_t line, ini::size_t column = text.line_and_column(r.offset());
+     *
+     * assert(r.name == "colour" && line == 2 && column == 1);
+     * ```
+     */
+    size_t offset() const {
+        const char *p = self._at;
+
+        if (self.kind != END && !self._error.failed()) {
+            p = self.kind == SECTION ? self.section.data : self.name.data;
+        }
+
+        return (size_t)(p - self._text);
+    }
+
+    /**
+     * The first error, before the text has been read to its end.
+     *
+     * Returns:
+     * - `Error`: the first error, or success when there is none yet.
+     *
+     * Cost:
+     * A load.
+     *
+     * Example:
+     * ```cove
+     * import std::ini { Reader };
+     * import std::libc::assert;
+     *
+     * Reader r = Reader::over("a = 1\nb\n");
+     * r.next();
+     * assert(!r.error().failed());
+     *
+     * r.next();
+     * assert(r.error().failed());    // `b` has no value
+     * ```
+     */
+    Error error() const {
+        return self._error;
+    }
+
+    /**
+     * Reads the rest of the text, which checks it, and returns the first error. Every program calls it: without it, a
+     * broken file looks like a short one.
+     *
+     * Returns:
+     * - `Error`: the first error, or success. Its codes are std's: `INVALID_ENCODING` and `INVALID_SYNTAX`.
+     *
+     * Cost:
+     * What `next()` costs for each line that is left.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::ini { Reader };
+     * import std::libc::assert;
+     *
+     * Reader r = Reader::over("[server]\nhost = here\n[client\n");
+     * ini::Error e = r.finish();
+     *
+     * assert(e.is(error::INVALID_SYNTAX, error::STD));
+     * assert(r.offset() == 21);    // the `[` that nothing closes
+     * ```
+     */
+    [[discardable]] Error finish() {
+        while (self.next() != END) {}
+
+        return self._error;
+    }
+}
