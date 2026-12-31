@@ -332,7 +332,7 @@ static List<int> three_digits() {
     v.data_mut()[0] = 9;
     *v.last_mut() = 4;
     int edited[] = { 9, 7, 4 };
-    test::check(holds(c.as_slice(), edited, 3));
+    test::check(holds(*c, edited, 3));
 
     Slice<int> rw = v.as_slice_mut();
     *rw.at(2) = 5;
@@ -761,13 +761,13 @@ static List<int> zero_to_three() {
     List<int> v = zero_to_three();
     test::succeeded(v.insert(0, 10));
     const int first[] = { 10, 0, 1, 2, 3 };
-    test::check(holds(v.as_slice(), first, 5));
+    test::check(holds(v, first, 5));
     test::equal<size_t>(v.capacity(), 8);    // grow_for(5): twice the capacity
 
     test::succeeded(v.insert(2, 20));
     test::succeeded(v.insert(v.len(), 30));    // at len(): appends
     const int then[] = { 10, 0, 20, 1, 2, 3, 30 };
-    test::check(holds(v.as_slice(), then, 7));
+    test::check(holds(v, then, 7));
     test::equal<size_t>(v.capacity(), 8);
     v.free();
 
@@ -787,16 +787,16 @@ static List<int> zero_to_three() {
     test::equal<int>(v.remove(0), 10);
     test::equal<int>(v.remove(v.len() - 1), 30);
     const int removed[] = { 0, 20, 1, 2, 3 };
-    test::check(holds(v.as_slice(), removed, 5));
+    test::check(holds(v, removed, 5));
 
     test::equal<int>(v.swap_remove(0), 0);
     const int swapped[] = { 3, 20, 1, 2 };    // the last moved to index 0
-    test::check(holds(v.as_slice(), swapped, 4));
+    test::check(holds(v, swapped, 4));
 
     v.remove(1);    // discardable: a statement
     v.swap_remove(0);
     const int rest[] = { 2, 1 };
-    test::check(holds(v.as_slice(), rest, 2));
+    test::check(holds(v, rest, 2));
     v.free();
 }
 
@@ -818,7 +818,7 @@ static List<int> zero_to_three() {
 
     test::succeeded(v.resize(5, 7));
     const int resized[] = { 3, 7, 7, 7, 7 };
-    test::check(holds(v.as_slice(), resized, 5));
+    test::check(holds(v, resized, 5));
     test::equal<size_t>(v.capacity(), 8);
 
     test::succeeded(v.resize(0, 7));
@@ -853,14 +853,14 @@ static List<int> zero_to_three() {
     full.free();
 
     List<int> v = zero_to_three();
-    test::succeeded(v.extend(v.as_slice()));
+    test::succeeded(v.extend(v));
     const int doubled[] = { 0, 1, 2, 3, 0, 1, 2, 3 };
-    test::check(holds(v.as_slice(), doubled, 8));
+    test::check(holds(v, doubled, 8));
     test::equal<size_t>(v.capacity(), 8);
 
     test::succeeded(v.extend(v.as_slice().slice(6, 8)));
     const int ten[] = { 0, 1, 2, 3, 0, 1, 2, 3, 2, 3 };
-    test::check(holds(v.as_slice(), ten, 10));
+    test::check(holds(v, ten, 10));
     test::equal<size_t>(v.capacity(), 16);    // grow_for(10): twice 8
     v.free();
 
@@ -873,13 +873,13 @@ static List<int> zero_to_three() {
     const int four[] = { 0, 1, 2, 3 };
     test::succeeded(m.extend((Slice<const int>){ four, 4 }));
     uintptr_t before = (uintptr_t)m.data();    // an integer, since the block it names is freed by the growth
-    test::succeeded(m.extend(m.as_slice()));
+    test::succeeded(m.extend(m));
     test::check((uintptr_t)m.data() != before);
-    test::check(holds(m.as_slice(), doubled, 8));
+    test::check(holds(m, doubled, 8));
     before = (uintptr_t)m.data();
     test::succeeded(m.extend(m.as_slice().slice(6, 8)));
     test::check((uintptr_t)m.data() != before);
-    test::check(holds(m.as_slice(), ten, 10));
+    test::check(holds(m, ten, 10));
     m.free();
 
     List<int> w = zero_to_three();
@@ -941,7 +941,7 @@ static List<int> zero_to_three() {
     test::succeeded(s.push(3));
     test::succeeded(s.insert(0, 0));
     const int inline_four[] = { 0, 1, 2, 3 };
-    test::check(holds(s.as_slice(), inline_four, 4));
+    test::check(holds(s, inline_four, 4));
     test::check(points_into(s.data(), &s, sizeof(s)));
     test::equal<size_t>(s.capacity(), 4);
 
@@ -950,9 +950,9 @@ static List<int> zero_to_three() {
     test::equal<size_t>(s.capacity(), 4);
     test::check(points_into(s.data(), &s, sizeof(s)));
 
-    test::succeeded(s.extend(s.as_slice()));    // its own inline elements, found again on the heap
+    test::succeeded(s.extend(s));    // its own inline elements, found again on the heap
     const int doubled[] = { 0, 1, 2, 3, 0, 1, 2, 3 };
-    test::check(holds(s.as_slice(), doubled, 8));
+    test::check(holds(s, doubled, 8));
     test::check(!points_into(s.data(), &s, sizeof(s)));
     test::equal<size_t>(s.capacity(), 8);
 
@@ -960,12 +960,12 @@ static List<int> zero_to_three() {
     test::equal<int>(s.swap_remove(0), 0);
     test::equal<int>(*s.last(), 2);
     const int edited[] = { 3, 2, 3, 0, 1, 2 };
-    test::check(holds(s.as_slice(), edited, 6));
+    test::check(holds(s, edited, 6));
 
     s.truncate(2);
     test::succeeded(s.resize(4, 9));
     const int resized[] = { 3, 2, 9, 9 };
-    test::check(holds(s.as_slice(), resized, 4));
+    test::check(holds(s, resized, 4));
     test::check(!points_into(s.data(), &s, sizeof(s)));
     test::equal<size_t>(s.capacity(), 8);
     s.free();
@@ -976,7 +976,7 @@ static List<int> zero_to_three() {
     test::succeeded(grown.push(2));
     test::succeeded(grown.resize(9, 5));    // grow_for(9): n, on the heap, filled after the move
     const int nine[] = { 1, 2, 5, 5, 5, 5, 5, 5, 5 };
-    test::check(holds(grown.as_slice(), nine, 9));
+    test::check(holds(grown, nine, 9));
     test::check(!points_into(grown.data(), &grown, sizeof(grown)));
     test::equal<size_t>(grown.capacity(), 9);
     grown.free();
@@ -1009,12 +1009,12 @@ static List<int> zero_to_three() {
     test::check(v.insert(0, 9).is(OUT_OF_MEMORY, STD));
     test::check(v.extend((Slice<const int>){ one, 1 }).is(OUT_OF_MEMORY, STD));
     test::check(v.resize(5, 0).is(OUT_OF_MEMORY, STD));
-    test::check(holds(v.as_slice(), start, 4));
+    test::check(holds(v, start, 4));
     test::equal<size_t>(v.capacity(), 4);
 
     test::succeeded(v.resize(2, 0));    // shorter: the failing allocator is not asked
     v.truncate(1);
-    test::check(holds(v.as_slice(), start, 1));
+    test::check(holds(v, start, 1));
     test::equal<int>(counter.blocks, 1);
 
     counter.failing = false;
@@ -1027,7 +1027,7 @@ static List<int> zero_to_three() {
     test::check(s.insert(0, 9).is(OUT_OF_MEMORY, STD));
     test::check(s.extend((Slice<const int>){ one, 1 }).is(OUT_OF_MEMORY, STD));
     test::check(s.resize(5, 0).is(OUT_OF_MEMORY, STD));
-    test::check(holds(s.as_slice(), start, 4));
+    test::check(holds(s, start, 4));
     test::check(points_into(s.data(), &s, sizeof(s)));    // still inline
     test::equal<size_t>(s.capacity(), 4);
     test::equal<int>(counter.blocks, 0);
@@ -1074,7 +1074,7 @@ static List<int> zero_to_three() {
     test::equal<int>(v.remove(4), 9);
     test::equal<int>(v.swap_remove(3), 3);
     const int left[] = { 0, 1, 2 };
-    test::check(holds(v.as_slice(), left, 3));
+    test::check(holds(v, left, 3));
 }
 
 // The growth would fail: a check made after it would return OUT_OF_MEMORY instead of ending the program.
@@ -1211,7 +1211,7 @@ static SmallList<int, Cap4> small_zero_to_three(bool on_the_heap) {
     test::equal<int>(v.remove(4), 9);
     test::equal<int>(v.swap_remove(3), 3);
     const int left[] = { 0, 1, 2 };
-    test::check(holds(v.as_slice(), left, 3));
+    test::check(holds(v, left, 3));
 }
 
 [[test]] void a_small_lists_remove_checks_its_index() {

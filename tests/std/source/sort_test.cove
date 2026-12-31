@@ -1020,7 +1020,7 @@ static int never_called_pairs([[maybe_unused]] const Pair *a, [[maybe_unused]] c
     test::succeeded(list.push(1));
     sort::sort(list[1:]);
     test::check(list[0] == 9 && list[1] == 1 && list[2] == 5);
-    sort::sort(list[:]);
+    sort::sort(list);
     test::check(list[0] == 1 && list[1] == 5 && list[2] == 9);
     list.free();
 
@@ -1040,7 +1040,7 @@ static int never_called_pairs([[maybe_unused]] const Pair *a, [[maybe_unused]] c
         test::succeeded(v.push(50 - i));
     }
 
-    test::succeeded(sort::sort_stable(v[:]));
+    test::succeeded(sort::sort_stable(v));
     test::equal<int>(*v.at(0), 1);
     test::equal<int>(*v.at(49), 50);
     v.free();

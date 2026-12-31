@@ -237,7 +237,7 @@ static void number_records(Record *records) {
     }
 
     r = random::Rng::make(42);
-    r.shuffle(list.as_slice_mut());
+    r.shuffle(list);
     expect_shuffled_ints(list.data(), "a List<int>");
 
     Record records[8];
@@ -262,7 +262,7 @@ static void number_records(Record *records) {
     }
 
     r = random::Rng::make(42);
-    r.shuffle(kept.as_slice_mut());
+    r.shuffle(kept);
     expect_shuffled_records(kept.data(), "a List<Record>");
 }
 

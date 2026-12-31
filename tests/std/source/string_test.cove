@@ -1707,8 +1707,8 @@ static void fill_and_empty(Counter *counter, String *s, Str text, size_t capacit
     defer list.free();
     test::succeeded(list.push(3));
     test::succeeded(list.push(5));
-    test::equal<size_t>(bytes_of(list[:]).len, 4 * list.len());
-    test::check(bytes_of(list[:]) == bytes_of(numbers[:2]));
+    test::equal<size_t>(bytes_of(list).len, 4 * list.len());
+    test::check(bytes_of(list) == bytes_of(numbers[:2]));
 }
 
 [[test]] void bytes_of_views_one_object() {

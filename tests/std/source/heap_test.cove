@@ -316,13 +316,13 @@ static int never_called([[maybe_unused]] const int *a, [[maybe_unused]] const in
 
     for (size_t i = 0; i < FROM_LIST; i++) {
         test::succeeded(queue.push(record_of((int64_t)(i * 7919 % FROM_LIST))));
-        heap::push_last_with<Record>(queue.as_slice_mut(), by_second_word);
+        heap::push_last_with<Record>(queue, by_second_word);
     }
 
     uint64_t previous = 0;
 
     for (size_t i = 0; i < FROM_LIST; i++) {
-        heap::pop_to_last_with<Record>(queue.as_slice_mut(), by_second_word);
+        heap::pop_to_last_with<Record>(queue, by_second_word);
         Record r, bool any = queue.pop();
         Record want = record_of(r.key);
         test::require(any);
