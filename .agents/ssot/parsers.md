@@ -25,6 +25,15 @@ The study's four questions (user decisions, 2026-12-31, accepting the recommenda
 - `make bench-deps` may download yyjson and JSON test files at pinned commits; nothing is vendored.
 - Base64 in `std::encoding` uses portable vectors, with no target files (plan `encoding-vector-base64`, replacing the scalar form); heavy users are still pointed to simdutf. Decoding is as lenient as simdutf's.
 
+Phase 2 (user decisions, 2026-12-31, accepting the recommendations), for the plans `json-loop-levels`, `std-csv`, `std-toml` and `std-xml`:
+
+- **JSON:** `key(level)` and `item(level)` require the level, so a loop may be left early. An optional level would keep the silent wrong value.
+- **CSV:** UTF-8 is not checked, which the documentation says. A row of another length and a stray `"` in an unquoted field are errors by default, each with an option that allows it. The first version reads a file or pipe by row. Spreadsheet formulas are documented, not changed.
+- **TOML:** version 1.1, not the roadmap's 1.0, and no writer in the first version.
+- **XML:** a DOCTYPE is stepped over and reported as a step of its own; nothing in it is loaded or expanded. The first version has a writer.
+- `make bench-deps` may download the comparison libraries and test files of all three at pinned versions, and Cargo the crate `csv`; nothing is vendored.
+- The order: `json-loop-levels`, then CSV and TOML at the same time, then XML.
+
 ## Suggested convention
 
 From the study, not the user's decisions one by one and open to change:
