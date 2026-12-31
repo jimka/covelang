@@ -916,6 +916,44 @@ impl Str {
 
         return self.slice(0, at), self.slice(at + separator.len, self.len), true;
     }
+
+    /**
+     * The line and the column of a byte, as an editor counts them, for a message about a place that a parser gives as
+     * an offset. A line ends after its line feed.
+     *
+     * Parameters:
+     * - `offset`: the byte's index; one past the end means the end.
+     *
+     * Returns:
+     * - `size_t`: the line, from 1.
+     * - `size_t`: the column, from 1, counted in bytes, so a character outside ASCII counts more than once.
+     *
+     * Cost:
+     * O(n) in the bytes before `offset`: a `memchr` per line, then a subtract.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::string { Str };
+     *
+     * Str text = "port = 80\nhost = ?\n";
+     * size_t line, size_t column = text.line_and_column(text.find("?"));
+     *
+     * assert(line == 2 && column == 8);
+     * ```
+     */
+    (size_t, size_t) line_and_column(size_t offset) const {
+        Str before = self.slice(0, offset < self.len ? offset : self.len);
+        size_t line = 1;
+
+        for (size_t feed = before.find_byte('\n'); feed != NOT_FOUND; feed = before.find_byte('\n')) {
+            before = before.slice_from(feed + 1);
+            line++;
+        }
+
+        return line, before.len + 1;
+    }
 }
 
 impl ops::Ord for Str {
