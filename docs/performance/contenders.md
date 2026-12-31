@@ -29,6 +29,7 @@
 | yyjson's `yyjson_read`, `yyjson_obj_get` and `yyjson_write` | yyjson 0.13.0 | one C file compiled by clang at `-O2` with the run's flags (`make bench-deps`) | no: no SIMD code |
 | zsv's `zsv_parse_more` with a row handler, `zsv_cell_count` and `zsv_get_cell`, with its fast engine | zsv at commit `ad23296a` | one C file compiled by clang at `-O3` with the run's flags (`make bench-deps`) | no: SSE2 or AVX2 by the flags |
 | tomlc17's `toml_parse`, not on `tables`, which has more keys in one table than it allows | tomlc17 at commit `93f6a3ee` | one C file compiled by clang at `-O2` with the run's flags (`make bench-deps`) | no: no SIMD code |
+| inih's `ini_parse_string_length` with a handler, set to read `std::ini`'s default dialect | inih at commit `611ab51f`, its release 63 | one C file compiled by clang at `-O2` with the run's flags (`make bench-deps`) | no: no SIMD code |
 | expat's `XML_Parse`, with a handler of start tags and one of text, and without namespaces | expat 2.6.1 | precompiled library | no: no SIMD code |
 | pugixml's `load_buffer`, which builds a tree, with `parse_default` and `parse_ws_pcdata` | pugixml 1.15 | one C++ file compiled at `-O2` with the run's flags (`make bench-deps`) | no: no SIMD code |
 | simdutf's validation, counting and base64 | simdutf 9.5.1 | precompiled static library (`make simdutf`) | yes: the widest of its kernels the processor runs |

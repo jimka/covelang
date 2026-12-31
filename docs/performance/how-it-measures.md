@@ -9,13 +9,15 @@
   never per operation. Each loop reads its inputs again in every iteration, so no compiler can move a length test out of
   the loop on one side only.
 - **The same inputs.** Cove makes the inputs once from fixed generators, those of std's own benchmarks in `tests/std`,
-  and hands them to every loop by pointer, so all sides read the same bytes. The JSON, CSV, TOML and XML works are the
+  and hands them to every loop by pointer, so all sides read the same bytes. The JSON, CSV, TOML, INI and XML works are the
   exception. Three of the JSON documents are files of the nativejson-benchmark collection, which `make bench-deps`
   fetches at a pinned commit and checks by SHA-256. The fourth, `records`, is 4 MB of random objects from a fixed
   generator, too long for the processor to learn its branches. The CSV works do the same, with three files of rust-csv's
   benchmarks and two texts of 4 MB: `mixed`, with a field in quotes in a fifth of the rows, and `quoted`, with every
   field in quotes. For TOML, `uv.lock` and `Cargo.web-sys.toml` are files of the projects jiter and toml, fetched and
-  checked in the same way, and `items` and `tables` are generated. For XML, `vk.xml` and `gl.xml` are the registries of
+  checked in the same way, and `items` and `tables` are generated. For INI, `php.ini-development` is PHP's commented
+  configuration and `vim.desktop` Vim's desktop entry, mostly translations. `settings` and `short` are 4 MB each of
+  generated sections, `short` with entries such as `k7=512`. For XML, `vk.xml` and `gl.xml` are the registries of
   Vulkan and OpenGL, and `records` is 4 MB of generated elements with prose.
 - **The same `keep`.** Every loop passes its inputs and its result to a `keep` that does what `bench::keep` does, a
   volatile store of a pointer and a signal fence, so each language pays the same to stop its compiler from removing the
@@ -32,7 +34,8 @@
   values, texts that read back to the same double, parsed values, CRC-32s, validation results, counts and indexes, list
   checksums, the same encoded and decoded bytes, the same popped ints and record keys and a heap hold's sum of keys,
   deque sums, and `hash::rapidhash` equal to the reference at every length from 0 to 300 bytes. For JSON it is the count
-  of values, the bytes of all texts and the sum of the numbers' bits, and for TOML the first two. For XML it is the count
+  of values, the bytes of all texts and the sum of the numbers' bits, and for TOML the first two. For INI it is the count
+  of entries and the bytes of their sections, names and values. For XML it is the count
   of elements and of attributes and the bytes of all values and texts, decoded, and std and expat must agree on whether
   each of some 20,000 damaged texts is well-formed. For CSV it is the
   count of rows and of fields, the bytes of all fields, decoded, the sum of the numbers, and the written text. zsv's
