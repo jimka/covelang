@@ -64,6 +64,9 @@ Speed rules that hold for the other parsers:
 - For texts below 16 bytes, two overlapping words of 8 or 4 bytes beat a loop over bytes.
 - Check and decode a tree's text in one pass over its own copy. Checking first and decoding after was slower.
 - A tree that converts everything can be faster than stepping through the same document with the reader.
+- When a vector step fails, take a fixed amount one byte at a time before the next vector, or back off, so that a text full of special characters is not slower than a plain loop (`std::encoding`).
+- Send the end of a text through the same vector code over a filled-up block, rather than keep a second loop for it. It measured faster for most short texts, though not for the shortest (`std::encoding`).
+- Portable vectors are slow on RISC-V without its vector extension.
 
 Other findings:
 

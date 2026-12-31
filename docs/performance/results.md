@@ -30,7 +30,7 @@
 - The `DateTime::format` and `DateTime::parse` rows come from a later run of their own, on 2026-12-23, with the same
   machine and tools, and the crate jiff 0.2.37 over jiff-core 0.1.1.
 - The `to_hex` to `from_url` rows and the `json` rows come from a later run of their own, on 2026-12-31 at commit
-  5e4314e2b, with the same machine and tools, and yyjson 0.13.0 (compiled by clang at -O2 with the run's flags) and the
+  40032dfb8, with the same machine and tools, and yyjson 0.13.0 (compiled by clang at -O2 with the run's flags) and the
   crates base64 0.22.1, hex 0.4.3, percent-encoding 2.3.2 and serde_json 1.0.151. Each benchmark ran in three passes,
   and each figure and ratio is from the pass with the middle ratio. The ratios of the three passes lay within 10% of
   each other but for `to_hex` with x86-64-v3, two rows of `from_base64` against simdutf and one of serde_json.
