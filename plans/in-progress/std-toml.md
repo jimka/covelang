@@ -593,3 +593,22 @@ Every function of `lib/` has a `Cost:` section and every public one an `Example:
     A flat table of 60,000 keys ran at 147 MB/s, against 53 for Rust. There each key costs a SipHash and a place in the map. Limits of 8, 16, 32 and 64 for `FEW_KEYS` measured the same within the noise, and 4 was three times as slow on `items`. 32 is the choice because hardly any configuration then needs random bytes.
 
 [^suite]: toml-test has 785 TOML files, 4.4 MB on disk with the JSON files, under the MIT licence. Its own runner is a Go program. The comparison above needs no Go, since `std::json::tree` reads the expected values.
+
+## Implementation Notes
+
+- **The rule for dates changed.** The plan said that a scalar is a date when its fifth byte is `-`. That took `1.5e-3`, `1.0e-5` and `120e-1` for dates, `INVALID_TIME`. The prototype had the fault, and toml-test does not find it. The tests `floats_and_their_words` and `every_case` do. The rule is now: a date starts with four digits and a `-`, and a time with two digits and a `:`. So the mistake `version = 1.20-rc1` is a syntax error and no wrong date (audit, round 1; test `what_looks_like_a_date_is_a_damaged_number`).
+- **The rule for offsets changed (audit, round 1).** The plan took 1 or 6 bytes after the clock for an offset. That accepted `07:32.1234Z`, a fraction without seconds. The 6 bytes must now start with a sign. A single byte other than `Z` is refused by `DateTime::parse`. The invariant: what `read_date_time` puts after the seconds it filled in is `Z` or a signed offset. Test: `damaged_dates`.
+- **`docs/performance/results.md` is unchanged.** The full `make bench-compare` run and the full `make test` are the coordinator's, as this run's rules say. The rationale page and `.agents/ssot/toml.md` hold the TOML rows, measured by the TOML benchmarks of `bench/compare` alone, with the default flags.
+- **The target holds.** std was 3.1 to 6.4 times as fast as tomlc17, and 4.9 to 10.4 times as fast as Rust's `toml`.
+- **The size.** `lib/std/toml.cove` has 869 code lines net of 900, and 2,352 lines in all of 2,600.
+- **The nodes start with room for one per 8 bytes of text,** not the 16 of `std::json::tree`. Dense manifests of 45 to 80 KB parse 12 to 24% faster in a new process, and no real file that was tried grows. `.agents/ssot/toml.md` has the figures.
+- **Arrays and inline tables share `_read_list`,** which holds the rule for commas. `_Path` holds the results of `_read_path`.
+- **`_add_member` takes its table, key and place by value.** With a pointer to a `_Path` it was about 10% slower.
+- **tomlc17 is fetched by its commit,** since no tag names it. The directory of the TOML files is named by the two commits they come from.
+- **The `items` and `tables` documents are made in `toml_test.cove`,** from fixed generators. `tables` has no tomlc17 row, since that library refuses so many keys in one table.
+- **Small choices that the plan left open:**
+    - The length is checked before UTF-8, so a text of 4 GiB is refused before a byte is read.
+    - An escape that the end of the text cuts off is `UNEXPECTED_END` at the end.
+    - A backslash before a space or line break, outside `"""`, is `INVALID_ESCAPE`.
+    - The `=` after a key is checked before the key is looked up, so `a = 1` followed by `a` alone is a syntax error.
+    - The secret of the index is drawn when the first large table needs it.
