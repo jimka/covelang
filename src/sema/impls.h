@@ -307,6 +307,9 @@ struct ImplLookup {
     Symbol *any() const;
 };
 
+/** True if an import of `target` puts the impls of `impl_module` in scope (spec 3.5): it is that, or re-exports it. */
+bool brings_impls(const Module &target, const Module &impl_module);
+
 /**
  * True if functions of an impl in `impl_module` can be called from `from` (spec 3.5): the current module, one it
  * imports directly, or one such a module re-exports.

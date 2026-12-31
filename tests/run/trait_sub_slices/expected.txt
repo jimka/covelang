@@ -1,0 +1,22 @@
+made 1
+list: 2: 2 3
+small: 2: 1 2
+heap: 1: 7
+heap by its pointer: 2: 7 9
+builder: 1: 4
+row: 2: 2 3
+const row: 1: 1
+pointer's own impl: 2: 2 3
+writable alone: 2: 2 3
+part of a part: 1: 3
+const method: 2: 2 3
+heap in it: 1: 7
+written builder: 2: 80 4
+written row: 3: 1 2 30
+written pack: 3: 10 2 3
+initializers: 2: 7 9
+initializers: 2: 2 30
+made: 2: 7 8
+calls 1
+branches: 2: 1 2
+generic 2, sizeof 1

@@ -92,6 +92,87 @@ fails "source/main.cove:4:23: error: '[]' on 'struct Deque<int>' needs 'import s
 sed -i '1a import std::deque;' source/main.cove
 "$COVE" build
 
+# A type of the user's own has `[a:b]` by its impl, whose module must be in scope before std::slice's (spec 3.5, 7.14).
+# Both imports count as used by it alone.
+cat >source/rows.cove <<'COVE'
+import std::slice { AsSlice, Slice };
+
+struct Row {
+    int cells[2];
+}
+
+impl AsSlice<int> for Row {
+    Slice<const int> as_slice() const {
+        return self.cells;
+    }
+}
+COVE
+cat >source/passes.cove <<'COVE'
+import rows;
+
+rows::Row get(void) { return (rows::Row){ { 1, 2 } }; }
+COVE
+cat >source/holds.cove <<'COVE'
+import std::slice { Slice };
+
+struct Holder {
+    Slice<const int> part;
+}
+COVE
+cat >source/main.cove <<'COVE'
+import passes;
+
+int main(void) {
+    return (int)passes::get()[0:1].len - 1;
+}
+COVE
+fails "source/main.cove:4:30: error: '[a:b]' needs 'import rows;' (spec 7.14)" "$COVE" build
+sed -i '1a import rows;' source/main.cove
+fails "source/main.cove:5:30: error: '[a:b]' needs 'import std::slice;' (spec 7.14)" "$COVE" build
+sed -i '2a import std::slice;' source/main.cove
+warnings=$("$COVE" check 2>&1)
+[ -z "$warnings" ]
+"$COVE" run
+
+# The note that shows `x[:]` names each import that it needs and the file lacks, so that following it compiles.
+cat >source/main.cove <<'COVE'
+import holds;
+import passes;
+
+int main(void) {
+    holds::Holder h = {};
+    h.part = passes::get();
+
+    return (int)h.part.len - 2;
+}
+COVE
+fails "is 'passes::get()[:]' with 'import rows;' and 'import std::slice;'; a container becomes" "$COVE" build
+sed -i '1i import rows;' source/main.cove
+fails "is 'passes::get()[:]' with 'import std::slice;'; a container becomes" "$COVE" build
+sed -i -e '1i import std::slice;' -e 's/passes::get();/passes::get()[:];/' source/main.cove
+"$COVE" run
+
+# It names none that another one passes on, as std::list does `Slice`.
+cat >source/passes.cove <<'COVE'
+import std::list { List };
+
+List<int> get(void) { return (List<int>){}; }
+COVE
+cat >source/main.cove <<'COVE'
+import holds;
+import passes;
+
+int main(void) {
+    holds::Holder h = {};
+    h.part = passes::get();
+
+    return (int)h.part.len;
+}
+COVE
+fails "is 'passes::get()[:]' with 'import std::list;'; a container becomes" "$COVE" build
+sed -i -e '1i import std::list;' -e 's/passes::get();/passes::get()[:];/' source/main.cove
+"$COVE" run
+
 # A `void` function's `return` is no target for a `?:` with a slice branch, so the `?:` converts as it does with no
 # target (spec 7.14) and the C compiler's error is the one for the value returned, not one about the branches.
 cat >source/main.cove <<'COVE'
