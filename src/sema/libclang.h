@@ -48,8 +48,9 @@ template <typename R, typename... A> struct LibclangFunction<R(A...)> {
     X(clang_getCursorLinkage) X(clang_getCursorLocation) X(clang_getCursorPrettyPrinted) \
     X(clang_getCursorPrintingPolicy) X(clang_getCursorReferenced) X(clang_getCursorSemanticParent) \
     X(clang_getCursorSpelling) X(clang_getCursorType) X(clang_getCursorUSR) X(clang_getCursorUnaryOperatorKind) \
-    X(clang_getDiagnostic) X(clang_getDiagnosticInSet) X(clang_getDiagnosticLocation) X(clang_getDiagnosticOption) \
-    X(clang_getDiagnosticSeverity) X(clang_getDiagnosticSpelling) X(clang_getElementType) \
+    X(clang_getDiagnostic) X(clang_getDiagnosticInSet) X(clang_getDiagnosticLocation) X(clang_getDiagnosticNumRanges) \
+    X(clang_getDiagnosticOption) X(clang_getDiagnosticRange) X(clang_getDiagnosticSeverity) \
+    X(clang_getDiagnosticSpelling) X(clang_getElementType) \
     X(clang_getEnumConstantDeclUnsignedValue) X(clang_getEnumConstantDeclValue) X(clang_getEnumDeclIntegerType) \
     X(clang_getExpansionLocation) X(clang_getFile) X(clang_getFileContents) X(clang_getFileLocation) \
     X(clang_getFileName) X(clang_getFileUniqueID) X(clang_getIncludedFile) X(clang_getInclusions) X(clang_getLocation) \

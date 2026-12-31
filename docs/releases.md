@@ -6,6 +6,10 @@ Cove is developed at [github.com/jimka/covelang](https://github.com/jimka/covela
 
 Changes on `main` that are in no release yet. This website describes `main`. [All commits since 0.3.0](https://github.com/jimka/covelang/compare/v0.3.0...main)
 
+### Changes that break code
+
+- Cove checks the arguments of `io::printf`, C's `printf` and every function with `gnu::format` [against the format](rationale/named-variadic-parameters.md). A wrong type, a missing argument and an argument that no conversion uses are now errors. Write a `Str` as `%.*s` with `(int)s.len, s.data`.
+
 ### New in the standard library
 
 - [`std::encoding`](std/encoding.md) writes bytes as hexadecimal, URL text and base64, and reads them back. `std::error` gets the codes `INVALID_HEX` and `INVALID_ESCAPE`. `std::text::simdutf` now takes its `Base64` from there, and code that uses `simdutf::Base64` stays as it is.

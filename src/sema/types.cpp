@@ -1578,6 +1578,7 @@ std::string spelled(const SemType *type, const std::string &inner, bool lengths)
                        : type->kind == SemKind::Vector            ? vector_spelling(lane, type->lanes, type->ext)
                        : type->kind == SemKind::Matrix
                            ? matrix_spelling(type->base->base->builtin, type->lanes, type->base->lanes)
+                       : type->kind == SemKind::Nullptr           ? "__typeof__(nullptr)"
                        : !type->spelling.empty()                  ? type->spelling
                                                                   : builtin_text(type, Spelling::C);
 

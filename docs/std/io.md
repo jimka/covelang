@@ -217,7 +217,9 @@ int main() {
 - The `printf`s name their variable arguments and pass them to `vprintf` and `vfprintf` (spec 7.6), so a function
   that names its own forwards them with `io::printf(format, ...args)` or `file.printf(format, ...args)`. In the
   method's `gnu::format` the indexes count the hidden `self` as parameter 1:
-  `[[gnu::format(printf, 2, 3)]] Error printf(const char *format, ...args)`.
+  `[[gnu::format(printf, 2, 3)]] Error printf(const char *format, ...args)`. Cove checks every call against its
+  format ([spec 7.6](../spec/7-6-named-variadic-parameters.md#formats)): a `Str` under `%s` is an error, and is
+  written `%.*s` with `(int)s.len, s.data`.
 - `std::io` has no `import c` line. A header it needs comes through a `std::libc::<topic>` module, for the
   reason the topics import no other module ([std::libc](libc.md#topics)). It imports `std::error` for `Error`, so
   a program that imports `std::io` also holds `std::error`'s C file and, when the header cache misses, reads three

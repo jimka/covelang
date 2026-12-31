@@ -74,7 +74,7 @@ You can read the bytes of a `Str` but not change them, so `word[0] = 'x'` is an 
 
 `io::write_line` is the easy way to print a text alone. To print one among other values, use `%.*s` in `io::printf`. It takes two values: the length, as an `int`, and the place where the bytes are, which is `word.data`. That is why the program passes `(int)word.len, word.data`.
 
-You will also see `%s`. It is for an older kind of text, which marks its end with a zero byte, one whose value is 0, instead of keeping its length. Some functions give you such a text. If you pass a `Str` to `%s`, Cove warns you. Take that warning seriously, as the program may print nonsense or crash.
+You will also see `%s`. It is for an older kind of text, which marks its end with a zero byte, one whose value is 0, instead of keeping its length. Some functions give you such a text. If you pass a `Str` to `%s`, Cove reports an error and shows what to write instead, as the program could print nonsense or crash.
 
 ## What happens underneath
 

@@ -1,0 +1,7 @@
+main.cove:24:24: error: '%d' takes 'int', but this argument has type 'long' (spec 7.6)
+main.cove:49:5: error: 'main::at_line<int>' cannot be copied: it has a call that does not fit its format: '%s' takes 'char *', but this argument has type 'int' (spec 7.6)
+main.cove:13:15: note: 'main::at_line<int>' formats its arguments here
+main.cove:53:5: error: 'main::show<struct Str>' cannot be copied: it has a call that does not fit its format: '%d' takes 'int', but this argument has type 'struct Str' (spec 7.6)
+main.cove:8:15: note: 'main::show<struct Str>' formats its arguments here
+main.cove:58:12: error: 'Box<float>::print' cannot be copied: it has a call that does not fit its format: '%s' takes 'char *', but this argument has type 'float' (spec 7.6)
+main.cove:44:19: note: 'Box<float>::print' formats its arguments here

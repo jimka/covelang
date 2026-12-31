@@ -65,7 +65,7 @@ To keep the fraction, make one side a `double` first. That is what `(double)minu
 
 `long long` is another 64-bit type, the one that `%lld` expects. For an `int64_t` called `big`, pass `(long long)big`.
 
-`\n` ends the line, and `%%` prints a percent sign. If a letter and its value don't match, Cove warns you when it builds the program. The warning may call the function `std__io__printf`. Cove translates your program to another language, C, on the way to machine code, and that is its name there.
+`\n` ends the line, and `%%` prints a percent sign. If a letter and its value don't match, Cove reports an error at the value and says which type the letter takes. A value that has no `%` is an error too.
 
 ## What happens underneath
 

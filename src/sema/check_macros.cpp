@@ -221,14 +221,9 @@ void Checker::add_value_tags(const SemType *type, MacroQuestion &question) {
     }
 }
 
-namespace {
-
-/** True if `type` is or holds a struct, union or enum, through pointers, arrays and functions. */
 bool holds_tag(const SemType *type) {
     return type->kind == SemKind::Tag || std::ranges::any_of(type_parts(type), holds_tag);
 }
-
-} // namespace
 
 bool kept_as_written(const Expr *arg) {
     MacroRole::Kind role = arg->macro_role.kind;  // a macro argument's role, else Value

@@ -205,7 +205,7 @@ After the headers, `CReader` keeps the `HeaderReader` (`CReader::State`) for que
 
 | Kind | Asked by | Read by |
 |---|---|---|
-| `Check` | `name_question`, `check_c_names` | `read_errors` alone |
+| `Check` | `name_question`, `check_c_names`, `Checker::format_findings` | `read_errors` alone |
 | `Value` | `value_question`, `Checker::constant_answer`, `enum_question` and others, by `probe_question` | `read_value` |
 | `Statement` | `Checker::macro_call_type`, `Checker::macro_type` | `read_call` |
 | `Names` | `ModuleTypeOracle::macro_call` | `read_call` |
@@ -231,6 +231,7 @@ How a question is asked and read:
     - and `MacroAnswer::accesses`, how the expansion uses each stand-in, read from `__cove_stmt__` without an error and from a typed `__cove_result__` (`read_accesses`: the `*` over each cast to `__cove_arg_<n> *`, walked up through parentheses, implicit conversions, each `*` and each subscript of which it is the array, `stand_in_access`: a call's callee `c`, past a `*` or subscript `r`, `&`'s operand `a`, `++`, `--` and an assignment's left operand `w`, else `r`, the first of `w`, `c`, `a`, `r` for several uses, `?` for none), written as an `accesses` line, and beside it `MacroAnswer::holds`, how tightly an operator holds each (`stand_in_hold`),
     - and `MacroAnswer::effects`, whether the expansion may do more than give its value (`has_effects`: a call, an assignment, `++`, `--`, a volatile read, or `va_arg` or an atomic operation, for which libclang has no cursor kind and which the token the cursor starts at names, `is_unexposed_operation`, or a jump out of the expansion, a `return`, a `goto` to a label it does not hold or a computed `goto`, `add_labels`; not under `alignof`, nor under a `sizeof` libclang evaluates, which only one of a variable-length array is not, nor in a `_Generic`'s controlling expression, as a header's macro may hold them, the question's own address and null pointer probes left out, `probe_only`), as each object-like macro's value probe gives `CName::effects`, a word of the cache's `macro` lines;
 - `returns(module, name, function)` asks whether `int __cove_returns__(void) { name(stand-ins); }` falls off its end, parsed with `WARNING_FLAGS` in place of `-w` (`CQuestion::warnings`, which `enum_question` also sets, whose `-Wenum-too-large` warning, `ENUM_TOO_LARGE` by its text, `read_answer` takes as its problem and `decide_enum` reads), by clang's warning `FALLS_OFF` at any severity (`MacroAnswer::falls_off`);
+- `Checker::format_findings` asks a `Check` question with `CWarnings::Some`: a pragma after the headers turns `-Wformat` on, and `read_errors` keeps the warnings of `FORMAT_FLAGS` as errors with their ranges (`MacroAnswer::Error::ranges`);
 - while it converts, `tag_of` gives each of `CQuestion::tags` for its C tag spelling (`c_tag_spelling`), one of a block (`is_block_tag`) only for a tag the question's own C declares, as a header's may have its name.
 
 `name_question` (spec 2.4) asks about a name no header declares:

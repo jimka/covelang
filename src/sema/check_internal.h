@@ -133,6 +133,9 @@ bool is_plain(const Decl *decl, const Param *param);
 /** The type of the object `.m` or `->m` reads its member of, after auto-deref (spec 4.1). */
 const SemType *member_object(const Expr *member);
 
+/** True if `type` is or holds a struct, union or enum, through pointers, arrays and functions. */
+bool holds_tag(const SemType *type);
+
 /** True if `arg`, a macro argument or a part of one, is kept as written: not looked up by C, or not checked by its role. */
 bool kept_as_written(const Expr *arg);
 
@@ -449,6 +452,32 @@ struct InlineCall {
     const Decl *caller = nullptr;    // the function whose body holds the call
 };
 
+/** A call with a `printf` or `scanf` format, checked against it once every body is (Checker::check_formats, spec 7.6). */
+struct FormatCall {
+    const Expr *call = nullptr;
+    std::string callee{};  // the C of a question up to the format: a declaration with one, or a C function's name
+    size_t format = 0;     // the written argument that is the format
+    size_t first = 0;      // the first one the format describes; the number of arguments where a va_list has them
+};
+
+/** The C that asks libclang about formats (Checker::format_findings), with what of the source each line stands for. */
+struct FormatQuestion {
+    struct Line {
+        const Expr *expr = nullptr;  // an argument, or a piece of a format from the line's first column; or null
+        bool is_piece = false;
+    };
+
+    std::string text{};
+    std::vector<Line> lines{};
+
+    void add(const std::string &line, const Expr *expr = nullptr, bool is_piece = false) {
+        text += line + "\n";
+        lines.push_back({expr, is_piece});
+    }
+
+    void add_format(const Expr *format);
+};
+
 /**
  * What a generic body needs of the argument of `param` (spec 8.4): with no `target`, a modifiable type, since the body
  * assigns to a value holding it; else no qualifier the pointee of `target`, the pointer type a `T *` converts to,
@@ -459,7 +488,8 @@ struct InlineCall {
  * `param`, that this `static_assert` holds in the copy, as far as Cove can value its condition. With `op`, a comparison
  * or `-`, that the pointers `target` and `value` are ones it takes together (pointers_apart). For an `op` or an
  * assignment, `around` is its expression and those that hold it, innermost first, all in `statement`: where C may group
- * it otherwise or drop it, which as_c_reads tells for the copy.
+ * it otherwise or drop it, which as_c_reads tells for the copy. With a `format`, and no `param`, that the arguments of
+ * its call fit its format in the copy (spec 7.6).
  */
 struct CopyNeed {
     const TypeParam *param = nullptr;
@@ -473,6 +503,7 @@ struct CopyNeed {
     std::string op{};
     const Checking *around = nullptr;
     Stmt *statement = nullptr;
+    FormatCall format{};
 };
 
 /** A scope that jumps leave (spec 7.12): a block with the `defer`s passed so far, a loop, a switch or a deferred statement. */
@@ -534,6 +565,9 @@ public:
     /** Check every call of an `[[inline]]` statement, once every body is checked, and mark the copies (spec 7.5). */
     void check_inline_calls();
     void check_named_inline_calls();
+
+    /** Check the calls of `module` against their formats, once every enum is decided (spec 7.6). */
+    void check_formats(const Module &module);
 
     /** List the program's copies, each checked against what its body needs of its arguments (find_copies, spec 8.4). */
     void list_copies();
@@ -1016,6 +1050,13 @@ private:
     static void check_cpu_function(const Decl &function, const SemType *type);
     static void check_generic_function(const Decl &function);
 
+    // check_formats.cpp: calls with a format (spec 7.6)
+    void note_format(const Expr *call, const SemType &function, size_t skipped, const Decl *declaration);
+    std::string format_type(const SemType *type);
+    void add_format_call(const FormatCall &noted, FormatQuestion &question);
+    std::pair<Loc, std::string> format_finding(const MacroAnswer::Error &found, const FormatQuestion &question);
+    std::vector<std::pair<Loc, std::string>> format_findings(const std::vector<FormatCall> &calls);
+
     // check_copies.cpp: what generic bodies need of their type arguments (spec 8.4)
     void add_copy_need(CopyNeed need);
     const SemType *in_copy(const SemType *type);
@@ -1064,6 +1105,9 @@ private:
     /** What each function body, by its declaration, needs of its copies' arguments (spec 8.4). */
     std::unordered_map<const Decl *, std::vector<CopyNeed>> _copy_needs;
     std::deque<Checking> _kept_checking;  // CopyNeed::around's, as Place::checking is on the stack
+
+    /** The calls with a format of each module, in the order checked, but those that each copy judges (CopyNeed). */
+    std::unordered_map<const Module *, std::vector<FormatCall>> _format_calls;
 
     /** The calls of `[[inline]]` statements that name what they call, in the order checked. */
     std::vector<InlineCall> _inline_calls;

@@ -169,8 +169,8 @@ through a writer would need a buffer of the text's size, whose failure would bel
 
 ### Formatted appends
 
-`b.printf(format, ...)` takes C's format, checked at every call by `[[gnu::format(printf, 2, 3)]]` as `File::printf`
-is ([std::io](io.md)), and appends the bytes `vsnprintf` writes for it. It writes these conversions itself, with no
+`b.printf(format, ...)` takes C's format, which Cove checks at every call as it does `File::printf`'s
+([std::io](io.md)), and appends the bytes `vsnprintf` writes for it. It writes these conversions itself, with no
 flag, width or precision but the `.*` of `%.*s`, and copies literal text into the builder while it scans for `%`:
 
 | Conversion | Argument | Written as |
