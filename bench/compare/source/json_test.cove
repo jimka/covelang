@@ -1,0 +1,470 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::json's tree, reader and writer against yyjson, and the tree also against Rust's serde_json and Zig's std.json,
+// on three files that JSON benchmarks share and on random records (docs/performance.md).
+import harness;
+import foreign;
+import std::bench;
+import std::error { Error };
+import std::fs;
+import std::io;
+import std::json { Kind, Reader, Writer };
+import std::json::tree { Document, Member, Value };
+import std::mem::arena { Arena };
+import std::random { Rng };
+import std::string { Str, String, Builder };
+import std::test;
+import std::types;
+import std::libc::stdlib { getenv };
+import std::libc::string as cstring { memcpy };    // `as`, since std::string binds `string`
+
+enum : size_t {
+    RECORDS_SIZE = 4000000,     // the random records' bytes: far more branches than the processor learns
+    TEXT_ARENA = 1 << 20,       // 1 MiB of addresses for the decoded texts of one pass over twitter.json
+};
+
+/** The documents, by their place in documents. */
+enum { TWITTER, CITM, CANADA, RECORDS, DOCUMENT_COUNT };
+
+static const char *const DOCUMENT_NAMES[DOCUMENT_COUNT] = { "twitter.json", "citm_catalog.json", "canada.json",
+                                                            "records" };
+
+/** The documents' texts, which prepare reads or makes once per process, and which live as long as it. */
+static Str documents[DOCUMENT_COUNT];
+static String files[RECORDS];
+
+/** The document that std_write writes, and where. */
+static Document tree;
+static Builder written;
+
+/** Where std_fields decodes. */
+static Arena texts;
+static char *texts_start;
+
+/** Writes one string of `min` to `max` characters, one in 16 of them an escape or two bytes of UTF-8. */
+static void write_random_text(Writer *w, Rng *rng, int min, int max) {
+    char text[128];
+    size_t len = 0;
+    int count = min + (int)rng.below((uint64_t)(max - min) + 1);
+
+    for (int i = 0; i < count; i++) {
+        uint64_t pick = rng.below(32);
+
+        if (pick == 0) {
+            text[len] = "\"\\\n\t"[rng.below(4)];
+            len++;
+        } else if (pick == 1) {
+            memcpy(text + len, "é", 2);
+            len += 2;
+        } else {
+            text[len] = (char)('a' + rng.below(26));    // 26: the letters
+            len++;
+        }
+    }
+
+    w.write_str((Str){ text, len });
+}
+
+/** Makes RECORDS_SIZE bytes of random objects: strings, numbers and arrays of random lengths, in one array. */
+static Str make_records() {
+    static Builder out;
+    Rng rng = Rng::make(2026);
+    Writer w = Writer::over(&out);
+    w.begin_array();
+
+    while (out.len() < RECORDS_SIZE) {
+        w.begin_object();
+        w.key("id");
+        w.write_uint(rng.bits() >> rng.below(64));    // every length of a number
+        w.key("name");
+        write_random_text(&w, &rng, 0, 40);
+        w.key("score");
+        w.write_double(((double)rng.below(2000000) - 1000000) / 1000);
+        w.key("weight");
+        w.write_double(rng.fraction());
+        w.key("active");
+        w.write_bool(rng.below(2) == 0);
+        w.key("tags");
+        w.begin_array();
+
+        for (uint64_t tags = rng.below(6); tags > 0; tags--) {
+            write_random_text(&w, &rng, 1, 12);
+        }
+
+        w.end_array();
+        w.key("position");
+
+        if (rng.below(4) == 0) {
+            w.write_null();
+        } else {
+            w.begin_object();
+            w.key("x");
+            w.write_int((int64_t)rng.below(1001) - 500);
+            w.key("y");
+            w.write_int((int64_t)rng.below(1001) - 500);
+            w.end_object();
+        }
+
+        w.end_object();
+    }
+
+    w.end_array();
+    test::succeeded(w.finish());
+
+    return out.as_str();
+}
+
+/** Reads and makes the documents, once per process, and points inputs' text at one of them. */
+static void use_document(int k) {
+    if (documents[RECORDS].len == 0) {
+        const char *dir = getenv("JSON_DIR");
+
+        if (dir == nullptr) {
+            test::skip("JSON_DIR is not set; make bench-compare sets it to what make bench-deps fetched");
+        }
+
+        for (int i = 0; i < RECORDS; i++) {
+            Builder path = {};
+            defer path.free();
+            path.append(dir.to_str());
+            path.append_byte('/');
+            path.append(DOCUMENT_NAMES[i].to_str());
+            String text, Error e = fs::read_file(path.as_str());    // kept for the process's life
+            test::succeeded(e);
+            files[i] = text;
+            documents[i] = files[i].as_str();
+        }
+
+        documents[RECORDS] = make_records();
+        Arena arena, Error e = Arena::reserve(TEXT_ARENA);
+        test::succeeded(e);
+        texts = arena;
+        texts_start = texts.mark();
+        keep_freed_memory();
+    }
+
+    harness::inputs.text = documents[k].data;
+    harness::inputs.text_len = documents[k].len;
+}
+
+/** Document::parse of in's text and its free, n times; the items or members of the last root. */
+static void parse_loop(Inputs *in, size_t n, bool keep_duplicates) {
+    size_t len = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        Document doc, _ = Document::parse((Str){ in.text, in.text_len }, keep_duplicates);
+        len = doc.root()?.len() ?? 0;
+        bench::keep(&len);
+        doc.free();
+    }
+
+    in.result = len;
+}
+
+/** The parse that keeps an object's repeated keys, as every contender's does. */
+static void std_parse_keep(Inputs *in, size_t n) {
+    parse_loop(in, n, true);
+}
+
+/** The parse that rejects a repeated key, the default. */
+static void std_parse(Inputs *in, size_t n) {
+    parse_loop(in, n, false);
+}
+
+/** The bits of a number, which the sums loops add. */
+static uint64_t bits_of(double number) {
+    uint64_t bits;
+    memcpy(&bits, &number, sizeof(bits));
+
+    return bits;
+}
+
+/** Adds what foreign.h's sums loops count of a value, and of all in it, to in. */
+static void add_sums(Inputs *in, const Value *value) {
+    in.result += JSON_VALUE;
+
+    switch (value.kind()) {
+    case tree::NUMBER: {
+        double number, _ = value.as_double();
+        in.result += bits_of(number);
+        break;
+    }
+    case tree::STRING:
+        in.out_len += value.len();
+        break;
+    case tree::ARRAY: {
+        auto walk = value.items();
+
+        for (const Value *item = walk.next(); item != nullptr; item = walk.next()) {
+            add_sums(in, item);
+        }
+
+        break;
+    }
+    case tree::OBJECT: {
+        auto walk = value.members();
+
+        for (const Member *m = walk.next(); m != nullptr; m = walk.next()) {
+            in.out_len += m.key.len();
+            add_sums(in, &m.value);
+        }
+
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+/** The sums of the tree's document. */
+static void std_sums(Inputs *in, size_t n) {
+    (void)n;
+    Document doc, _ = Document::parse((Str){ in.text, in.text_len });
+    defer doc.free();
+    in.result = 0;
+    in.out_len = 0;
+
+    if (doc.root() != nullptr) {
+        add_sums(in, doc.root());
+    }
+}
+
+/** next() to the end, each number converted, n times; the last pass's sum of the numbers' bits. */
+static void std_read(Inputs *in, size_t n) {
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        Reader r = Reader::over((Str){ in.text, in.text_len });
+        sum = 0;
+
+        for (Kind k = r.next(); k != json::END; k = r.next()) {
+            if (k == json::NUMBER) {
+                double number, _ = r.as_double();
+                sum += bits_of(number);
+            }
+        }
+
+        bench::keep(&sum);
+    }
+
+    in.result = sum;
+}
+
+/** The sums of the reader's steps, with every text decoded. */
+static void std_read_sums(Inputs *in, size_t n) {
+    (void)n;
+    Reader r = Reader::over((Str){ in.text, in.text_len });
+    in.result = 0;
+    in.out_len = 0;
+
+    for (Kind k = r.next(); k != json::END; k = r.next()) {
+        in.result += k >= json::OBJECT ? JSON_VALUE : 0;    // the kinds from OBJECT up are values
+
+        if (k == json::NUMBER) {
+            double number, _ = r.as_double();
+            in.result += bits_of(number);
+        } else if (k == json::KEY || k == json::STRING) {
+            texts.reset(texts_start);
+            in.out_len += r.text(&texts).len;
+        }
+    }
+}
+
+/** Four fields of each status of twitter.json, n times; their sum: two numbers and the lengths of two texts. */
+static inline void fields_loop(Inputs *in, size_t n, bool unchecked) {
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        Reader r = Reader::over((Str){ in.text, in.text_len });
+        texts.reset(texts_start);
+        sum = 0;
+
+        for (r.enter_object(); r.key();) {
+            if (!r.is("statuses")) {
+                if (unchecked) {
+                    r.skip_unchecked();
+                }
+
+                continue;    // else the next key() skips the value with skip()
+            }
+
+            for (r.enter_array(); r.item();) {
+                for (r.enter_object(); r.key();) {
+                    if (r.is("id") || r.is("retweet_count")) {
+                        sum += r.take_uint();
+                    } else if (r.is("text")) {
+                        sum += r.take_text(&texts).len;
+                    } else if (r.is("user")) {
+                        for (r.enter_object(); r.key();) {
+                            if (r.is("screen_name")) {
+                                sum += r.take_text(&texts).len;
+                            } else if (unchecked) {
+                                r.skip_unchecked();
+                            }
+                        }
+                    } else if (unchecked) {
+                        r.skip_unchecked();
+                    }
+                }
+            }
+        }
+
+        sum = r.finish().failed() ? 0 : sum;
+        bench::keep(&sum);
+    }
+
+    in.result = sum;
+}
+
+/** The fields with every other value skipped by skip(). */
+static void std_fields(Inputs *in, size_t n) {
+    fields_loop(in, n, false);
+}
+
+/** The fields with every other value skipped by skip_unchecked(). */
+static void std_fields_unchecked(Inputs *in, size_t n) {
+    fields_loop(in, n, true);
+}
+
+/** write_to of tree into a cleared builder, n times; the last text's length. */
+static void std_write(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        written.clear();
+        Writer w = Writer::over(&written);
+        tree.root()?.write_to(&w);
+        bench::keep(&written);
+    }
+
+    in.result = written.len();
+}
+
+/** The name of a work on document k, such as `json::tree parse, twitter.json`. */
+static const char *work_name(Builder *name, const char *work, int k) {
+    name.clear();
+    name.append(work.to_str());
+    name.append(", ");
+    name.append(DOCUMENT_NAMES[k].to_str());
+    name.append_byte('\0');
+
+    return name.as_str().data;
+}
+
+[[bench]] void parses_json() {
+    harness::prepare();
+    Builder name = {};
+    defer name.free();
+
+    for (int k = 0; k < DOCUMENT_COUNT; k++) {
+        use_document(k);
+        const char *work = work_name(&name, "json parse, repeated keys kept", k);
+        harness::measure(work, std_parse_keep, "yyjson_read (C)", yyjson_parse);
+        harness::measure(work, std_parse_keep, "serde_json (Rust)", rust_json_parse);
+        harness::measure(work, std_parse_keep, "std.json (Zig)", zig_json_parse);
+        harness::measure(work_name(&name, "json parse", k), std_parse, "yyjson_read (C)", yyjson_parse);
+    }
+}
+
+[[bench]] void reads_json() {
+    harness::prepare();
+    Builder name = {};
+    defer name.free();
+
+    for (int k = 0; k < DOCUMENT_COUNT; k++) {
+        use_document(k);
+        harness::measure(work_name(&name, "json::Reader, all steps", k), std_read, "Document::parse, keys kept (std)",
+                         std_parse_keep);
+    }
+}
+
+[[bench]] void takes_four_fields() {
+    harness::prepare();
+    use_document(TWITTER);
+    harness::measure("json four fields, skip", std_fields, "yyjson (C)", yyjson_fields);
+    harness::measure("json four fields, skip_unchecked", std_fields_unchecked, "yyjson (C)", yyjson_fields);
+}
+
+[[bench]] void writes_json() {
+    harness::prepare();
+    Builder name = {};
+    defer name.free();
+
+    for (int k = 0; k < DOCUMENT_COUNT; k++) {
+        use_document(k);
+        Document doc, Error e = Document::parse(documents[k]);
+        test::succeeded(e);
+        tree = doc;
+        harness::inputs.map = yyjson_new(&harness::inputs);
+        harness::measure(work_name(&name, "json write, compact", k), std_write, "yyjson_write (C)",
+                         yyjson_write_compact);
+        yyjson_delete(harness::inputs.map);
+        tree.free();
+    }
+}
+
+[[test]] void reads_json_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    const char *names[] = { "tree", "Reader", "yyjson", "serde_json", "std.json" };
+    Loop loops[] = { std_sums, std_read_sums, yyjson_sums, rust_json_sums, zig_json_sums };
+
+    for (int k = 0; k < DOCUMENT_COUNT; k++) {
+        use_document(k);
+        harness::run(std_sums, 1);
+        uint64_t sum = in.result;
+        size_t bytes = in.out_len;
+        test::check(sum != 0 && bytes > 0);
+
+        for (size_t i = 1; i < sizeof(loops) / sizeof(loops[0]); i++) {
+            harness::run(loops[i], 1);
+            test::checkf(in.result == sum && in.out_len == bytes, "%s, %s: %llx and %zu, not %llx and %zu", names[i],
+                         DOCUMENT_NAMES[k], (unsigned long long)in.result, in.out_len, (unsigned long long)sum, bytes);
+        }
+    }
+}
+
+[[test]] void timed_json_loops_do_the_same_work() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    Loop parses[] = { std_parse_keep, std_parse, yyjson_parse, rust_json_parse, zig_json_parse };
+
+    for (int k = 0; k < DOCUMENT_COUNT; k++) {
+        use_document(k);
+        harness::run(std_parse_keep, 1);
+        uint64_t len = in.result;
+        test::check(len > 0);
+
+        for (size_t i = 0; i < sizeof(parses) / sizeof(parses[0]); i++) {
+            harness::run(parses[i], 2);
+            test::equal<uint64_t>(in.result, len);
+        }
+
+        // What both writers wrote reads back as the same document; the texts differ where a number's digits do.
+        Document doc, Error e = Document::parse(documents[k]);
+        test::succeeded(e);
+        tree = doc;
+        harness::run(std_sums, 1);
+        uint64_t sum = in.result;
+        size_t bytes = in.out_len;
+        harness::run(std_write, 2);
+        test::check(in.result == written.len());
+        in.text = written.as_str().data;
+        in.text_len = written.len();
+        harness::run(yyjson_sums, 1);
+        test::check(in.result == sum && in.out_len == bytes);
+        in.map = yyjson_new(in);
+        harness::run(yyjson_write_compact, 2);
+        test::check(in.result > 0);
+        yyjson_delete(in.map);
+        tree.free();
+    }
+
+    use_document(TWITTER);
+    harness::run(yyjson_fields, 1);
+    uint64_t fields = in.result;
+    harness::run(std_fields, 2);
+    test::check(fields != 0 && in.result == fields);
+    harness::run(std_fields_unchecked, 2);
+    test::equal<uint64_t>(in.result, fields);
+}

@@ -49,6 +49,10 @@ RUNS: list[str] = ["O2", "O3", "clang22", "rust20"]  # the variants measured per
 # glm's SIMD configuration: math_glm.cpp compiled again, glm's namespace renamed so the two link into one program.
 GLM_SIMD_FLAGS: list[str] = ["-DGLM_FORCE_INTRINSICS", "-DGLM_FORCE_DEFAULT_ALIGNED_GENTYPES", "-Dglm=glm_simd",
                              "-DGLM_LOOP_PREFIX=cxx_math_glm_simd_"]
+# Where make bench-deps puts yyjson and the JSON documents, each named by its pinned commit; json_test.cove reads
+# JSON_DIR from the environment too.
+YYJSON_DIR: pathlib.Path = pathlib.Path(os.environ.get("YYJSON_DIR", ""))
+JSON_DIR: pathlib.Path = pathlib.Path(os.environ.get("JSON_DIR", ""))
 DIRECTXMATH_TAG: str = "oct2024"  # the release of the headers in cxx/third_party/DirectXMath
 GLM_VERSION: re.Pattern[str] = re.compile(r"#define GLM_VERSION_(MAJOR|MINOR|PATCH|REVISION) (\d+)")
 
@@ -130,6 +134,10 @@ def check_dependencies(cxx: str) -> None:
     if not glm_version(cxx):
         stop("glm not found; run make bench-deps")
 
+    for name, directory in (("yyjson", YYJSON_DIR), ("the JSON documents", JSON_DIR)):
+        if not (directory / "fetched").is_file():  # the stamp make bench-deps leaves once it has checked them
+            stop(f"{name} not found in '{directory}'; run make bench-deps")
+
     found = output_of([ZIG, "version"]).strip()
 
     if found != ZIG_VERSION:
@@ -206,11 +214,17 @@ def build_foreign(flag_set: FlagSet, cxx: str, toolchain: str = "") -> None:
     foreign.mkdir(parents=True, exist_ok=True)
     packages = output_of(["pkg-config", "--cflags", "absl_flat_hash_map", "absl_btree", "absl_strings", "fmt"]).split()
     math = [*CXX_FLAGS, *flag_set.cflags, "-DNDEBUG"]  # no asserts in the math libraries, as in Cove's release build
-    objects = [str(foreign / name) for name in ("compare_cxx.o", "math_glm.o", "math_glm_simd.o", "math_dxm.o")]
+    objects = [str(foreign / name) for name in ("compare_cxx.o", "math_glm.o", "math_glm_simd.o", "math_dxm.o",
+                                                "json.o", "yyjson.o")]
     run([cxx, *CXX_FLAGS, *packages, *flag_set.cflags, "-c", "cxx/compare.cpp", "-o", objects[0]])
     run([cxx, *math, "-c", "cxx/math_glm.cpp", "-o", objects[1]])
     run([cxx, *math, *GLM_SIMD_FLAGS, "-c", "cxx/math_glm.cpp", "-o", objects[2]])
     run([cxx, *math, "-Icxx/third_party/DirectXMath", "-c", "cxx/math_dxm.cpp", "-o", objects[3]])
+    include = f"-I{YYJSON_DIR / 'src'}"
+    run([cxx, *CXX_FLAGS, include, *flag_set.cflags, "-c", "cxx/json.cpp", "-o", objects[4]])
+    clang = str(pathlib.Path(cxx).with_name("clang"))  # yyjson is C
+    run([clang, "-std=c11", "-O2", "-DNDEBUG", include, *flag_set.cflags, "-c", str(YYJSON_DIR / "src/yyjson.c"),
+         "-o", objects[5]])
     (foreign / "libcompare_cxx.a").unlink(missing_ok=True)
     run(["ar", "rcs", str(foreign / "libcompare_cxx.a"), *objects])
     target = HERE / "build" / (f"rust-{flag_set.name}" + ("-llvm20" if toolchain else ""))
@@ -363,6 +377,8 @@ def describe_setup(cxx: str, v3_line: str) -> str:
     tree = output_of(["cargo", "tree", "--offline", "--locked", "-e", "normal", "--prefix", "none",
                       "--manifest-path", str(HERE / "rust/Cargo.toml")])
     crates = sorted(set(re.findall(r"^(\S+) v(\S+)$", tree, re.M)))
+    header = (YYJSON_DIR / "src/yyjson.h").read_text()
+    yyjson = re.search(r'#define YYJSON_VERSION_STRING "(.+)"', header)
     bullets = [
         f"Measured {datetime.date.today()} at commit {commit} on {cpu.split(': ', 1)[1]}, Linux "
         f"{platform.release()}.",
@@ -374,7 +390,8 @@ def describe_setup(cxx: str, v3_line: str) -> str:
         "checks), its standard library compiled from source with the loops, std.heap.c_allocator.",
         f"Libraries: {os.confstr('CS_GNU_LIBC_VERSION')}, zlib {versions[0]}, libdeflate {versions[1]}, simdutf "
         f"{versions[2]}, Abseil {versions[3]}, {{fmt}} {versions[4]} (header-only), rapidhash.h at "
-        f"{RAPIDHASH_COMMIT[:8]}; crates "
+        f"{RAPIDHASH_COMMIT[:8]}, yyjson {yyjson[1] if yyjson else 'of no known version'} (compiled by clang at -O2 "
+        "with the run's flags); crates "
         + ", ".join(f"{name} {version}" for name, version in crates if name not in ("compare_rust", "cfg-if"))
         + ".",
         f"Math: cglm {versions[5]} (C headers compiled with Cove's flags), glm {glm_version(cxx)} in its default "

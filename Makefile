@@ -56,15 +56,30 @@ SIMDUTF_STAMP   := $(SIMDUTF_WORK)/installed-$(SIMDUTF_COMMIT)
 # releases the versions and their commits pin into BENCH_DEPS, cglm built as a static library with its cglm.pc, glm's
 # headers as they are. Ubuntu 24.04 packages older releases (cglm 0.9.2, glm 0.9.9.8). CGLM_REPO and GLM_REPO may name
 # local clones, which need no network; the commit checks guard the pins against a moved tag, and the stamps name them.
+# yyjson, which std::json is measured against, comes the same way, and run.py compiles its one source file. The JSON
+# documents that both read are three files of nativejson-benchmark at a commit, checked by JSON_SUMS; JSON_DATA_URL may
+# be the file:// URL of a clone's data directory. Both go into directories named by their pins, so a new pin replaces
+# nothing.
 CGLM_VERSION := v0.9.6
 CGLM_COMMIT  := 144d1e7c29b3b0c6dede7917a0476cc95248559c
 CGLM_REPO    ?= https://github.com/recp/cglm.git
 GLM_VERSION  := 1.0.1
 GLM_COMMIT   := 0af55ccecd98d4e5a8d1fad7de25ba429d60e863
 GLM_REPO     ?= https://github.com/g-truc/glm.git
+YYJSON_VERSION := 0.13.0
+YYJSON_COMMIT  := 6447536015f3d600f3d65323b10976103b337ca7
+YYJSON_REPO    ?= https://github.com/ibireme/yyjson.git
+JSON_COMMIT    := 478d5727c2a4048e835a29c65adecc7d795360d5
+JSON_DATA_URL  ?= https://raw.githubusercontent.com/miloyip/nativejson-benchmark/$(JSON_COMMIT)/data
+JSON_FILES     := twitter.json citm_catalog.json canada.json
+JSON_SUMS      := bench/compare/json.sha256
 BENCH_DEPS   ?= $(abspath $(ROOT_BUILDDIR)/bench-deps)
 CGLM_STAMP   := $(BENCH_DEPS)/cglm-installed-$(CGLM_COMMIT)
 GLM_STAMP    := $(BENCH_DEPS)/glm-fetched-$(GLM_COMMIT)
+YYJSON_DIR   := $(BENCH_DEPS)/yyjson-$(YYJSON_COMMIT)
+YYJSON_STAMP := $(YYJSON_DIR)/fetched
+JSON_DIR     := $(BENCH_DEPS)/json-$(JSON_COMMIT)
+JSON_STAMP   := $(JSON_DIR)/fetched
 
 # libclang reads the headers that `import c` names (architecture/6-c-headers.md). Set LLVM_CONFIG for another version.
 LLVM_CONFIG   ?= llvm-config-20
@@ -236,7 +251,7 @@ ZIG ?= zig
 # The builds of make simdutf and make bench-deps come first on the search paths once they have run; an empty element
 # would name the current directory, so a path that was unset stays without one.
 BENCH_PKG_DIRS = $(if $(wildcard $(SIMDUTF_STAMP)),$(SIMDUTF_PREFIX)/lib/pkgconfig:)$(if $(wildcard $(CGLM_STAMP)),$(BENCH_DEPS)/cglm/lib/pkgconfig:)
-BENCH_ENV = LLVM22_CONFIG=$(LLVM22_CONFIG) ZIG=$(ZIG) \
+BENCH_ENV = LLVM22_CONFIG=$(LLVM22_CONFIG) ZIG=$(ZIG) YYJSON_DIR=$(YYJSON_DIR) JSON_DIR=$(JSON_DIR) \
 	PKG_CONFIG_PATH=$(if $(BENCH_PKG_DIRS),$(patsubst %:,%,$(BENCH_PKG_DIRS))$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH) \
 	CPLUS_INCLUDE_PATH=$(if $(wildcard $(GLM_STAMP)),$(BENCH_DEPS)/glm$${CPLUS_INCLUDE_PATH:+:$$CPLUS_INCLUDE_PATH},$$CPLUS_INCLUDE_PATH)
 
@@ -259,7 +274,21 @@ $(GLM_STAMP):
 	test "$$(git -C $(BENCH_DEPS)/glm rev-parse HEAD)" = $(GLM_COMMIT)
 	touch $@
 
-bench-deps: $(CGLM_STAMP) $(GLM_STAMP)
+# yyjson is one C file with its header, which run.py compiles with each run's flags.
+$(YYJSON_STAMP):
+	git -c advice.detachedHead=false clone --quiet --depth 1 --branch $(YYJSON_VERSION) $(YYJSON_REPO) $(YYJSON_DIR)
+	test "$$(git -C $(YYJSON_DIR) rev-parse HEAD)" = $(YYJSON_COMMIT)
+	touch $@
+
+$(JSON_STAMP):
+	mkdir -p $(JSON_DIR)
+	for file in $(JSON_FILES); do \
+		curl --fail --silent --show-error --location -o $(JSON_DIR)/$$file $(JSON_DATA_URL)/$$file || exit 1; \
+	done
+	cd $(JSON_DIR) && sha256sum --check --quiet $(abspath $(JSON_SUMS))
+	touch $@
+
+bench-deps: $(CGLM_STAMP) $(GLM_STAMP) $(YYJSON_STAMP) $(JSON_STAMP)
 
 bench-compare: $(TARGET)
 	$(Q)command -v $(LLVM22_CONFIG) >/dev/null || { echo "bench-compare: $(LLVM22_CONFIG) not found; install clang 22 (apt.llvm.org's llvm.sh 22)" >&2; exit 1; }
