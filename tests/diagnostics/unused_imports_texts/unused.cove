@@ -1,0 +1,7 @@
+import std::string { AsStr, Str };
+
+impl AsStr for double<4> {
+    Str as_str() const {
+        return "unused";
+    }
+}

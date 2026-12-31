@@ -74,3 +74,9 @@ run=$(dirname "$0")/../run/inlining_in_copies
 grep -q 'return (main__P__std__ops__Ord__compare__always_inline__(&a, &b) < 0);' copies/main.c
 grep -q 'return main__main__Box__char__size__always_inline__(self) \* 2;' copies/main.c
 grep -q '^    return main__Box__main__Area__area__main__P__always_inline__(&self->value) + 1;' copies/main.c
+
+# So is the as_str of a text under a %s (spec 7.6).
+"$COVE" emit "$(dirname "$0")/../run/str_formats/main.cove" -d texts
+as_str=names__Name__std__string__AsStr__as_str__always_inline__
+grep -q "= $as_str(&n), printf" texts/main.c
+grep -q "= $as_str(&x), printf" texts/main.c

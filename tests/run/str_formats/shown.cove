@@ -1,12 +1,35 @@
+import c "stdio.h";
+import names { Label, labelled };
 import std::io;
-import std::string { Str };
+import std::string { Str, String };
 
 /** Prints from a copy that the C compiler may put in the caller. */
 inline void show_inline(Str text) {
     io::printf("inline %s\n", text);
 }
 
-/** Prints whatever `x` is, a `Str` or a C string. */
+/** As show_inline, of an owned text, and only its start. */
+inline void show_inline_owned(const String *text) {
+    io::printf("inline %s %.1s\n", *text, *text);
+}
+
+/** Prints whatever `x` is, a value of a string type or a C string. */
 void show<T>(T x) {
-    io::printf("show %s\n", x);
+    io::printf("show %s %.2s\n", x, x);
+}
+
+/** As show, by the always-inline copy of the function that gives the text. */
+void show_forced<T>(T x) {
+    [[inline]] (void)printf("forced %s\n", x);
+}
+
+/** Two texts of either kind, in any order. */
+void show_two<T, U>(T x, U y) {
+    io::printf("two %s %.1s\n", x, y);
+}
+
+/** A text whose type depends on `T`, in a variable and as a call returns it, beside one of a type that does not. */
+void show_label<T>(T x, Label<int> other) {
+    Label<T> label = labelled(x, "label");
+    io::printf("label %s %.2s %s %s\n", label, labelled(x, "made"), other, x);
 }

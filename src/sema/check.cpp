@@ -534,9 +534,7 @@ void Checker::check_stmt(Stmt *stmt) {
     Scoped statement(_at.statement, stmt);
     bool scoped = enter_jump_scope(stmt);
     note_jump(stmt);
-    const Attribute *inline_attr = inline_statement(stmt);  // null unless [[inline]] marks a leaf statement
-    size_t calls_before = _forced_calls;
-    Scoped inlined(_at.in_inline_statement, inline_attr != nullptr);
+    Scoped inlined(_at.inline_statement, inline_statement(stmt) != nullptr ? stmt : nullptr);
     note_static_local(stmt);
 
     if (stmt->decl != nullptr) {
@@ -563,8 +561,9 @@ void Checker::check_stmt(Stmt *stmt) {
     // and its errors come in line order.
     settle_conditionals();
 
-    if (inline_attr != nullptr && _forced_calls == calls_before) {
-        error(inline_attr->loc, "'[[inline]]' statement calls no Cove function it can inline (spec 7.5)");
+    // Checked once the copies are listed (check_inline_calls).
+    if (_at.inline_statement != nullptr) {
+        _inline_statements.push_back(stmt);
     }
 
     for (Stmt *item : stmt->items) {

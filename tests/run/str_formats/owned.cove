@@ -1,0 +1,10 @@
+import std::string { String };
+
+/** A String, counting its calls; its text is short enough to stand in the String itself, so nothing leaks. */
+String make_owned(int *calls) {
+    *calls += 1;
+
+    String text, _ = String::from("owned");
+
+    return text;
+}

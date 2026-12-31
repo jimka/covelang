@@ -50,12 +50,66 @@ hardened ab 1
 null-safe ab 1
 always ab
 inline ab
-show ab
-show text
-show ab
-show plain
+show ab ab
+show text te
+show ab ab
+show plain pl
 box ab
 box 1 ab end
 box text
 box 2 text end
+abcdef|abcdef|abcdef|abcdef
+
+abcdef
+owned 1
+calls 1
+unimported owned ow
+calls 3
+utf8 name label lanes
+u n l l
+rvalue
+show utf8 ut
+show name na
+show label la
+show lanes la
+two label a
+two text u
+label label ma label name
+label label ma label abcdef
+label label ma label text
+show label la
+name
+forced name
+forced text
+abc|abc
+abc     |    ||
+abcdef|abcdef
+xy ab
+ab %.3s abc
+<ab>
+ab
+ab
+none
+stdout abcdef ab
+builder abcdef ab
+method abcdef ab
+trait abcdef ab
+printf abcdef ab
+abcdef ab
+hardened abcdef ab
+null-safe abcdef ab
+while abcdef ab
+while abcdef ab
+assert abcdef ab
+a
+nested abcdef ab
+inline abcdef a
+inline abcdef a
+show abcdef ab
+show abcdef ab
+two abcdef a
+two abcdef a
+box abcdef
+defer abcdef ab
 2 0 1
+3 2 0

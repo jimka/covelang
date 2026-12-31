@@ -462,6 +462,14 @@ struct InlineCall {
     const Decl *caller = nullptr;    // the function whose body holds the call
 };
 
+/** Where a call stands, as far as what it calls depends on it (Checker::note_call). */
+struct CallPlace {
+    const Module *module = nullptr;
+    const Decl *function = nullptr;
+    const Stmt *inlined = nullptr;            // the `[[inline]]` statement; null in any other
+    std::vector<const Stmt *> deferred_in{};  // the `defer`s, in a program with Program::exported_methods
+};
+
 /** A call with a `printf` or `scanf` format, checked against it once every body is (Checker::check_formats, spec 7.6). */
 struct FormatCall {
     Expr *call = nullptr;
@@ -469,6 +477,7 @@ struct FormatCall {
     size_t format = 0;     // the written argument that is the format
     size_t first = 0;      // the first one the format describes; the number of arguments where a va_list has them
     Stmt *statement = nullptr;  // where a `Str` under `%s` has its temporary; null where none may be passed
+    CallPlace place{};          // for the `as_str` calls that judging the format finds
 };
 
 /** The C that asks libclang about formats (Checker::format_findings), with what of the source each line stands for. */
@@ -615,8 +624,8 @@ private:
         bool in_initializer = false;
         /** The `constexpr` object whose initializer is checked, until a value in it is refused (spec 7.1); or null. */
         const DeclGroup *constexpr_object = nullptr;
-        /** True while the expressions of an `[[inline]]` statement are checked. */
-        bool in_inline_statement = false;
+        /** The `[[inline]]` statement whose expressions are checked, or null. */
+        const Stmt *inline_statement = nullptr;
         /** The one call the statement being checked may hold with several values (spec 6.4), or null. */
         const Expr *multi_value_call = nullptr;
         /** The operand of `&`, `sizeof`, `alignof` or `typeof`, or a member's object, checked: C reads no value. */
@@ -876,6 +885,10 @@ private:
     SliceView slice_view(const SemType *type, bool writable);
     void view_as_slice(Expr *&value, const SemType *target, const Loc &place);
     bool view_as_key(Expr *&value, const SemType *form, const Symbol &key, const Loc &place);
+    Expr *made_member(Expr *object, const std::string &method, const Loc &place);
+    void check_view_scope(const Expr *value, const TraitFunctions &found, const std::string &method,
+                          const std::string &form);
+    void call_text_view(const Expr *arg, const TraitFunctions &found, const CallPlace &place);
     bool make_view(Expr *&value, const TraitFunctions *found, const std::string &method, const std::string &form,
                    const Loc &place);
 
@@ -1059,7 +1072,8 @@ private:
     // check_inline.cpp: inlining (spec 7.5)
     const Attribute *inline_statement(const Stmt *stmt);
     static void reject_inline_attribute(const DeclGroup &group);
-    void note_call(Expr *expr);
+    CallPlace call_place();
+    void note_call(Expr *expr, const CallPlace &place);
     void note_static_use(const NamePath &path);
     void note_static_local(const Stmt *stmt);
     static void check_inline_function(const Decl &function);
@@ -1129,21 +1143,18 @@ private:
     /** The calls of `[[inline]]` statements that name what they call, in the order checked. */
     std::vector<InlineCall> _inline_calls;
 
-    /** A call or operator that calls a method, and the `defer`s around it. */
-    struct MethodCall {
-        const Expr *call = nullptr;
-        const Module *module = nullptr;
-        std::vector<const Stmt *> defers{};
-    };
-
     /** Every expression checked, its module and function, in a program with Program::c_tags_read_otherwise. */
     std::vector<std::tuple<const Expr *, const Module *, const Decl *>> _mentions;
 
     /** The calls of methods in a program with Program::exported_methods. */
-    std::vector<MethodCall> _method_calls;
+    std::vector<std::pair<const Expr *, CallPlace>> _method_calls;
 
-    /** How many calls and operators of `[[inline]]` statements call a Cove function, a bound's among them. */
-    size_t _forced_calls = 0;
+    /** The `[[inline]]` statements, in the order checked, and those that call a Cove function, a bound's among them. */
+    std::vector<const Stmt *> _inline_statements;
+    std::unordered_set<const Stmt *> _inlining;
+
+    /** The `[[inline]]` statements with a format that each copy judges, as it may call an `as_str`: whether one has. */
+    std::unordered_map<const Stmt *, bool> _judged;
 
     /** The type of each prefix of a character constant in each module, as libclang gives it (prefixed_character_type). */
     std::map<std::pair<const Module *, std::string>, const SemType *> _prefixed_types;

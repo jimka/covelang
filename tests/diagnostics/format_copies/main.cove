@@ -1,7 +1,8 @@
 // A format whose arguments depend on a type parameter is judged in each copy (spec 7.6, 8.4).
 import c "bits.h";
 import std::io;
-import std::string { Str };
+import std::ops;
+import std::string { AsStr, Str, String };
 
 /** Right for an int only. */
 void show<T>(T x) {
@@ -39,6 +40,32 @@ void padded<T>(T x, struct bits *b) {
     io::printf("%*d %d\n", b.wide, 1, x);
 }
 
+/** Right for a C string only, as one length goes to both branches. */
+void branches<T>(T x, int i) {
+    io::printf(i ? "%s" : "%.2s", x);
+}
+
+struct Bare {
+    int value;
+}
+
+struct Label<T> {
+    T value;
+}
+
+/** Of a Label of a type with `==` only. */
+impl<T: ops::Eq> AsStr for Label<T> {
+    Str as_str() const {
+        return "label";
+    }
+}
+
+/** Right for a text of any kind, and wrong for a Label of a type without `==`. */
+void labelled<T>(T x, Label<T> label) {
+    (void)x;
+    io::printf("%s\n", label);
+}
+
 struct Box<T> {
     T value;
 }
@@ -50,7 +77,7 @@ impl<T> Box<T> {
     }
 }
 
-void of_str(Str s, char *text, struct bits *b) {
+void of_str(Str s, String owned, char *text, struct bits *b) {
     at_line(1);
     mixed(1, b);
     mixed(s, b);
@@ -59,10 +86,22 @@ void of_str(Str s, char *text, struct bits *b) {
     show(1);
     show(s);
     place(&s);
+    branches(s, 1);
+    branches(owned, 1);
+    branches<const char *>("text", 1);
     Box<char *> named = { text };
     named.print();
     Box<Str> text_of = { s };
     text_of.print();
+    labelled(1, (Label<int>){ 1 });
+    labelled((Bare){ 1 }, (Label<Bare>){ { 1 } });
+    Box<Label<int>> label_of = { { 1 } };
+    label_of.print();
+    Box<Label<Bare>> bare_of = { { { 1 } } };
+    bare_of.print();
+    show(label_of.value);
+    Box<String> owned_of = { owned };
+    owned_of.print();
     Box<float> number = { 1.0f };
     number.print();
 }

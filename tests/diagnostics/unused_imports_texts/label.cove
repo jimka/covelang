@@ -1,0 +1,12 @@
+import std::ops;
+import std::string { AsStr, Str };
+
+struct Label<T> {
+    T value;
+}
+
+impl<T: ops::Eq> AsStr for Label<T> {
+    Str as_str() const {
+        return "label";
+    }
+}

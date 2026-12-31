@@ -1,11 +1,21 @@
-main.cove:24:24: error: '%d' takes 'int', but this argument has type 'long' (spec 7.6)
-main.cove:54:5: error: 'main::at_line<int>' cannot be copied: it has a call that does not fit its format: '%s' takes 'char *', but this argument has type 'int' (spec 7.6)
-main.cove:13:15: note: 'main::at_line<int>' formats its arguments here
-main.cove:56:5: error: 'main::mixed<struct Str>' cannot be copied: it has a call that does not fit its format: '%d' takes 'int', but this argument has type 'struct Str' (spec 7.6)
-main.cove:34:15: note: 'main::mixed<struct Str>' formats its arguments here
-main.cove:58:5: error: 'main::padded<struct Str>' cannot be copied: it has a call that does not fit its format: '%d' takes 'int', but this argument has type 'struct Str' (spec 7.6)
-main.cove:39:15: note: 'main::padded<struct Str>' formats its arguments here
-main.cove:60:5: error: 'main::show<struct Str>' cannot be copied: it has a call that does not fit its format: '%d' takes 'int', but this argument has type 'struct Str' (spec 7.6)
-main.cove:8:15: note: 'main::show<struct Str>' formats its arguments here
-main.cove:67:12: error: 'Box<float>::print' cannot be copied: it has a call that does not fit its format: '%s' takes 'char *', but this argument has type 'float' (spec 7.6)
-main.cove:49:19: note: 'Box<float>::print' formats its arguments here
+main.cove:25:24: error: '%d' takes 'int', but this argument has type 'long' (spec 7.6)
+main.cove:81:5: error: 'main::at_line<int>' cannot be copied: it has a call that does not fit its format: '%s' takes 'char *', but this argument has type 'int' (spec 7.6)
+main.cove:14:15: note: 'main::at_line<int>' formats its arguments here
+main.cove:83:5: error: 'main::mixed<struct Str>' cannot be copied: it has a call that does not fit its format: '%d' takes 'int', but this argument has type 'struct Str' (spec 7.6)
+main.cove:35:15: note: 'main::mixed<struct Str>' formats its arguments here
+main.cove:85:5: error: 'main::padded<struct Str>' cannot be copied: it has a call that does not fit its format: '%d' takes 'int', but this argument has type 'struct Str' (spec 7.6)
+main.cove:40:15: note: 'main::padded<struct Str>' formats its arguments here
+main.cove:87:5: error: 'main::show<struct Str>' cannot be copied: it has a call that does not fit its format: '%d' takes 'int', but this argument has type 'struct Str' (spec 7.6)
+main.cove:9:15: note: 'main::show<struct Str>' formats its arguments here
+main.cove:89:5: error: 'main::branches<struct Str>' cannot be copied: it has a call that does not fit its format: '%.2s' prints another length of this argument than another branch of the format does; write a call for each (spec 7.6)
+main.cove:45:15: note: 'main::branches<struct Str>' formats its arguments here
+main.cove:90:5: error: 'main::branches<struct String>' cannot be copied: it has a call that does not fit its format: '%.2s' prints another length of this argument than another branch of the format does; write a call for each (spec 7.6)
+main.cove:45:15: note: 'main::branches<struct String>' formats its arguments here
+main.cove:97:5: error: 'main::labelled<struct Bare>' cannot be copied: it has a call that does not fit its format: '%s' takes 'char *', but this argument has type 'struct Label<struct Bare>' (spec 7.6)
+main.cove:66:15: note: 'main::labelled<struct Bare>' formats its arguments here
+main.cove:101:13: error: 'Box<struct Label<struct Bare>>::print' cannot be copied: it has a call that does not fit its format: '%s' takes 'char *', but this argument has type 'struct Label<struct Bare>' (spec 7.6)
+main.cove:76:19: note: 'Box<struct Label<struct Bare>>::print' formats its arguments here
+main.cove:102:5: error: 'main::show<struct Label<int>>' cannot be copied: it has a call that does not fit its format: '%d' takes 'int', but this argument has type 'struct Label<int>' (spec 7.6)
+main.cove:9:15: note: 'main::show<struct Label<int>>' formats its arguments here
+main.cove:106:12: error: 'Box<float>::print' cannot be copied: it has a call that does not fit its format: '%s' takes 'char *', but this argument has type 'float' (spec 7.6)
+main.cove:76:19: note: 'Box<float>::print' formats its arguments here

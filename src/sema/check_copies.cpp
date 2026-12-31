@@ -110,6 +110,7 @@ std::string Checker::broken_need(const CopyNeed &need, const Substitution &subst
 
     if (need.format.call != nullptr) {
         auto findings = format_findings({need.format});
+        _judged[need.format.place.inlined] = true;
 
         return findings.empty() ? "" : "has a call that does not fit its format: " + findings.front().second;
     }

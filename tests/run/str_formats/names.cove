@@ -1,0 +1,48 @@
+// String types of a user's own, each with an impl of std::string's `AsStr`, and what makes them.
+import std::ops;
+import std::string { AsStr, Str };
+
+struct Name {
+    Str text;
+}
+
+impl AsStr for Name {
+    Str as_str() const {
+        return self.text;
+    }
+}
+
+impl ops::Eq for Name {
+    bool equals(const Name *other) const {
+        return self.text == other.text;
+    }
+}
+
+struct Label<T> {
+    T value;
+    Str text;
+}
+
+/** Of a generic type, whose `as_str` is copied, and with a bound of its own. */
+impl<T: ops::Eq> AsStr for Label<T> {
+    Str as_str() const {
+        return self.text;
+    }
+}
+
+impl AsStr for float<4> {
+    Str as_str() const {
+        return self.x > 0.0f ? "lanes" : "zero";
+    }
+}
+
+/** As `%s` takes a C string as it is, no format calls this one. */
+impl AsStr for const char * {
+    Str as_str() const {
+        return "wrong";
+    }
+}
+
+Label<T> labelled<T>(T value, Str text) {
+    return (Label<T>){ value, text };
+}

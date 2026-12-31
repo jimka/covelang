@@ -1,0 +1,8 @@
+// A module that gets a String from another one and never imports std::string: std::io, which exports std::string's `Str`,
+// has its impls in scope (spec 3.5).
+import owned;
+import std::io;
+
+void show_unimported(int *calls) {
+    io::printf("unimported %s %.2s\n", owned::make_owned(calls), owned::make_owned(calls));
+}

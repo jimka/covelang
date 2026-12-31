@@ -22,6 +22,7 @@ namespace {
  */
 struct CopyUse {
     const Expr *call = nullptr;
+    const Expr *text = nullptr;  // the argument whose `text_view` the call is, made where a `%s` takes it (spec 7.6)
     const NamePath *name = nullptr;
     const SemType *type = nullptr;
 
@@ -231,6 +232,12 @@ private:
 
         for (const Expr *arg : expr.args) {
             this->expr(arg);
+
+            // In a generic body, known only once a copy is judged (check_formats.cpp).
+            if (const Expr *view = arg->rare->text_view) {
+                bool judged = !arg->rare->text_types.empty();
+                _uses.push_back({.call = view, .text = arg, .concrete = judged, .loc = arg->loc});
+            }
         }
 
         for (const Param *filled : expr.called->filled) {
@@ -628,6 +635,12 @@ private:
         const NamePath &name = site.call != nullptr ? called_name(*site.call) : *site.name;
         const Symbol *function = site.call != nullptr ? called_function(*site.call) : name.to.sym();
         std::vector<const SemType *> args = name.rare->head_type_arg_types;
+
+        const SemType *text = site.text != nullptr ? _types.substitute(site.text->sem, substitution) : nullptr;
+
+        if (site.text != nullptr && (is_std_str(text) || !site.text->rare->text_types.contains(text))) {
+            return std::nullopt;
+        }
 
         if (!std::ranges::all_of(name.type_arg_types, is_known) || !std::ranges::all_of(args, is_known)) {
             return std::nullopt;

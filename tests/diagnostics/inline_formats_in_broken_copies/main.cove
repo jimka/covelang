@@ -1,0 +1,66 @@
+// Where a copy is an error, or is never judged, an `[[inline]]` statement of a generic that may inline the `as_str` of a
+// text gets no error of its own (spec 7.5, 7.6), as Cove cannot tell; one outside a generic still does.
+import c "stdio.h";
+import std::string { AsStr, Str };
+
+struct Name {
+    Str text;
+}
+
+impl AsStr for Name {
+    Str as_str() const {
+        return self.text;
+    }
+}
+
+void same_argument<T>(T x) {
+    [[inline]] (void)(printf("%d\n", x) + printf("%s\n", x));
+}
+
+void same_statement<T, U>(T x, U y) {
+    [[inline]] (void)(printf("%d\n", x) + printf("%s\n", y));
+}
+
+void other_statement<T, U>(T x, U y) {
+    (void)printf("%d\n", x);
+    [[inline]] (void)printf("%s\n", y);
+}
+
+void no_text<T, U>(T x, U y) {
+    [[inline]] (void)(printf("%d\n", x) + printf("%s\n", y));
+}
+
+struct Box<T> {
+    T *value;
+}
+
+void grow<T>(T x) {
+    Box<T> b = { &x };
+    grow(b);
+}
+
+void show<T>(T x) {
+    [[inline]] (void)printf("%s\n", x);
+}
+
+/** The copies of `grow` do not end, so that of `show` for a `Name` is not reached. */
+void both<T>(T x) {
+    grow(x);
+    show(x);
+}
+
+int main() {
+    Name n = { "name" };
+    same_argument(n);
+    same_statement(1, "x");
+    same_statement("wrong", n);
+    other_statement(1, "x");
+    other_statement("wrong", n);
+    no_text(1, 2);
+    show("x");
+    both(n);
+    show(n.nope);
+    [[inline]] (void)printf("%d\n", 1);
+
+    return 0;
+}

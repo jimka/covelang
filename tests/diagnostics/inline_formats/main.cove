@@ -1,0 +1,60 @@
+// An `[[inline]]` statement with a format inlines the `as_str` of a text under a `%s` (spec 7.5, 7.6), and one whose
+// format takes no such text inlines nothing. In a generic, its copies tell, and without one Cove cannot.
+import c "stdio.h";
+import std::string { AsStr, Str };
+
+struct Name {
+    Str text;
+}
+
+impl AsStr for Name {
+    Str as_str() const {
+        return self.text;
+    }
+}
+
+int id(int x) {
+    return x;
+}
+
+void number<T>(T x) {
+    [[inline]] (void)printf("%d\n", x);
+}
+
+/** Copied for a text and for a C string. */
+void text<T>(T x) {
+    [[inline]] (void)printf("%s\n", x);
+}
+
+/** A `Str` and a C string go under `%s` without a call. */
+void no_call<T>(T x) {
+    [[inline]] (void)printf("%s\n", x);
+}
+
+void other_call<T>(T x) {
+    [[inline]] (void)printf("%d %d\n", x, id(1));
+}
+
+void two<T>(T x) {
+    [[inline]] (void)(printf("%d\n", x) + printf("%s\n", (Name){ "two" }));
+}
+
+void never_copied<T>(T x) {
+    [[inline]] (void)printf("%d\n", x);
+}
+
+int main() {
+    Name n = { "name" };
+    [[inline]] (void)printf("%s\n", n);
+    [[inline]] (void)printf("%d\n", 1);
+    [[inline]] (void)printf("%s\n", n.text);
+    number(1);
+    text(n);
+    text<const char *>("text");
+    no_call(n.text);
+    no_call<const char *>("text");
+    other_call(1);
+    two(1);
+
+    return 0;
+}

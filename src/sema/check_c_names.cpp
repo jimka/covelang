@@ -307,7 +307,7 @@ void Checker::check_other_tags() {
 void Checker::check_method_names() {
     std::set<uint32_t> captured;  // the offsets of the declarations a deferred call's error names
 
-    for (const auto &[call, module, defers] : _method_calls) {
+    for (const auto &[call, place] : _method_calls) {
         std::set<const Symbol *> functions;  // what it calls, in each copy for a bound's
 
         if (call->called->callee.kind == Callee::Kind::Method) {
@@ -326,15 +326,15 @@ void Checker::check_method_names() {
             bool copy = call->always_inline || function == nullptr || function->is_exported_inline();
             auto named = [&](const Ident &name) { return !copy && name.name == function->c_name; };
 
-            for (const auto &[name, end] : module->hiding_locals) {
+            for (const auto &[name, end] : place.module->hiding_locals) {
                 if (named(name) && name.loc.offset < loc.offset && loc.offset < end) {
                     error(loc, hidden_c_name_message(function->name, name.name, name.loc.line()));
                 }
             }
 
-            for (const MacroDefer &defer : module->macro_defers) {
+            for (const MacroDefer &defer : place.module->macro_defers) {
                 for (const auto &[name, tag] : defer.later) {
-                    if (named(name) && !tag && std::ranges::count(defers, defer.stmt) != 0 &&
+                    if (named(name) && !tag && std::ranges::count(place.deferred_in, defer.stmt) != 0 &&
                         captured.insert(name.loc.offset).second) {
                         error(name.loc, capture_message(name.name, defer.stmt->loc.line(),
                                                         " through '" + function->name + "'"));
