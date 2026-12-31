@@ -60,7 +60,7 @@ Of plan `std-protobuf-wire`, not the user's, and open to change:
 
 - `items` is a generated catalog of 2,000 messages, 98,875 bytes. The tile is a map tile of 1 MB.
 - For one small message, making the reader and `finish()` count. protozero has neither a kept error nor levels, and throws an exception instead. There was no target.
-- `docs/performance/results.md` has no rows for Protocol Buffers until the next full `make bench-compare`.
+- `docs/performance/results.md` has a later run's figures, of 2027-01-01 on the merged code: 1.5, 1.6, 2.7, 0.72, 2.9 and 1.7, in the table's order.
 
 ## Known gaps
 

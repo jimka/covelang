@@ -53,22 +53,22 @@ in their texts may differ from what it means.
 **UTF-8 is checked.** All 897 INI files that were looked at on one machine were UTF-8. The check runs once, before the
 first step, and takes about a seventh of the time. `.utf8 = false` is for the old files that are not.
 
-**Cost.** These figures are from `bench/compare` on 2026-12-31, on a Ryzen 9 7900, with clang 20 and no target flags, in
+**Cost.** These figures are from `bench/compare` on 2027-01-01, on a Ryzen 9 7900, with clang 20 and no target flags, in
 GB of text a second. `php.ini-development` is PHP's configuration, 70 KB and mostly comments. `vim.desktop` is Vim's
 desktop entry, 6 KB. `settings` is 4 MB of random sections with values of up to ten words, and `short` 4 MB with entries
 such as `k7=512`. The small C library inih calls a function for each entry. It is set here to read the same dialect.
 
 | | php.ini-development | vim.desktop | settings | short |
 | --- | --- | --- | --- | --- |
-| `Reader` | 8.6 | 4.4 | 2.1 | 1.0 |
-| inih | 1.1 | 0.95 | 0.61 | 0.36 |
+| `Reader` | 9.5 | 5.0 | 2.3 | 1.2 |
+| inih | 1.4 | 1.1 | 0.66 | 0.37 |
 
 - The reader compares 64 bytes at once, and keeps a bit for each that is a line end and one for each `=`. The end of a
   name or a value is then the next bit. With a search of its own for each name and value, a trial of the reader ran at
   0.44 to 0.75 of this speed.
 - inih copies each line, and checks no UTF-8.
-- With `.inline_comments`, `.quotes` or `.backslashes` each value is read a second time. `.inline_comments` also reads each
-  name again. With `";"`, `php.ini-development` takes a tenth longer, and `settings` and `short` more than twice as
+- With `.inline_comments`, `.quotes` or `.backslashes` each value is read a second time. `.inline_comments` also reads
+  each name again. With `";"`, `php.ini-development` takes a tenth longer, and `settings` and `short` more than twice as
   long.
 
 A reader is 128 bytes. It stores nothing else, so no file can make it slow or large.

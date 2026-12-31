@@ -363,8 +363,8 @@ Lines are counted at line feeds. A file whose lines end in carriage returns alon
 
 ## Speed
 
-The reader finds the line ends and `=` of 64 bytes at once. On the texts that std is measured with, it reads 1.0 to 8.6
-GB a second, 2.9 to 7.7 times as fast as inih, a small C library. [The rationale](../rationale/ini.md) has the table. A
+The reader finds the line ends and `=` of 64 bytes at once. On the texts that std is measured with, it reads 1.2 to 9.5
+GB a second, 3.2 to 6.7 times as fast as inih, a small C library. [The rationale](../rationale/ini.md) has the table. A
 file with a million equal names costs no more than any other of its size, since the reader stores nothing.
 
 ## Writing a file

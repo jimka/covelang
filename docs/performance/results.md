@@ -39,6 +39,11 @@
   expat 2.6.1 (Ubuntu's library) and the crates csv 1.4.0, quick-xml 0.41.0, serde_json 1.0.151 and toml 1.1.5. The
   ratios of the three passes lay within 10% of each other in 504 of 528 cases. Of the other 24, 13 are in `toml
   parse`.
+- The `ini` and `protobuf` rows come from another run of three passes, on 2027-01-01 at commit b3c1502fa, treated the
+  same way, with the same machine and tools: inih at 611ab51f (compiled by clang at -O2 with the run's flags) and
+  protozero 1.8.2 (headers). The ratios of the three passes lay within 10% of each other but for `protobuf read, packed
+  varints` and `protobuf write, items`, once each. The `json` works, timed again in the same run, read as in the table
+  but for the noise.
 - `parse_double` was timed again on 2026-12-31. In a program that calls it once it takes the time in the table. The
   whole benchmark now also reads JSON, which calls it from a second place, so clang no longer copies it into its caller
   there, and it takes 10% longer.
@@ -229,6 +234,10 @@ default
 | Heap hold 100000 pairs | priority_queue (C++) | 34949796.00 ±0.9% | 34589784.00 ±1.5% | 34725178.00 ±2.3% | 66083742.00 ±0.8% | – | 1.89 | 1.9 | 1.92 | – |
 | Heap hold 100000 pairs | BinaryHeap (Rust) | 37553159.00 ±1.3% | 36609115.00 ±1.1% | 36546485.00 ±0.4% | 56161192.00 ±1.2% | 55422289.00 ±0.9% | 1.5 | 1.51 | 1.52 | 1.5 |
 | Heap hold 100000 pairs | PriorityQueue (Zig) | 37195395.00 ±1.0% | 36166424.00 ±1.0% | 36758469.00 ±1.2% | 65036093.00 ±0.7% | – | 1.75 | 1.77 | 1.75 | – |
+| ini read, php.ini-development | inih (C) | 7365.50 ±0.9% | 7319.14 ±0.2% | 7307.55 ±0.7% | 49317.27 ±0.9% | – | 6.7 | 6.6 | 6.85 | – |
+| ini read, vim.desktop | inih (C) | 1138.21 ±1.9% | 1134.36 ±1.3% | 1166.55 ±1.5% | 5208.31 ±1.6% | – | 4.58 | 4.56 | 5.16 | – |
+| ini read, settings | inih (C) | 1770479.25 ±1.1% | 1763226.12 ±0.8% | 1760330.62 ±0.4% | 6059666.50 ±1.5% | – | 3.42 | 3.44 | 3.52 | – |
+| ini read, short | inih (C) | 3376210.25 ±0.5% | 3278833.00 ±0.9% | 3293534.75 ±1.2% | 10689123.00 ±0.4% | – | 3.17 | 3.27 | 3.43 | – |
 | FileWriter, 8 writes a line | BufWriter::write_all (Rust) | 11.40 ±2.1% | 11.74 ±4.0% | 12.20 ±1.9% | 11.23 ±2.5% | 11.80 ±1.9% | 0.985 | 1.01 | 0.991 | 1.05 |
 | FileWriter, 8 writes a line | std::ofstream << (C++) | 11.29 ±0.6% | 12.37 ±1.4% | 12.22 ±2.6% | 61.67 ±3.1% | – | 5.46 | 5.29 | 5.26 | – |
 | FileWriter, 8 writes a line | fwrite per piece (C) | 11.36 ±0.9% | 12.31 ±3.8% | 12.33 ±3.1% | 42.09 ±2.1% | – | 3.71 | 3.65 | 3.58 | – |
@@ -565,6 +574,12 @@ default
 | spawn and join | std::thread (C++) | 72325.11 ±3.3% | 75546.01 ±6.3% | 71760.42 ±2.5% | 72818.09 ±3.1% | – | 1.01 | 1.02 | 1.01 | – |
 | spawn and join | std::thread::spawn (Rust) | 71561.35 ±1.8% | 74246.34 ±3.5% | 71788.09 ±2.3% | 73294.66 ±2.3% | 75099.24 ±1.2% | 1.02 | 1.05 | 1.03 | 1.02 |
 | spawn and join | std.Thread.spawn (Zig) | 72238.97 ±2.5% | 73649.11 ±3.5% | 70962.34 ±2.0% | 73290.10 ±1.8% | – | 1.01 | 1.01 | 1.03 | – |
+| protobuf read, items | protozero (C++) | 73352.82 ±2.4% | 70434.88 ±1.5% | 71748.43 ±1.6% | 109506.03 ±1.5% | – | 1.49 | 1.5 | 1.51 | – |
+| protobuf read, a map tile | protozero (C++) | 1226400.06 ±0.2% | 1248358.50 ±1.7% | 1250969.62 ±0.2% | 1924004.38 ±0.2% | – | 1.57 | 1.54 | 1.47 | – |
+| protobuf read, packed varints | protozero (C++) | 57953.59 ±8.5% | 55858.41 ±1.7% | 55049.54 ±3.5% | 155019.32 ±1.3% | – | 2.67 | 2.72 | 2.86 | – |
+| protobuf read, one item | protozero (C++) | 27.13 ±1.3% | 26.23 ±0.2% | 26.41 ±0.5% | 19.53 ±1.9% | – | 0.72 | 0.73 | 0.752 | – |
+| protobuf write, items | protozero (C++) | 45853.45 ±2.2% | 44107.12 ±1.4% | 47955.73 ±1.7% | 133779.81 ±0.8% | – | 2.92 | 3.05 | 2.75 | – |
+| protobuf copy, a map tile | protozero (C++) | 1933621.50 ±1.3% | 1819122.75 ±0.5% | 1991605.62 ±1.5% | 3291975.25 ±1.1% | – | 1.7 | 1.84 | 1.64 | – |
 | Rng::bits 4096 | PCG64 DXSM (C) | 2421.13 ±3.3% | 2439.27 ±3.0% | 2411.85 ±1.8% | 5390.35 ±1.9% | – | 2.23 | 2.19 | 2.19 | – |
 | Rng::bits 4096 | mt19937_64 (C++) | 2434.01 ±2.0% | 2427.03 ±1.4% | 2461.81 ±0.9% | 6897.80 ±2.5% | – | 2.83 | 3.21 | 3.51 | – |
 | Rng::bits 4096 | SmallRng next_u64 (Rust) | 2409.50 ±1.8% | 2447.51 ±3.3% | 2455.37 ±1.3% | 2475.43 ±1.8% | 2541.44 ±0.7% | 1.03 | 1.04 | 1.03 | 0.995 |
@@ -836,6 +851,10 @@ x86-64-v3
 | Heap hold 100000 pairs | priority_queue (C++) | 35653833.00 ±1.9% | 35327946.00 ±1.0% | 35027125.00 ±1.4% | 66983897.00 ±1.3% | – | 1.88 | 1.85 | 1.87 | – |
 | Heap hold 100000 pairs | BinaryHeap (Rust) | 37750672.00 ±1.0% | 37780045.00 ±1.2% | 36983017.00 ±1.2% | 55018461.00 ±0.7% | 54881533.00 ±1.7% | 1.46 | 1.45 | 1.47 | 1.46 |
 | Heap hold 100000 pairs | PriorityQueue (Zig) | 37648420.00 ±0.6% | 37438769.00 ±0.9% | 38123245.00 ±1.1% | 64810612.00 ±0.3% | – | 1.72 | 1.69 | 1.73 | – |
+| ini read, php.ini-development | inih (C) | 6720.98 ±1.0% | 6915.98 ±3.0% | 6762.21 ±1.2% | 47135.45 ±1.5% | – | 7.01 | 7.24 | 7.09 | – |
+| ini read, vim.desktop | inih (C) | 1113.16 ±0.6% | 1108.46 ±0.6% | 1149.14 ±1.8% | 5130.06 ±0.4% | – | 4.61 | 4.58 | 4.47 | – |
+| ini read, settings | inih (C) | 1770944.88 ±0.7% | 1777720.12 ±1.9% | 1806431.00 ±2.5% | 5905804.50 ±0.3% | – | 3.33 | 3.33 | 3.28 | – |
+| ini read, short | inih (C) | 3646603.50 ±1.3% | 3640011.50 ±1.0% | 3634630.25 ±1.1% | 10449508.00 ±0.5% | – | 2.87 | 2.9 | 2.86 | – |
 | FileWriter, 8 writes a line | BufWriter::write_all (Rust) | 11.91 ±1.2% | 12.47 ±2.1% | 12.10 ±1.6% | 12.03 ±2.7% | 12.53 ±0.7% | 1.01 | 0.992 | 1.01 | 1.02 |
 | FileWriter, 8 writes a line | std::ofstream << (C++) | 11.52 ±3.2% | 12.38 ±3.0% | 12.12 ±2.1% | 62.93 ±1.4% | – | 5.46 | 5.16 | 5.51 | – |
 | FileWriter, 8 writes a line | fwrite per piece (C) | 11.97 ±5.1% | 12.42 ±2.8% | 12.11 ±0.8% | 43.54 ±3.0% | – | 3.64 | 3.51 | 3.71 | – |
@@ -1172,6 +1191,12 @@ x86-64-v3
 | spawn and join | std::thread (C++) | 76435.62 ±3.2% | 73006.39 ±2.6% | 74328.41 ±4.5% | 76857.03 ±3.1% | – | 1.01 | 1.02 | 0.99 | – |
 | spawn and join | std::thread::spawn (Rust) | 71985.26 ±2.2% | 75155.38 ±2.9% | 74689.05 ±2.0% | 73133.21 ±1.4% | 72526.95 ±5.3% | 1.02 | 1.03 | 1.02 | 1 |
 | spawn and join | std.Thread.spawn (Zig) | 70629.73 ±1.6% | 74246.32 ±1.7% | 75163.43 ±1.7% | 72631.23 ±1.8% | – | 1.03 | 1.03 | 1.02 | – |
+| protobuf read, items | protozero (C++) | 68416.40 ±1.8% | 69761.92 ±4.1% | 69333.66 ±3.4% | 111781.66 ±1.6% | – | 1.63 | 1.59 | 1.6 | – |
+| protobuf read, a map tile | protozero (C++) | 1238228.12 ±3.0% | 1246318.94 ±1.2% | 1258862.00 ±0.9% | 1965186.12 ±2.0% | – | 1.59 | 1.47 | 1.56 | – |
+| protobuf read, packed varints | protozero (C++) | 56406.27 ±3.8% | 91001.84 ±2.2% | 58531.49 ±2.7% | 160708.42 ±2.0% | – | 2.85 | 1.69 | 2.74 | – |
+| protobuf read, one item | protozero (C++) | 25.87 ±0.5% | 27.07 ±0.8% | 25.70 ±1.1% | 19.26 ±0.4% | – | 0.745 | 0.719 | 0.75 | – |
+| protobuf write, items | protozero (C++) | 45090.43 ±2.8% | 43030.56 ±2.7% | 47741.16 ±3.4% | 131754.90 ±2.2% | – | 2.92 | 2.98 | 2.69 | – |
+| protobuf copy, a map tile | protozero (C++) | 1968711.50 ±2.2% | 1805185.25 ±1.9% | 1932250.38 ±1.1% | 3351520.50 ±1.6% | – | 1.7 | 1.8 | 1.73 | – |
 | Rng::bits 4096 | PCG64 DXSM (C) | 2800.95 ±2.0% | 2537.03 ±3.7% | 3247.71 ±2.4% | 4620.97 ±2.2% | – | 1.65 | 1.84 | 1.45 | – |
 | Rng::bits 4096 | mt19937_64 (C++) | 2841.04 ±2.9% | 2448.09 ±1.8% | 3206.56 ±1.0% | 5617.94 ±2.9% | – | 1.98 | 2.57 | 2.46 | – |
 | Rng::bits 4096 | SmallRng next_u64 (Rust) | 2814.80 ±2.6% | 2400.18 ±0.6% | 3260.60 ±1.4% | 3252.88 ±2.0% | 2503.57 ±3.2% | 1.16 | 1.33 | 0.987 | 0.999 |

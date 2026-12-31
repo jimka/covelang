@@ -35,20 +35,20 @@ to 4 bytes. There are faster ways. One computes all sizes first, and one writes 
 whole message at once, or its fields in reverse. Generated code has that, and a program that calls `write_int32` does
 not.
 
-**Cost.** These times are from `bench/compare` on 2026-12-31, on a Ryzen 9 7900, with clang 20 and no target flags. The
+**Cost.** These times are from `bench/compare` on 2027-01-01, on a Ryzen 9 7900, with clang 20 and no target flags. The
 items are a generated catalog of 2,000 messages, 99 KB. The map tile is a file of 1 MB. protozero is a C++ library that
 also reads and writes without a schema.
 
 | Work | `std::protobuf` | protozero | Ratio |
 | --- | --- | --- | --- |
-| read the items | 95 µs | 121 µs | 1.3 |
-| read the map tile | 1.29 ms | 1.99 ms | 1.5 |
-| read 20,000 packed varints | 97 µs | 162 µs | 1.7 |
-| read one item alone | 28 ns | 20 ns | 0.7 |
-| write the items | 53 µs | 139 µs | 2.7 |
-| copy the map tile, field by field | 2.06 ms | 3.53 ms | 1.7 |
+| read the items | 73 µs | 110 µs | 1.5 |
+| read the map tile | 1.23 ms | 1.92 ms | 1.6 |
+| read 20,000 packed varints | 58 µs | 155 µs | 2.7 |
+| read one item alone | 27 ns | 20 ns | 0.7 |
+| write the items | 46 µs | 134 µs | 2.9 |
+| copy the map tile, field by field | 1.93 ms | 3.29 ms | 1.7 |
 
-- Each time and each ratio is the middle of seven rounds, so a ratio need not be the quotient of its row.
+- Each time and each ratio is from the pass with the middle ratio, of three.
 - Most tags, lengths and numbers fit in one byte, so a varint of one byte has a path of its own.
 - The reader's functions are always inlined, so most of each folds away in the program's loop.
 - Making a reader and calling `finish()` has a price that a single small message shows. protozero has no kept error. It
