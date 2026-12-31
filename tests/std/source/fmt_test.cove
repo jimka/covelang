@@ -1537,3 +1537,31 @@ static void check_in_workers(uint64_t count, uint64_t (*bits_of)(uint64_t i), bo
     test::expect_abort("fmt_test.cove:1538: the buffer has length 16 and needs at least 32");
     (void)fmt::format_float(out, 1);
 }
+
+enum : uint64_t { DECIMAL_PAIRS = 100000 };    // the pairs decimal_to_double is checked on, 100 of each power of ten
+
+[[test]] void decimal_to_double_matches_strtod() {
+    char text[64];    // 20 digits, `e` and an exponent of up to 4 characters fit many times over
+
+    for (uint64_t i = 0; i < DECIMAL_PAIRS; i++) {
+        uint64_t bits = random_bits(2 * i);
+        // 1 to 19 digits, so below 10^19, and exponents 100 past both ends of a double's range.
+        uint64_t digits = random_bits(2 * i + 1) % fmt::POWERS_OF_TEN[1 + bits % 19];
+        int64_t exponent = (int64_t)(bits / 19 % 900) - 450;
+        snprintf(text, sizeof(text), "%llue%lld", (unsigned long long)digits, (long long)exponent);
+        test::checkf(bits_of_double(fmt::decimal_to_double(digits, exponent)) == bits_of_double(strtod(text, nullptr)),
+                     "%s", text);
+    }
+}
+
+[[test]] void decimal_to_double_at_the_ends() {
+    test::equal<uint64_t>(bits_of_double(fmt::decimal_to_double(0, 0)), 0);
+    test::equal<uint64_t>(bits_of_double(fmt::decimal_to_double(0, INT64_MAX)), 0);
+    test::equal<uint64_t>(bits_of_double(fmt::decimal_to_double(1, INT64_MIN)), 0);
+    test::equal<uint64_t>(bits_of_double(fmt::decimal_to_double(5, -324)), 1);    // the smallest subnormal
+    test::check(isinf(fmt::decimal_to_double(1, 309)));
+    test::check(isinf(fmt::decimal_to_double(1, INT64_MAX)));
+    test::check(fmt::decimal_to_double(17976931348623157, 292) == DBL_MAX);
+    test::check(fmt::decimal_to_double(9007199254740993, 0) == 9007199254740992.0);    // halfway, to even
+    test::check(fmt::decimal_to_double(9999999999999999999u, 0) == 1e19);
+}

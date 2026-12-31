@@ -1808,7 +1808,8 @@ impl Writer {
 // Numbers from text. Each parser reads a whole Str, so anything after the number is an error, and returns the value,
 // then an Error: success, error::INVALID_NUMBER for a text that is not a number, or error::OUT_OF_RANGE for a number
 // the type cannot hold; the integer parsers give error::INVALID_RADIX for a base outside 2 to 36. The integers are
-// Cove's own code, but for base 10's eight-digit step, fast_float's `is_eight_digits` and `parse_eight_digits` below.
+// Cove's own code, but for base 10's eight-digit step, fast_float's: `_is_eight_digits` and `_parse_eight_digits`
+// below, which std::json's numbers use too.
 
 /**
  * Reads a character as a digit of a base up to 36, the letters in either case.
@@ -1843,7 +1844,7 @@ static inline uint32_t digit_value(char c) {
  *
  * See: ported from fast_float's `read8_to_u64`.
  */
-static inline uint64_t read_eight(const char *p) {
+inline uint64_t _read_eight(const char *p) {
     uint64_t v;
     memcpy(&v, p, sizeof(v));    // little-endian, which this module's static_assert requires
 
@@ -1864,7 +1865,7 @@ static inline uint64_t read_eight(const char *p) {
  *
  * See: ported from fast_float's `is_made_of_eight_digits_fast`.
  */
-static inline bool is_eight_digits(uint64_t v) {
+inline bool _is_eight_digits(uint64_t v) {
     // credit @aqrit: adding 0x46 carries a byte above '9' into its top bit, subtracting 0x30 borrows one below '0'.
     return (((v + 0x4646464646464646) | (v - 0x3030303030303030)) & 0x8080808080808080) == 0;
 }
@@ -1883,7 +1884,7 @@ static inline bool is_eight_digits(uint64_t v) {
  *
  * See: ported from fast_float's `parse_eight_digits_unrolled`.
  */
-static inline uint32_t parse_eight_digits(uint64_t v) {
+inline uint32_t _parse_eight_digits(uint64_t v) {
     // credit @aqrit: digit pairs, then groups of four, then all eight, each step one multiply.
     uint64_t mask = 0x000000FF000000FF;    // the low byte of each 32-bit half
     uint64_t mul1 = 0x000F424000000064;    // 100 + (1000000 << 32)
@@ -1910,7 +1911,7 @@ static inline uint32_t parse_eight_digits(uint64_t v) {
  *
  * Cost:
  * O(n) in `text`'s bytes. Base 10 with 1 to 19 digits, which cannot pass `UINT64_MAX`, reads eight digits a step and
- * compares with `limit` once, at the end: `is_eight_digits` and `parse_eight_digits` per eight digits, then a test, a
+ * compares with `limit` once, at the end: `_is_eight_digits` and `_parse_eight_digits` per eight digits, then a test, a
  * multiply and an add per digit. Other bases and longer texts cost `digit_value`, a compare, a 64×64→128-bit
  * multiply-add and a compare with `limit` per digit.
  */
@@ -1923,8 +1924,8 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
         uint64_t value = 0;
         size_t i = 0;
 
-        for (; text.len - i >= 8 && is_eight_digits(read_eight(text.data + i)); i += 8) {    // 8: read_eight's bytes
-            value = value * 100000000 + parse_eight_digits(read_eight(text.data + i));       // 10^8: eight digits
+        for (; text.len - i >= 8 && _is_eight_digits(_read_eight(text.data + i)); i += 8) {    // 8: _read_eight's bytes
+            value = value * 100000000 + _parse_eight_digits(_read_eight(text.data + i));       // 10^8: eight digits
         }
 
         for (; i < text.len; i++) {
@@ -2153,8 +2154,8 @@ static void truncate_mantissa(_DecimalText *d) {
  *
  * Cost:
  * O(n) in `text`'s bytes: a test, a multiply and an add per digit, eight digits a step after the point while eight are
- * left, by `is_eight_digits` and `parse_eight_digits`. More than 19 digits add a second pass over the leading zeros and
- * the point and, for more than 19 significant digits, what `truncate_mantissa` costs.
+ * left, by `_is_eight_digits` and `_parse_eight_digits`. More than 19 digits add a second pass over the leading zeros
+ * and the point and, for more than 19 significant digits, what `truncate_mantissa` costs.
  *
  * See: ported from fast_float's `parse_number_string_impl`, its general format, with the integer part's loop unrolled
  * no more and the four-digit step left out.
@@ -2185,8 +2186,8 @@ static (_DecimalText, bool) scan_decimal(Str text) {
         p++;
         const char *before = p;
 
-        while (end - p >= 8 && is_eight_digits(read_eight(p))) {
-            i = i * 100000000 + parse_eight_digits(read_eight(p));    // 10^8: room for the eight digits
+        while (end - p >= 8 && _is_eight_digits(_read_eight(p))) {
+            i = i * 100000000 + _parse_eight_digits(_read_eight(p));    // 10^8: room for the eight digits
             p += 8;
         }
 
@@ -2510,14 +2511,14 @@ static int big_compare(const _Big *a, const _Big *b) {
  * - `bool`: whether a digit of `digits` is not 0.
  *
  * Cost:
- * O(n) in `digits`' bytes, up to the first that is not 0: eight at a time where it can, by `read_eight` and a compare,
+ * O(n) in `digits`' bytes, up to the first that is not 0: eight at a time where it can, by `_read_eight` and a compare,
  * then a compare per byte.
  */
 static bool has_nonzero_digit(Str digits) {
     size_t i = 0;
 
-    for (; digits.len - i >= 8; i += 8) {                           // 8: the bytes read_eight reads
-        if (read_eight(digits.data + i) != 0x3030303030303030) {    // eight '0' bytes
+    for (; digits.len - i >= 8; i += 8) {                            // 8: the bytes _read_eight reads
+        if (_read_eight(digits.data + i) != 0x3030303030303030) {    // eight '0' bytes
             return true;
         }
     }
@@ -2544,8 +2545,8 @@ static bool has_nonzero_digit(Str digits) {
  *
  * Cost:
  * Quadratic in `taken`: 19 digits per step into `n`, a `big_mul_add` over its limbs, which grow with them; eight at a
- * time where it can, by `parse_eight_digits`, else a multiply and an add per digit. Then what `has_nonzero_digit` costs
- * over the digits after them.
+ * time where it can, by `_parse_eight_digits`, else a multiply and an add per digit. Then what `has_nonzero_digit`
+ * costs over the digits after them.
  */
 static bool read_digits(_Big *n, const _DecimalText *d, size_t taken) {
     size_t from_integer = taken < d.integer.len ? taken : d.integer.len;
@@ -2559,7 +2560,7 @@ static bool read_digits(_Big *n, const _DecimalText *d, size_t taken) {
 
         while (p != end) {
             if (end - p >= 8 && chunk_len <= MAX_MANTISSA_DIGITS - 8) {
-                chunk = chunk * 100000000 + parse_eight_digits(read_eight(p));    // 10^8: room for the eight digits
+                chunk = chunk * 100000000 + _parse_eight_digits(_read_eight(p));    // 10^8: room for the eight digits
                 p += 8;
                 chunk_len += 8;
             } else {
@@ -2764,4 +2765,43 @@ static (uint64_t, Error) parse_bits(Str text, const _FloatFormat *f) {
     memcpy(&value, &narrow, sizeof(value));
 
     return value, e;
+}
+
+/**
+ * The double nearest to `digits` × 10^`exponent`, ties to even: the conversion of `parse_double` alone, for a parser
+ * that has checked its own grammar and collected the digits on the way.
+ *
+ * Parameters:
+ * - `digits`: the number's significant digits as an integer, below 10^19, which debug builds assert. A number with more
+ *   digits needs `parse_double`.
+ * - `exponent`: the power of ten of the last digit; any value.
+ *
+ * Returns:
+ * - `double`: the value; infinity when it is too large for a double, and 0 when it is too small.
+ *
+ * Cost:
+ * Two compares for a zero or an infinity, which the exponent alone decides; else a `clz`, a 64×64→128-bit multiply
+ * against the table of powers of ten, a second when the first's low bits are all ones, and a few shifts, adds and
+ * compares to round.
+ *
+ * Example:
+ * ```cove
+ * import std::fmt;
+ * import std::libc::assert;
+ *
+ * // "299.792" as a parser of its own format reads it: six digits, three of them after the point.
+ * double speed = fmt::decimal_to_double(299792, -3);
+ *
+ * assert(speed == 299.792);
+ * ```
+ */
+double decimal_to_double(uint64_t digits, int64_t exponent) {
+    assert(digits < POWERS_OF_TEN[MAX_MANTISSA_DIGITS]);    // debug builds only: Eisel-Lemire is exact up to 19 digits
+
+    uint64_t mantissa, int32_t power2 = eisel_lemire(exponent, digits, &DOUBLE_FORMAT);
+    uint64_t bits = mantissa | (uint64_t)power2 << DOUBLE_FORMAT.mantissa_bits;
+    double value;
+    memcpy(&value, &bits, sizeof(value));
+
+    return value;
 }
