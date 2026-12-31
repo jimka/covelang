@@ -22,6 +22,9 @@ enum {
     TIME_TEXT_STRIDE = 40,     // room for a time's RFC 3339 text and a null byte: time::BUFFER_SIZE
 };
 
+/** What each value of a JSON document adds to a sums loop's result, so that a missing one shows: a large odd number. */
+#define JSON_VALUE 0x9E3779B97F4A7C15u
+
 /** A heap work's record of 32 bytes, ordered by key alone. */
 typedef struct HeapRecord {
     int64_t key;
@@ -556,6 +559,21 @@ void *cxx_segmented_new(const Inputs *in);
 void cxx_segmented_free(void *sequence);
 void *rust_segmented_new(const Inputs *in);
 void rust_segmented_free(void *sequence);
+
+// The JSON works, on the document at in's text. The parse loops free each document and give the length of its root. The
+// sums loops parse once and write in result JSON_VALUE for each value plus the bits of each number as a double, a sum
+// that no order of an object's members changes, and in out_len the bytes of the keys and strings, decoded.
+void yyjson_parse(Inputs *in, size_t n);
+void yyjson_sums(Inputs *in, size_t n);
+void yyjson_fields(Inputs *in, size_t n);
+void yyjson_write_compact(Inputs *in, size_t n);
+void *yyjson_new(const Inputs *in);
+void yyjson_delete(void *doc);
+void rust_json_parse(Inputs *in, size_t n);
+void rust_json_sums(Inputs *in, size_t n);
+void zig_json_parse(Inputs *in, size_t n);
+void zig_json_sums(Inputs *in, size_t n);
+void keep_freed_memory(void);
 
 // Each side's sizeof(Inputs), which the same-answer tests compare.
 size_t cxx_inputs_size(void);

@@ -157,7 +157,7 @@ a failure whose reason is not known, such as one that left errno at 0
 INVALID_ENCODING = 4
 ```
 
-UTF-16 or UTF-32 input that is not well formed; [`std::text::simdutf`](text/simdutf.md) gives it
+malformed UTF-8, UTF-16 or UTF-32; std::json and [`std::text::simdutf`](text/simdutf.md) give it
 
 [lib/std/error.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L81)
 
@@ -267,9 +267,59 @@ a text that is not pairs of hexadecimal digits; [`std::encoding`](encoding.md) g
 INVALID_ESCAPE = 15
 ```
 
-a text with a damaged escape, such as a URL's `%zz`; [`std::encoding`](encoding.md) gives it
+an escape that does not exist or is damaged; std::json and [`std::encoding`](encoding.md) give it
 
 [lib/std/error.cove:92](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L92)
+
+## <a id="INVALID_SYNTAX"></a>`INVALID_SYNTAX`
+
+```cove
+INVALID_SYNTAX = 16
+```
+
+a byte that the grammar does not allow in its place; std::json gives it
+
+[lib/std/error.cove:93](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L93)
+
+## <a id="UNEXPECTED_END"></a>`UNEXPECTED_END`
+
+```cove
+UNEXPECTED_END = 17
+```
+
+a text that ends inside a value; std::json gives it
+
+[lib/std/error.cove:94](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L94)
+
+## <a id="TOO_DEEP"></a>`TOO_DEEP`
+
+```cove
+TOO_DEEP = 18
+```
+
+more levels of nesting than the reader or writer allows; std::json gives it
+
+[lib/std/error.cove:95](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L95)
+
+## <a id="DUPLICATE_KEY"></a>`DUPLICATE_KEY`
+
+```cove
+DUPLICATE_KEY = 19
+```
+
+an object that has a key twice; std::json gives it
+
+[lib/std/error.cove:96](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L96)
+
+## <a id="WRONG_TYPE"></a>`WRONG_TYPE`
+
+```cove
+WRONG_TYPE = 20
+```
+
+a value that is not of the type asked for; std::json gives it
+
+[lib/std/error.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L97)
 
 ## <a id="from_errno"></a>`from_errno`
 
@@ -306,7 +356,7 @@ if (file != nullptr) {
 assert(e.is(ENOENT, error::ERRNO));
 ```
 
-[lib/std/error.cove:140](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L140)
+[lib/std/error.cove:145](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L145)
 
 ## <a id="from_code"></a>`from_code`
 
@@ -345,7 +395,7 @@ e = error::from_code(clock_nanosleep(CLOCK_MONOTONIC, 0, &pause, nullptr));
 assert(!e.failed());
 ```
 
-[lib/std/error.cove:175](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L175)
+[lib/std/error.cove:180](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L180)
 
 ## <a id="from_std"></a>`from_std`
 
@@ -386,11 +436,11 @@ int main() {
 }
 ```
 
-[lib/std/error.cove:210](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L210)
+[lib/std/error.cove:215](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L215)
 
 ## <a id="impl-Error"></a>`impl Error`
 
-[lib/std/error.cove:270](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L270)
+[lib/std/error.cove:280](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L280)
 
 ### <a id="Error.failed"></a>`Error::failed`
 
@@ -424,7 +474,7 @@ if (e.failed()) {
 assert(port == 8080);
 ```
 
-[lib/std/error.cove:296](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L296)
+[lib/std/error.cove:306](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L306)
 
 ### <a id="Error.is"></a>`Error::is`
 
@@ -463,7 +513,7 @@ if (e.is(error::OUT_OF_RANGE, error::STD)) {
 assert(limit == UINT64_MAX);
 ```
 
-[lib/std/error.cove:329](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L329)
+[lib/std/error.cove:339](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L339)
 
 ### <a id="Error.is_not_found"></a>`Error::is_not_found`
 
@@ -499,7 +549,7 @@ assert(!e.failed());
 assert(settings == "theme=dark");
 ```
 
-[lib/std/error.cove:360](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L360)
+[lib/std/error.cove:370](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L370)
 
 ### <a id="Error.message"></a>`Error::message`
 
@@ -510,7 +560,8 @@ inline const char *message() const
 The text of the error. std's texts are `"end of file"`, `"out of memory"`, `"unknown error"`,
 `"invalid encoding"`, `"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"`,
 `"null byte in path"`, `"text holds a null byte"`, `"invalid network address"`, `"invalid date or time"`,
-`"an earlier read or write failed"`, `"invalid hexadecimal"` and `"invalid escape"`.
+`"an earlier read or write failed"`, `"invalid hexadecimal"`, `"invalid escape"`, `"invalid syntax"`,
+`"the text ends too early"`, `"nested too deeply"`, `"duplicate key"` and `"a value of another type"`.
 
 Returns:
 
@@ -540,4 +591,4 @@ if (e.failed()) {
 assert(port == 8080 && strcmp(e.message(), "invalid number") == 0);
 ```
 
-[lib/std/error.cove:396](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L396)
+[lib/std/error.cove:407](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L407)

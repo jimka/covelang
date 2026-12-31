@@ -2178,6 +2178,59 @@ mod arrays_dvec3 {
                  rust_math_vec3_transform_all_d);
 }
 
+/// serde_json's from_slice of in.text into a Value and its drop, n times; the items or members of the last root.
+#[no_mangle]
+pub unsafe extern "C" fn rust_json_parse(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut len = 0;
+
+    for _ in 0..n {
+        let text = slice::from_raw_parts(inp.text, inp.text_len);
+        let root: serde_json::Value = serde_json::from_slice(text).unwrap();
+        len = match &root {
+            serde_json::Value::Array(items) => items.len(),
+            serde_json::Value::Object(members) => members.len(),
+            _ => 0,
+        };
+        keep(&len);
+    }
+
+    inp.result = len as u64;
+}
+
+/// foreign.h's JSON_VALUE, which each value adds to a sums loop's result.
+const JSON_VALUE: u64 = 0x9E3779B97F4A7C15;
+
+/// Adds what foreign.h's sums loops count of a value, and of all in it, to in.
+fn add_json_sums(inp: &mut Inputs, value: &serde_json::Value) {
+    inp.result = inp.result.wrapping_add(JSON_VALUE);
+
+    match value {
+        serde_json::Value::Number(number) => {
+            inp.result = inp.result.wrapping_add(number.as_f64().unwrap().to_bits());
+        }
+        serde_json::Value::String(text) => inp.out_len += text.len(),
+        serde_json::Value::Array(items) => items.iter().for_each(|item| add_json_sums(inp, item)),
+        serde_json::Value::Object(members) => {
+            for (key, member) in members {
+                inp.out_len += key.len();
+                add_json_sums(inp, member);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The sums of the document that serde_json reads (foreign.h).
+#[no_mangle]
+pub unsafe extern "C" fn rust_json_sums(inp: *mut Inputs, _n: usize) {
+    let inp = &mut *inp;
+    let root: serde_json::Value = serde_json::from_slice(slice::from_raw_parts(inp.text, inp.text_len)).unwrap();
+    inp.result = 0;
+    inp.out_len = 0;
+    add_json_sums(inp, &root);
+}
+
 /// The size of Inputs, which must be foreign.h's.
 #[no_mangle]
 pub extern "C" fn rust_inputs_size() -> usize { std::mem::size_of::<Inputs>() }

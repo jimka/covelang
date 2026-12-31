@@ -1592,6 +1592,64 @@ export fn zig_random_fill(in: *Inputs, n: usize) void {
     in.result = in.random_words[in.random_count - 1];
 }
 
+/// How the JSON loops parse: as the other contenders, a key given twice is no error.
+const json_options: std.json.ParseOptions = .{ .duplicate_field_behavior = .use_last };
+
+/// json.parseFromSlice of in.text into a json.Value and its deinit, n times; the items or members of the last root.
+export fn zig_json_parse(in: *Inputs, n: usize) void {
+    var len: usize = 0;
+
+    for (0..n) |_| {
+        const text = in.text[0..in.text_len];
+        const parsed = std.json.parseFromSlice(std.json.Value, c_allocator, text, json_options) catch unreachable;
+        len = switch (parsed.value) {
+            .array => |items| items.items.len,
+            .object => |members| members.count(),
+            else => 0,
+        };
+        keep(&len);
+        parsed.deinit();
+    }
+
+    in.result = len;
+}
+
+/// foreign.h's JSON_VALUE, which each value adds to a sums loop's result.
+const JSON_VALUE: u64 = 0x9E3779B97F4A7C15;
+
+/// Adds what foreign.h's sums loops count of a value, and of all in it, to in.
+fn addJsonSums(in: *Inputs, value: std.json.Value) void {
+    in.result +%= JSON_VALUE;
+
+    switch (value) {
+        .integer => |number| in.result +%= @bitCast(@as(f64, @floatFromInt(number))),
+        .float => |number| in.result +%= @bitCast(number),
+        .number_string => |text| in.result +%= @bitCast(std.fmt.parseFloat(f64, text) catch unreachable),
+        .string => |text| in.out_len += text.len,
+        .array => |items| for (items.items) |item| addJsonSums(in, item),
+        .object => |members| {
+            var walk = members.iterator();
+
+            while (walk.next()) |member| {
+                in.out_len += member.key_ptr.len;
+                addJsonSums(in, member.value_ptr.*);
+            }
+        },
+        else => {},
+    }
+}
+
+/// The sums of the document that std.json reads (foreign.h).
+export fn zig_json_sums(in: *Inputs, n: usize) void {
+    _ = n;
+    const text = in.text[0..in.text_len];
+    const parsed = std.json.parseFromSlice(std.json.Value, c_allocator, text, json_options) catch unreachable;
+    defer parsed.deinit();
+    in.result = 0;
+    in.out_len = 0;
+    addJsonSums(in, parsed.value);
+}
+
 /// The size of Inputs, which must be foreign.h's.
 export fn zig_inputs_size() usize {
     return @sizeOf(Inputs);

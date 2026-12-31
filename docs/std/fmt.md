@@ -272,6 +272,10 @@ they read. A tokenizer finds a number's end first, then parses that slice. No pr
 caller strips it and passes the base. A base outside 2 to 36 fails an `assert` in builds with asserts; without them,
 it gives `INVALID_RADIX` (an invalid radix, the base) and 0, whatever the text.
 
+A parser with a grammar of its own reads the digits itself. `fmt::decimal_to_double(digits, exponent)` is then the
+conversion alone: the double nearest to `digits` × 10^`exponent`, for up to 19 digits. [std::json](json.md) reads its
+numbers this way.
+
 ### The grammar of a float
 
 The grammar is C's decimal floating constant without a suffix, with a leading `-`, and every text `format_double` and

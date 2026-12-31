@@ -1,6 +1,6 @@
 # Parsers
 
-The convention that std's format readers share (`std::json`, `std::csv`, `std::toml`, `std::xml`, `std::ini`, the schema-free reader of `std::protobuf`): shared rules, not a shared trait or token type. **Provisional**: a suggestion from a study, not a law, to be settled after the phase with CSV, TOML and XML. Nothing is implemented yet. The study, with its measurements, is [research/parser-conventions.md](../../research/parser-conventions.md), kept as written; this file is the one to change.
+The convention that std's format readers share (`std::json`, `std::csv`, `std::toml`, `std::xml`, `std::ini`, the schema-free reader of `std::protobuf`): shared rules, not a shared trait or token type. **Provisional**: a suggestion from a study, not a law, to be settled after the phase with CSV, TOML and XML. `std::json` is implemented ([JSON](json.md)). The study, with its measurements, is [research/parser-conventions.md](../../research/parser-conventions.md), kept as written; this file is the one to change.
 
 ## Decisions
 
@@ -41,3 +41,33 @@ From the study, not the user's decisions one by one and open to change:
 - A tree takes a `const Allocator *`, null or left out meaning the heap, and is built over the reader unless a plan measures that building it directly is worth a second parser.
 
 TOML fits least: only a tree can tell whether a document is valid, so the tree is its main interface.
+
+## What std::json found
+
+Departures from the convention in plan `std-json` (2026-12-31), not the user's and open to change:
+
+| The convention | `std::json` | Why |
+| --- | --- | --- |
+| The tree is built over the reader | Built directly, over shared scanning code | Measured 1.2 to 1.7 times as fast |
+| `enter(kind)` | `enter_object()` and `enter_array()` | Only two kinds can be entered |
+| The program skips what it does not want | `key()` and `item()` skip it | A forgotten `skip()` would misread the document |
+| `finish()` checks that nothing is left | It reads the rest | Unread values are not an error of the document |
+| A number's value is a field | `as_int()`, `as_uint()`, `as_double()` convert on request | Up to 1.27 times as fast on canada.json |
+| `position()` on the reader | `Str::line_and_column(offset)`, for every parser | A tree and the other parsers need the same |
+
+Speed rules that hold for the other parsers:
+
+- Jump to the end of a run of plain bytes with a `switch` on its length, rather than add the length to the pointer. The processor then guesses a branch and need not wait for the compare. The comment must say why, since the addition looks simpler.
+- Skip spaces by a compare and a branch, for the same reason.
+- Read a run of digits by its length, eight at a time, then the rest in one step.
+- Keep the place in a local variable during a step, and write `[[inline]]` at the calls of the shared scanning functions.
+- For texts below 16 bytes, two overlapping words of 8 or 4 bytes beat a loop over bytes.
+- Check and decode a tree's text in one pass over its own copy. Checking first and decoding after was slower.
+- A tree that converts everything can be faster than stepping through the same document with the reader.
+
+Other findings:
+
+- A program that leaves the loop of a nested value early goes on inside it. A reader with nested values must say so, and show how to read the rest first.
+- A writer that measures a text and then writes it must say what holds when the text lies in its output's memory.
+- Error codes for the grammar are shared: `INVALID_SYNTAX`, `INVALID_ESCAPE`, `UNEXPECTED_END`, `TOO_DEEP`, `DUPLICATE_KEY`, `WRONG_TYPE` ([Errors](errors.md)).
+- A chain of `?.` cannot end in a method with several results, so a tree's typed reads need a test for null before them.

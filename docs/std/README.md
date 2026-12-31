@@ -66,6 +66,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   vectorized count.
 - [`std::fmt`](fmt.md), numbers as text: integers and the shortest round-trip text of floats, into a buffer or a
   `String`, and back from a `Str`: integers in a base, floats correctly rounded.
+- [`std::json`](json.md), JSON: `Reader`, which steps through a text without memory, `Writer`, and
+  `std::json::tree`'s `Document`, a whole document as a tree.
 - [`std::test`](test.md), what unit tests call: checks that `cove test` reports with their file, line and text.
 - [`std::bench`](bench.md), measuring for `[[bench]]` functions, which `cove test --bench` runs: calibration, the median
   of 21 samples and its spread, two variants compared sample by sample, and `keep`.

@@ -1,0 +1,547 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::json::tree: what a document holds, its memory, its check for duplicate keys, and that its grammar is the
+// reader's, which it does not share code with. The texts are copied into blocks of their exact size, so that a run with
+// `--cflag -fsanitize=address` finds a read past them.
+import std::error { Error, DUPLICATE_KEY, OUT_OF_MEMORY, OUT_OF_RANGE, STD, TOO_DEEP, WRONG_TYPE };
+import std::fmt;
+import std::json { Reader, Writer, MAX_DEPTH };
+import std::json::tree { Document, Member, Value, OBJECT, ARRAY, STRING, NUMBER, BOOLEAN };
+import std::mem { Allocator };
+import std::mem::arena { Arena };
+import std::string { Str, Builder };
+import std::test;
+import std::types;
+import std::libc::math { signbit };
+import std::libc::stdlib { free, malloc };
+import std::libc::string as cstring { memcpy, memset };    // `as`, since std::string binds `string`
+import json::cases { Slice };
+
+enum : size_t {
+    SAMPLE_MAX = 300,    // the longest text of SAMPLES
+    MANY_KEYS = 5000,    // an object far larger than any table on the stack
+};
+
+/** A copy of `text` in a block of its exact size, which the caller frees. */
+static char *exact_copy(Str text) {
+    char *block = malloc(text.len);
+
+    if (text.len > 0) {
+        memcpy(block, text.data, text.len);
+    }
+
+    return block;
+}
+
+/** Parses a text that must be valid, from a copy that is overwritten and freed before the document is used. */
+static Document parse(Str text, bool keep_duplicates = false, const Allocator *alloc = nullptr) {
+    char *copy = exact_copy(text);
+    Document doc, Error e = Document::parse((Str){ copy, text.len }, keep_duplicates, alloc);
+    memset(copy, 'x', text.len);
+    free(copy);
+    test::succeeded(e);
+
+    return doc;
+}
+
+/** Checks that a text fails with an error at a place, and gives an empty document. */
+static void check_error(Str text, int32_t code, size_t offset, bool keep_duplicates = false) {
+    char *copy = exact_copy(text);
+    Document doc, Error e = Document::parse((Str){ copy, text.len }, keep_duplicates);
+    free(copy);
+    test::checkf(e.is(code, STD), "%.*s: got %s", (int)text.len, text.data, e.message());
+    test::checkf(doc.offset == offset, "%.*s: failed at %zu, not %zu", (int)text.len, text.data, doc.offset, offset);
+    test::check(doc.root() == nullptr);
+    doc.free();
+}
+
+/** Whether two values are equal, with the same members in the same order. */
+static bool same_tree(const Value *a, const Value *b) {
+    if (a.kind() != b.kind() || a.len() != b.len()) {
+        return false;
+    }
+
+    switch (a.kind()) {
+    case OBJECT: {
+        auto walk_a = a.members();
+        auto walk_b = b.members();
+
+        for (const Member *m = walk_a.next(); m != nullptr; m = walk_a.next()) {
+            const Member *n = walk_b.next();
+            Str key_a, _ = m.key.as_str();
+            Str key_b, _ = n.key.as_str();
+
+            if (key_a != key_b || !same_tree(&m.value, &n.value)) {
+                return false;
+            }
+        }
+
+        return walk_b.next() == nullptr;
+    }
+    case ARRAY: {
+        auto walk_a = a.items();
+        auto walk_b = b.items();
+
+        for (const Value *item = walk_a.next(); item != nullptr; item = walk_a.next()) {
+            if (!same_tree(item, walk_b.next())) {
+                return false;
+            }
+        }
+
+        return walk_b.next() == nullptr;
+    }
+    case STRING: {
+        Str text_a, _ = a.as_str();
+        Str text_b, _ = b.as_str();
+
+        return text_a == text_b;
+    }
+    case NUMBER: {
+        double number_a, _ = a.as_double();
+        double number_b, _ = b.as_double();
+
+        return number_a == number_b && signbit(number_a) == signbit(number_b);
+    }
+    case BOOLEAN: {
+        bool truth_a, _ = a.as_bool();
+        bool truth_b, _ = b.as_bool();
+
+        return truth_a == truth_b;
+    }
+    default:
+        return true;
+    }
+}
+
+[[test]] void every_case_as_a_tree() {
+    Slice<const cases::Case> all = cases::all();
+
+    for (size_t i = 0; i < all.len; i++) {
+        if (all[i].code != 0) {
+            check_error(all[i].text, all[i].code, all[i].offset, .keep_duplicates = true);
+            continue;
+        }
+
+        Document doc = parse(all[i].text, .keep_duplicates = true);
+        defer doc.free();
+        test::check(doc.root() != nullptr && doc.offset == 0);
+
+        // Written and read again it is the same tree, in both layouts.
+        for (uint32_t indent = 0; indent <= 2; indent += 2) {
+            Builder out = {};
+            defer out.free();
+            Writer w = Writer::over(&out, indent);
+            doc.root().write_to(&w);
+            test::succeeded(w.finish());
+            Document again = parse(out.as_str(), .keep_duplicates = true);
+            defer again.free();
+            test::checkf(same_tree(doc.root(), again.root()), "%.*s", (int)out.len(), out.as_str().data);
+        }
+    }
+}
+
+[[test]] void nodes_hold_what_the_text_says() {
+    Document doc = parse("[1,{\"a\":\"b\"}]");
+    defer doc.free();
+    const Value *root = doc.root();
+    test::check(root.kind() == ARRAY && root.len() == 2);
+    test::check(root.at(0).kind() == NUMBER && root.at(0).len() == 0);
+    int64_t one, Error e = root.at(0).as_int();
+    test::check(!e.failed() && one == 1);
+
+    const Value *object = root.at(1);
+    test::check(object.kind() == OBJECT && object.len() == 1);
+    test::check(root.at(2) == nullptr);
+    const Value *b = object.get("a");
+    test::check(b.kind() == STRING && b.len() == 1);
+    Str text, Error e2 = b.as_str();
+    test::succeeded(e2);
+    test::equal_text(text, "b");
+    test::check(object.get("b") == nullptr && object.get("") == nullptr && object.get("ab") == nullptr);
+
+    auto items = root.items();
+    test::check(items.next() == root.at(0) && items.next() == object && items.next() == nullptr);
+    auto members = object.members();
+    const Member *member = members.next();
+    Str key, Error e3 = member.key.as_str();
+    test::check(!e3.failed() && key == "a" && &member.value == b);
+    test::check(members.next() == nullptr && members.next() == nullptr);
+}
+
+[[test]] void at_steps_over_nested_items() {
+    Document doc = parse("[[], [1, [2]], {\"a\": [3]}, 4, {}, 5]");
+    defer doc.free();
+    static const json::Kind kinds[] = { ARRAY, ARRAY, OBJECT, NUMBER, OBJECT, NUMBER };
+    auto walk = doc.root().items();
+
+    for (size_t i = 0; i < 6; i++) {
+        const Value *item = doc.root().at(i);
+        test::check(item.kind() == kinds[i] && item == walk.next());
+    }
+
+    test::check(doc.root().at(6) == nullptr && walk.next() == nullptr);
+
+    Document flat = parse("[0, 1, 2, 3]");
+    defer flat.free();
+
+    for (size_t i = 0; i < 4; i++) {
+        uint64_t number, Error e = flat.root().at(i).as_uint();
+        test::check(!e.failed() && number == i);
+    }
+
+    test::check(flat.root().at(4) == nullptr && flat.root().at(SIZE_MAX) == nullptr);
+}
+
+/** Checks that a failed question gave WRONG_TYPE. */
+static void check_wrong(Error e) {
+    test::check(e.is(WRONG_TYPE, STD));
+}
+
+[[test]] void a_question_of_the_wrong_kind_has_no_answer() {
+    Document doc = parse("[1, \"x\", null, {}, 1.0]");
+    defer doc.free();
+    const Value *root = doc.root();
+    test::check(root.get("x") == nullptr && root.at(3).at(0) == nullptr);
+    auto members = root.members();
+    auto items = root.at(3).items();
+    test::check(members.next() == nullptr && items.next() == nullptr);
+
+    int64_t none, Error e = root.at(1).as_int();
+    check_wrong(e);
+    uint64_t none_unsigned, Error e2 = root.at(1).as_uint();
+    check_wrong(e2);
+    double none_real, Error e3 = root.at(2).as_double();
+    check_wrong(e3);
+    bool none_truth, Error e4 = root.at(0).as_bool();
+    check_wrong(e4);
+    Str none_text, Error e5 = root.at(0).as_str();
+    check_wrong(e5);
+    test::check(none == 0 && none_unsigned == 0 && none_real == 0 && !none_truth && none_text == "");
+    none, e5 = root.at(4).as_int();
+    check_wrong(e5);    // 1.0 has a point
+
+    Document empty = {};
+    test::check(empty.root() == nullptr);
+    test::check(empty.root()?.get("a")?.at(0) == nullptr);
+    empty.free();
+}
+
+/** Checks one number's value as each type; a type whose code is not 0 gives 0. */
+static void check_number(Str text, int64_t i, int32_t int_code, uint64_t u, int32_t uint_code, double real) {
+    Document doc = parse(text);
+    defer doc.free();
+    int64_t as_int, Error e = doc.root().as_int();
+    test::checkf(as_int == i && e.code == int_code, "%.*s as an int64_t", (int)text.len, text.data);
+    uint64_t as_uint, Error e2 = doc.root().as_uint();
+    test::checkf(as_uint == u && e2.code == uint_code, "%.*s as a uint64_t", (int)text.len, text.data);
+    double as_double, Error e3 = doc.root().as_double();
+
+    test::checkf(as_double == real && signbit(as_double) == signbit(real) && !e3.failed(), "%.*s as a double",
+                 (int)text.len, text.data);
+}
+
+[[test]] void numbers_as_each_type() {
+    static constexpr int32_t WRONG = WRONG_TYPE;
+    static constexpr int32_t RANGE = OUT_OF_RANGE;
+    check_number("80", 80, 0, 80, 0, 80.0);
+    check_number("-0", 0, 0, 0, 0, -0.0);
+    check_number("-5", -5, 0, 0, RANGE, -5.0);
+    check_number("9223372036854775807", INT64_MAX, 0, INT64_MAX, 0, 9223372036854775807.0);
+    check_number("9223372036854775808", 0, RANGE, 9223372036854775808u, 0, 9223372036854775808.0);
+    check_number("-9223372036854775808", INT64_MIN, 0, 0, RANGE, -9223372036854775808.0);
+    check_number("-9223372036854775809", 0, RANGE, 0, RANGE, -9223372036854775809.0);
+    check_number("18446744073709551615", 0, RANGE, UINT64_MAX, 0, 18446744073709551615.0);
+    check_number("18446744073709551616", 0, RANGE, 0, RANGE, 18446744073709551616.0);
+    check_number("-18446744073709551616", 0, RANGE, 0, RANGE, -18446744073709551616.0);
+    check_number("36893488147419103232", 0, RANGE, 0, RANGE, 36893488147419103232.0);    // 2^65 wraps to 0
+    check_number("1.0", 0, WRONG, 0, WRONG, 1.0);
+    check_number("1e3", 0, WRONG, 0, WRONG, 1000.0);
+    check_number("1e-999", 0, WRONG, 0, WRONG, 0.0);
+    check_number("-0.0", 0, WRONG, 0, WRONG, -0.0);
+    check_number("0.1", 0, WRONG, 0, WRONG, 0.1);
+    check_number("12345678901234567890.5", 0, WRONG, 0, WRONG, 12345678901234567890.5);
+    check_error("[1e999]", OUT_OF_RANGE, 1);
+    check_error("[0, -1e999]", OUT_OF_RANGE, 4);
+}
+
+// Objects and arrays in turn, to the limit and one past it, whose bracket is the error's place.
+[[test]] void nesting_stops_at_the_limit() {
+    for (size_t levels = MAX_DEPTH; levels <= MAX_DEPTH + 1; levels++) {
+        Builder text = {};
+        defer text.free();
+        size_t last = 0;    // where the deepest bracket is
+
+        for (size_t i = 0; i < levels; i++) {
+            text.append(i % 3 == 0 ? "{\"k\":" : "[");    // 3: a period that no word of 64 bits repeats
+            last = text.len() - (i % 3 == 0 ? 5 : 1);
+        }
+
+        text.append("0");
+
+        for (size_t i = levels; i-- > 0;) {
+            text.append(i % 3 == 0 ? "}" : "]");
+        }
+
+        if (levels > MAX_DEPTH) {
+            check_error(text.as_str(), TOO_DEEP, last);
+            continue;
+        }
+
+        Document doc = parse(text.as_str());
+        defer doc.free();
+        Builder out = {};
+        defer out.free();
+        Writer w = Writer::over(&out);
+        doc.root().write_to(&w);
+        test::succeeded(w.finish());
+        test::equal_text(out.as_str(), text.as_str());
+    }
+}
+
+/** Writes `count` members, of which member `again` has the key of member `of`, into `out`; gives that key's offset. */
+static size_t write_members(Builder *out, size_t count, size_t of, size_t again) {
+    size_t offset = 0;
+    out.append_byte('{');
+
+    for (size_t i = 0; i < count; i++) {
+        if (i > 0) {
+            out.append(", ");
+        }
+
+        if (i == again) {
+            offset = out.len();
+        }
+
+        // Keys with one prefix and one end, and lengths on both sides of 8, the bytes that the quick hash reads.
+        size_t name = i == again ? of : i;
+        out.append(name % 2 == 0 ? "\"k" : "\"key_with_one_prefix_");
+        out.append_uint(name);
+        out.append(i % 3 == 0 ? "_id\": 0" : "_id\": [1, {}]");    // so that members differ in their nodes
+    }
+
+    out.append_byte('}');
+
+    return offset;
+}
+
+[[test]] void a_key_given_twice_is_found_in_every_size() {
+    static const size_t counts[] = { 2, 3, 8, 9, 40, 64, 65, MANY_KEYS };
+
+    for (size_t c = 0; c < sizeof(counts) / sizeof(counts[0]); c++) {
+        size_t count = counts[c];
+        // The first pair, the pair of the first and the last, and the last pair.
+        const size_t pairs[3][2] = { { 0, 1 }, { 0, count - 1 }, { count - 2, count - 1 } };
+
+        for (size_t k = 0; k < 3; k++) {
+            Builder out = {};
+            defer out.free();
+            size_t of = pairs[k][0];
+            size_t again = pairs[k][1];
+
+            // A key's end depends on its index only by `i % 3`'s value, not its name, so all ends are one.
+            size_t offset = write_members(&out, count, of, again);
+            check_error(out.as_str(), DUPLICATE_KEY, offset);
+
+            Document doc = parse(out.as_str(), .keep_duplicates = true);
+            defer doc.free();
+            test::equal<size_t>(doc.root().len(), count);
+        }
+
+        Builder out = {};
+        defer out.free();
+        (void)write_members(&out, count, 0, SIZE_MAX);    // no member is a repeat
+        Document doc = parse(out.as_str());
+        defer doc.free();
+        test::equal<size_t>(doc.root().len(), count);
+        size_t found = 0;
+        auto walk = doc.root().members();
+
+        for (const Member *m = walk.next(); m != nullptr; m = walk.next()) {
+            found++;
+        }
+
+        test::equal<size_t>(found, count);
+    }
+}
+
+[[test]] void keys_are_compared_decoded() {
+    check_error("{\"a\":1,\"a\":2}", DUPLICATE_KEY, 7);
+    check_error("{\"a\":1,\"\\u0061\":2}", DUPLICATE_KEY, 7);
+    check_error("[{\"a\":1},{\"\":{\"b\":1,\"b\":2}}]", DUPLICATE_KEY, 20);
+    check_error("{\"\":1,\"\":2}", DUPLICATE_KEY, 6);
+
+    Document doc = parse("{\"a\":1,\"\\u0061\":2}", .keep_duplicates = true);
+    defer doc.free();
+    int64_t first, Error e = doc.root().get("a").as_int();
+    test::check(!e.failed() && first == 1 && doc.root().len() == 2);
+
+    // One key in two objects is no duplicate, and neither is a prefix.
+    Document apart = parse("{\"a\":{\"a\":1},\"ab\":[{\"a\":1}],\"\":0}");
+    defer apart.free();
+    test::equal<size_t>(apart.root().len(), 3);
+}
+
+// Short keys next to other bytes: a hash that read those would miss the pair.
+[[test]] void short_keys_match_whatever_follows_them() {
+    Str letters = "{\"a\":1,\"b\":2,\"c\":3,\"d\":4,\"e\":5,\"f\":6,\"g\":7,\"h\":8,\"i\":9,\"a\" : true}";
+    check_error(letters, DUPLICATE_KEY, 55);
+    Str empty = "{\"a\":1,\"b\":2,\"c\":3,\"d\":4,\"\":5,\"f\":6,\"g\":7,\"h\":8,\"i\":9,\"\" : [ ]}";
+    check_error(empty, DUPLICATE_KEY, 54);
+}
+
+/** The state of an allocator over mem::heap: the blocks it has out, and the calls until one fails. */
+struct Counter {
+    int blocks;
+    int left;    // the calls that succeed
+}
+
+/** A block from mem::heap, counted, or null once the calls are used up. */
+static void *counted_allocate(void *context, size_t size, size_t align) {
+    Counter *counter = context;
+
+    if (counter.left == 0) {
+        return nullptr;
+    }
+
+    counter.left--;
+    counter.blocks++;
+    void *block, _ = mem::heap.allocate(size, align);
+
+    return block;
+}
+
+/** mem::heap's resize, or null once the calls are used up. */
+static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size, size_t align) {
+    Counter *counter = context;
+
+    if (counter.left == 0) {
+        return nullptr;
+    }
+
+    counter.left--;
+    void *resized, _ = mem::heap.resize(p, old_size, new_size, align);
+
+    return resized;
+}
+
+/** mem::heap's free, counted. */
+static void counted_free(void *context, void *p, size_t size, size_t align) {
+    Counter *counter = context;
+    counter.blocks--;
+    mem::heap.free(p, size, align);
+}
+
+static const mem::AllocatorFunctions counted_functions = { counted_allocate, counted_resize, counted_free };
+
+/** Writes an array with more nodes than the first estimate, and an object that needs a table from the allocator. */
+static void write_dense(Builder *out) {
+    out.append("[0");
+
+    for (size_t i = 0; i < 2000; i++) {    // 2000: three doublings of the array of nodes
+        out.append(i % 100 == 50 ? ",{\"a\":[]}" : ",0");
+    }
+
+    out.append_byte(',');
+    (void)write_members(out, 100, 0, SIZE_MAX);    // 100: more than the 64 whose table is on the stack
+    out.append_byte(']');
+}
+
+[[test]] void grows_on_every_allocator() {
+    Builder text = {};
+    defer text.free();
+    write_dense(&text);
+    Document doc = parse(text.as_str());
+    defer doc.free();
+    test::equal<size_t>(doc.root().len(), 2002);
+
+    Arena arena, Error e = Arena::reserve(1 << 20);    // 1 MiB: far more than the text and its nodes take
+    defer arena.release();
+    test::succeeded(e);
+    Allocator in_arena = arena.allocator();
+    Document other = parse(text.as_str(), .alloc = &in_arena);
+    test::check(same_tree(doc.root(), other.root()));
+    other.free();
+}
+
+[[test]] void running_out_of_memory_leaks_nothing() {
+    _, Error none = Document::parse("[1]", .alloc = &mem::failing);
+    test::check(none.is(OUT_OF_MEMORY, STD));
+
+    Builder text = {};
+    defer text.free();
+    write_dense(&text);
+    int calls = 0;
+    int failures = 0;
+
+    for (bool enough = false; !enough; calls++) {
+        Counter counter = { .left = calls };
+        const Allocator counted = { &counter, &counted_functions };
+        Document doc, Error e = Document::parse(text.as_str(), .alloc = &counted);
+        failures += e.failed();
+        test::check(!e.failed() || (e.is(OUT_OF_MEMORY, STD) && doc.root() == nullptr && counter.blocks == 0));
+        enough = counter.left > 0;    // a call was not needed
+        doc.free();
+        test::equal(counter.blocks, 0);
+    }
+
+    // The copy, the nodes, three doublings and the table fail. Without the last call, which shrinks, parse succeeds.
+    test::equal(failures, 6);
+    test::equal(calls, 9);    // with 0 to 6 calls allowed, with all 7, and with one to spare
+}
+
+// Every construct of the grammar between them.
+static const Str SAMPLES[] = {
+    "{\"id\": 505874924095815681, \"text\": \"caf\\u00e9 \\ud83d\\ude00 \\\"x\\\"\\n\", \"ok\": true, \"none\": null}",
+    "[1, -2, 3.25, 1e2, -0.5E-1, 0, [], {}, [[]], [{}], \"\", \"a\", false]",
+    " \t\r\n[ { \"a\" : [ 1 , 2 ] , \"b\" : { \"c\" : \"d\" } } , \"\\\\\" ]\n ",
+    "[0.12345678901234567, 12345678901234567890, 123456789012345678901, 0.000001, \"0123456789abcdef0123456789\\t\"]",
+    "\"a string alone, longer than two blocks of 16 bytes, \\/ \\b \\f \\r é 日本 \\u0041\"",
+    "-12.5",
+};
+
+/** Checks that the reader and the tree say the same about a text, which must be in a block of its exact size. */
+static void check_agreement(Str text) {
+    Reader r = Reader::over(text);
+    Error by_reader = r.finish();
+    Document doc, Error by_tree = Document::parse(text, .keep_duplicates = true);
+    defer doc.free();
+    bool same = by_reader.code == by_tree.code && (!by_tree.failed() || r.offset() == doc.offset);
+
+    // Only the tree rejects a number too large for a double; up to there the reader found nothing wrong.
+    if (by_tree.code == OUT_OF_RANGE) {
+        same = !by_reader.failed() || r.offset() > doc.offset;
+    }
+
+    test::checkf(same, "%.*s: %s at %zu, and the tree: %s at %zu", (int)text.len, text.data, by_reader.message(),
+                 r.offset(), by_tree.message(), doc.offset);
+}
+
+[[test]] void the_two_grammars_agree() {
+    static const char bytes[] = "\"\\{}[]:,0-.eu \x01\200";
+
+    for (size_t s = 0; s < sizeof(SAMPLES) / sizeof(SAMPLES[0]); s++) {
+        Str sample = SAMPLES[s];
+        test::check(sample.len <= SAMPLE_MAX);
+
+        for (size_t len = 0; len <= sample.len; len++) {
+            char *copy = exact_copy(sample.slice(0, len));
+            check_agreement((Str){ copy, len });
+            free(copy);
+        }
+
+        char *copy = exact_copy(sample);
+
+        for (size_t i = 0; i < sample.len; i++) {
+            for (size_t b = 0; b < sizeof(bytes) - 1; b++) {    // 1: the terminator
+                copy[i] = bytes[b];
+                check_agreement((Str){ copy, sample.len });
+            }
+
+            copy[i] = sample.data[i];
+        }
+
+        free(copy);
+    }
+}

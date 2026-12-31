@@ -1,0 +1,88 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::json::stop: first_stop and marks as this build uses them, a target file's or the portable ones, and the portable
+// ones, each against a loop over the bytes.
+import std::json::stop;
+import std::json::stop::portable;
+import std::types;
+import std::test;
+
+enum : size_t {
+    BLOCK = 64,       // the bytes marks reads
+    CASES = 20000,    // random blocks: each byte below stands at each place about 1,000 times
+};
+
+/** The bytes that the functions look for, their neighbours, and others that a wrong mask could take for them. */
+static const unsigned char BYTES[] = {
+    '"', '!', '#', '\\', '[', ']', '{', '}', '|', 'Z', '^', 0, 1, 0x1F, 0x20, 0x7F, 0x80, 0xA2, 0xDB, 0xFF,
+};
+
+/** The xorshift64 generator's state; any value but 0. */
+static uint64_t state = 88172645463325252u;
+
+/** The next value of Marsaglia's xorshift64, whose shifts 13, 7 and 17 give it the full period. */
+static uint64_t next() {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+
+    return state;
+}
+
+/** Checks both `first_stop`s and both `marks` on 64 bytes against a loop over them. */
+static void check_block(const char *block) {
+    size_t first = 16;    // none of the 16 bytes that first_stop reads
+    uint64_t quotes = 0;
+    uint64_t slashes = 0;
+    uint64_t opens = 0;
+    uint64_t closes = 0;
+
+    for (size_t i = BLOCK; i-- > 0;) {
+        unsigned char c = (unsigned char)block[i];
+        first = i < 16 && (c == '"' || c == '\\' || c < 0x20) ? i : first;
+        quotes |= (uint64_t)(c == '"') << i;
+        slashes |= (uint64_t)(c == '\\') << i;
+        opens |= (uint64_t)(c == '{' || c == '[') << i;
+        closes |= (uint64_t)(c == '}' || c == ']') << i;
+    }
+
+    test::equal<size_t>(stop::first_stop(block), first);
+    test::equal<size_t>(portable::first_stop(block), first);
+    stop::Marks used = stop::marks(block);
+    test::check(used.quotes == quotes && used.slashes == slashes && used.opens == opens && used.closes == closes);
+    portable::Marks plain = portable::marks(block);
+    test::check(plain.quotes == quotes && plain.slashes == slashes && plain.opens == opens && plain.closes == closes);
+}
+
+[[test]] void each_byte_at_each_place() {
+    char block[BLOCK];
+
+    for (size_t at = 0; at < BLOCK; at++) {
+        for (int c = 0; c <= UINT8_MAX; c++) {
+            for (size_t i = 0; i < BLOCK; i++) {
+                block[i] = 'a';
+            }
+
+            block[at] = (char)c;
+            check_block(block);
+        }
+    }
+}
+
+[[test]] void random_blocks() {
+    char block[BLOCK];
+
+    for (size_t n = 0; n < CASES; n++) {
+        // Blocks of only the bytes looked for, and blocks with seven plain bytes for each, so that first_stop goes far.
+        uint64_t rare = n % 2 == 0 ? 1 : 8;
+
+        for (size_t i = 0; i < BLOCK; i++) {
+            uint64_t r = next() >> 8;    // the generator's low bits are its weakest
+            block[i] = r % rare == 0 ? (char)BYTES[r / rare % sizeof(BYTES)] : 'a';
+        }
+
+        check_block(block);
+    }
+}

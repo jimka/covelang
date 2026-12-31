@@ -771,7 +771,7 @@ _, e = fmt::parse_uint("-1");    // no sign is taken, where C's strtoul wraps ar
 assert(e.is(error::INVALID_NUMBER, error::STD));
 ```
 
-[lib/std/fmt.cove:2003](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L2003)
+[lib/std/fmt.cove:2004](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L2004)
 
 ## <a id="parse_int"></a>`parse_int`
 
@@ -812,7 +812,7 @@ _, e = fmt::parse_int("9223372036854775808");    // one more than INT64_MAX
 assert(e.is(error::OUT_OF_RANGE, error::STD));
 ```
 
-[lib/std/fmt.cove:2040](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L2040)
+[lib/std/fmt.cove:2041](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L2041)
 
 ## <a id="parse_double"></a>`parse_double`
 
@@ -857,7 +857,7 @@ assert(e2.is(error::OUT_OF_RANGE, error::STD));
 assert(isinf(huge));    // still usable, by a program that takes infinity for too large
 ```
 
-[lib/std/fmt.cove:2723](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L2723)
+[lib/std/fmt.cove:2724](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L2724)
 
 ## <a id="parse_float"></a>`parse_float`
 
@@ -896,4 +896,42 @@ assert(weight == 1.0000001f);
 assert((float)wide == 1.0000002f);    // rounded twice, to the wrong neighbour
 ```
 
-[lib/std/fmt.cove:2760](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L2760)
+[lib/std/fmt.cove:2761](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L2761)
+
+## <a id="decimal_to_double"></a>`decimal_to_double`
+
+```cove
+double decimal_to_double(uint64_t digits, int64_t exponent)
+```
+
+The double nearest to `digits` × 10^`exponent`, ties to even: the conversion of [`parse_double`](#parse_double) alone, for a parser
+that has checked its own grammar and collected the digits on the way.
+
+Parameters:
+
+- `digits`: the number's significant digits as an integer, below 10^19, which debug builds assert. A number with more
+digits needs [`parse_double`](#parse_double).
+- `exponent`: the power of ten of the last digit; any value.
+
+Returns:
+
+- `double`: the value; infinity when it is too large for a double, and 0 when it is too small.
+
+Cost:  
+Two compares for a zero or an infinity, which the exponent alone decides; else a `clz`, a 64×64→128-bit multiply
+against the table of powers of ten, a second when the first's low bits are all ones, and a few shifts, adds and
+compares to round.
+
+Example:
+
+```cove
+import std::fmt;
+import std::libc::assert;
+
+// "299.792" as a parser of its own format reads it: six digits, three of them after the point.
+double speed = fmt::decimal_to_double(299792, -3);
+
+assert(speed == 299.792);
+```
+
+[lib/std/fmt.cove:2798](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L2798)

@@ -1,0 +1,79 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * On x86-64, `std::json::stop` searches 16 bytes at a time in SSE2 registers, which every x86-64 processor has, with
+ * the names and signatures of `std::json::stop::portable`.
+ *
+ * See: [the std::json guide](https://covelang.org/std/json/),
+ * [std::json::stop](https://covelang.org/api/std/json/stop/).
+ */
+
+import std::libc::stddef { size_t };
+import std::libc::stdint;
+import c "emmintrin.h" { __m128i };
+
+// Importers get size_t and uint64_t, the types of the API.
+export { size_t, stdint::uint64_t };
+
+/**
+ * Where the bytes that matter to JSON's structure stand in 64 bytes of text: one bit per byte, the first byte's lowest.
+ */
+struct Marks {
+    uint64_t quotes;     // the `"`
+    uint64_t slashes;    // the `\`
+    uint64_t opens;      // the `{` and `[`
+    uint64_t closes;     // the `}` and `]`
+}
+
+/**
+ * The index of the first byte that a JSON string cannot hold as it is: a quote, a backslash or a control character.
+ *
+ * Parameters:
+ * - `p`: 16 readable bytes.
+ *
+ * Returns:
+ * - `size_t`: the index of the first `"`, `\` or byte below 0x20, or 16 when there is none.
+ *
+ * Cost:
+ * An unaligned 16-byte load, three byte compares, a minimum, two ors, a `movemask`, an or and a `ctz`.
+ */
+inline size_t first_stop(const char *p) {
+    __m128i v = _mm_loadu_si128((const __m128i *)(const void *)p);
+    __m128i marks = _mm_or_si128(_mm_cmpeq_epi8(v, _mm_set1_epi8('"')), _mm_cmpeq_epi8(v, _mm_set1_epi8('\\')));
+    // SSE2 has no unsigned byte compare: a byte is at most 0x1F, the last control character, if it is its minimum with
+    // that.
+    __m128i control = _mm_cmpeq_epi8(_mm_min_epu8(v, _mm_set1_epi8(0x1F)), v);
+
+    // Bit 16, above the 16 bytes', gives the answer for no match.
+    return (size_t)__builtin_ctz((uint32_t)_mm_movemask_epi8(_mm_or_si128(marks, control)) | 0x10000);
+}
+
+/**
+ * Finds the quotes, backslashes and brackets of 64 bytes, whether or not they are inside a string.
+ *
+ * Parameters:
+ * - `p`: 64 readable bytes.
+ *
+ * Returns:
+ * - `Marks`: where they are.
+ *
+ * Cost:
+ * For each of four 16-byte blocks, a load, an or, four byte compares and `movemask`s, and three shifts and four ors.
+ */
+inline Marks marks(const char *p) {
+    Marks found = {};
+
+    for (size_t i = 0; i < 64; i += 16) {
+        __m128i v = _mm_loadu_si128((const __m128i *)(const void *)(p + i));
+        // 0x20 is the bit that tells `[` from `{` and `]` from `}`, and no other byte becomes either with it set.
+        __m128i lowered = _mm_or_si128(v, _mm_set1_epi8(0x20));
+        found.quotes |= (uint64_t)(uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(v, _mm_set1_epi8('"'))) << i;
+        found.slashes |= (uint64_t)(uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(v, _mm_set1_epi8('\\'))) << i;
+        found.opens |= (uint64_t)(uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(lowered, _mm_set1_epi8('{'))) << i;
+        found.closes |= (uint64_t)(uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(lowered, _mm_set1_epi8('}'))) << i;
+    }
+
+    return found;
+}

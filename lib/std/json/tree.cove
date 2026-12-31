@@ -1,0 +1,1579 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * A JSON document as a tree in memory. `Document::parse` reads a whole text, and `Value` gives what is in it by key,
+ * by index or in a walk. It rejects an object that has a key twice. `std::json`'s `Reader` needs no memory.
+ *
+ * Example:
+ * ```cove
+ * import std::json::tree { Document };
+ * import std::types { size_t };
+ *
+ * // The ports of a configuration such as {"server": {"ports": [80, 443]}}; 0 for any other text.
+ * size_t count_ports(tree::Str config) {
+ *     Document doc, _ = Document::parse(config);
+ *     defer doc.free();
+ *
+ *     return doc.root()?.get("server")?.get("ports")?.len() ?? 0;
+ * }
+ * ```
+ *
+ * See: [the std::json guide](https://covelang.org/std/json/),
+ * [std::json::tree](https://covelang.org/api/std/json/tree/).
+ */
+
+// The tree is one array of 16-byte nodes in the order of the text, a key directly before its value, so [1,{"a":"b"}] is
+//
+//     node  kind    length  payload
+//     0     ARRAY   2       5, the nodes to its end
+//     1     NUMBER  0       1
+//     2     OBJECT  1       3
+//     3     KEY     1       the address of `a`
+//     4     STRING  1       the address of `b`
+//
+// It is built directly, not over std::json's Reader (docs/rationale/json.md). While an object or array is open, its
+// payload is the count of nodes back to the one around it, 0 for the outermost.
+import std::error { Error };
+import std::hash;
+import std::fmt;
+import std::json { Kind, Str, Writer };
+import std::json::scan;
+import std::mem { Allocator };
+import std::slice { Slice };
+import std::random;
+import std::text::ascii;
+import std::text::utf8;
+import std::libc::assert;
+import std::libc::math { isinf };
+import std::libc::string as cstring { memcmp, memcpy, memset };    // `as`, since std::string may bind `string`
+import std::types { size_t, uint8_t, int32_t, int64_t, uint64_t, uintptr_t, INT64_MAX };
+
+// Importers get the types of the API, and the kinds of a value.
+export { Str, Error, Kind, Allocator, Writer, size_t, int64_t, uint64_t };
+export { json::OBJECT, json::ARRAY, json::STRING, json::NUMBER, json::BOOLEAN, json::NULL_VALUE };
+
+/** A tag's bits below its length: the kind in bits 0 to 3, and in bits 4 and 5 a number's form or a boolean's value. */
+static constexpr int LENGTH_SHIFT = 8;
+
+/** The bits of a tag that hold the kind: 15, since `json::Kind` has 10. */
+static constexpr uint64_t KIND_MASK = 0xF;
+
+/** The form of a number, or the value of a boolean, in a tag, where a string's or container's is 0. */
+enum _Form : uint64_t {
+    _UNSIGNED = 0 << 4,    // an integer from 0 up that fits a `uint64_t`: the payload's `_unsigned`
+    _NEGATIVE = 1 << 4,    // an integer below 0 that fits an `int64_t`: `_signed`, where 0 stands for -0
+    _BIG = 2 << 4,         // an integer beyond 64 bits, as the nearest double: `_real`
+    _REAL = 3 << 4,        // a number with a point or an exponent: `_real`
+    _TRUE = 1 << 4,        // `true`; `false` is 0
+}
+
+/** The second word of a `Value`, by its kind and form. */
+union _Payload {
+    uint64_t _unsigned;    // a number of the form `_UNSIGNED`
+    int64_t _signed;       // a number of the form `_NEGATIVE`
+    double _real;          // a number of the forms `_BIG` and `_REAL`
+    const char *_text;     // a string's or key's first byte, in the document's copy of the text
+    size_t _nodes;         // the nodes of an object or array, its own included; while it is open, those back to the one
+    // around it
+}
+
+/**
+ * One value of a `Document`: an object, an array, a string, a number, a boolean or `null`. A program holds it by
+ * pointer, since an object's members and an array's items stand after it in memory. The pointer, and each text and
+ * value it gives, is valid until the document is freed. A question that does not fit the value's kind gives null, an
+ * empty walk or `WRONG_TYPE`, so a chain of `?.get(…)` and `?.at(…)` needs one test for null, at its end.
+ *
+ * Example:
+ * ```cove
+ * import std::json::tree { Document, Value };
+ * import std::libc::assert;
+ * import std::types { int64_t };
+ *
+ * Document doc, tree::Error e = Document::parse("{\"server\": {\"ports\": [80, 443]}}");
+ * defer doc.free();
+ * assert(!e.failed());
+ *
+ * const Value *last = doc.root()?.get("server")?.get("ports")?.at(1);
+ * assert(last != nullptr);
+ *
+ * int64_t port, tree::Error e2 = last.as_int();
+ * assert(!e2.failed() && port == 443);
+ * ```
+ */
+struct Value {
+    uint64_t _tag;        // the kind, the form and, from bit 8, the length: bytes, items or members
+    _Payload _payload;    // what the kind and form say
+}
+
+static_assert(sizeof(Value) == 16, "a node is two words, which the guide promises");
+
+/**
+ * A member of an object: its key and its value.
+ *
+ * Example:
+ * ```cove
+ * import std::json::tree { Document, Member };
+ * import std::libc::assert;
+ *
+ * Document doc, tree::Error e = Document::parse("{\"debug\": true}");
+ * defer doc.free();
+ * assert(!e.failed());
+ *
+ * auto walk = doc.root().members();
+ * const Member *first = walk.next();
+ * tree::Str name, _ = first.key.as_str();
+ *
+ * assert(name == "debug" && first.value.kind() == tree::BOOLEAN);
+ * ```
+ */
+struct Member {
+    Value key;      // of the kind `KEY`, whose `as_str()` gives the text
+    Value value;    // the member's value
+}
+
+/**
+ * A walk over an array's items, from `Value::items`. It is empty when zero.
+ *
+ * Example:
+ * ```cove
+ * import std::json::tree { Document, Value };
+ * import std::libc::assert;
+ * import std::types { int64_t };
+ *
+ * Document doc, tree::Error e = Document::parse("[2, 3, 5]");
+ * defer doc.free();
+ * assert(!e.failed());
+ *
+ * tree::Items walk = doc.root().items();
+ * int64_t sum = 0;
+ *
+ * for (const Value *item = walk.next(); item != nullptr; item = walk.next()) {
+ *     int64_t number, _ = item.as_int();
+ *     sum += number;
+ * }
+ *
+ * assert(sum == 10);
+ * ```
+ */
+struct Items {
+    const Value *_at;     // the next item
+    const Value *_end;    // the node after the last item
+}
+
+/**
+ * A walk over an object's members in the order of the text, from `Value::members`. It is empty when zero.
+ *
+ * Example:
+ * ```cove
+ * import std::json::tree { Document, Member };
+ * import std::libc::assert;
+ * import std::types { size_t };
+ *
+ * Document doc, tree::Error e = Document::parse("{\"a\": 1, \"b\": null}");
+ * defer doc.free();
+ * assert(!e.failed());
+ *
+ * tree::Members walk = doc.root().members();
+ * size_t nulls = 0;
+ *
+ * for (const Member *m = walk.next(); m != nullptr; m = walk.next()) {
+ *     nulls += m.value.kind() == tree::NULL_VALUE;
+ * }
+ *
+ * assert(nulls == 1);
+ * ```
+ */
+struct Members {
+    const Value *_at;     // the next member's key
+    const Value *_end;    // the node after the last member
+}
+
+impl Items {
+    /**
+     * The next item.
+     *
+     * Returns:
+     * - `const Value *`: the item, or null after the last.
+     *
+     * Cost:
+     * A compare, two loads, a test and an add.
+     *
+     * Example:
+     * ```cove
+     * import std::json::tree { Document, Value };
+     * import std::libc::assert;
+     *
+     * Document doc, tree::Error e = Document::parse("[true]");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * auto walk = doc.root().items();
+     * const Value *first = walk.next();
+     * const Value *second = walk.next();
+     *
+     * assert(first != nullptr && second == nullptr);
+     * ```
+     */
+    inline const Value *next() {
+        if (self._at == self._end) {
+            return nullptr;
+        }
+
+        const Value *item = self._at;
+        self._at = item._after();
+
+        return item;
+    }
+}
+
+impl Members {
+    /**
+     * The next member.
+     *
+     * Returns:
+     * - `const Member *`: the member, or null after the last.
+     *
+     * Cost:
+     * A compare, two loads, a test and an add.
+     *
+     * Example:
+     * ```cove
+     * import std::json::tree { Document, Member };
+     * import std::libc::assert;
+     *
+     * Document doc, tree::Error e = Document::parse("{\"id\": 7}");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * auto walk = doc.root().members();
+     * const Member *id = walk.next();
+     * assert(id != nullptr && id.value.kind() == tree::NUMBER);
+     *
+     * id = walk.next();
+     * assert(id == nullptr);
+     * ```
+     */
+    inline const Member *next() {
+        if (self._at == self._end) {
+            return nullptr;
+        }
+
+        const Member *member = (const Member *)(const void *)self._at;
+        self._at = member.value._after();
+
+        return member;
+    }
+}
+
+impl Value {
+    /**
+     * The length in the tag: a string's bytes, or an array's items or an object's members.
+     *
+     * Returns:
+     * - `size_t`: the length.
+     *
+     * Cost:
+     * A load and a shift.
+     */
+    inline size_t _length() const {
+        return self._tag >> LENGTH_SHIFT;
+    }
+
+    /**
+     * Whether this is an object or an array.
+     *
+     * Returns:
+     * - `bool`: true for the kinds `OBJECT` and `ARRAY`.
+     *
+     * Cost:
+     * A load, an and and a compare, since the two kinds differ in one bit.
+     */
+    inline bool _is_container() const {
+        static_assert(json::OBJECT == 4 && json::ARRAY == 5);
+
+        return (self._tag & (KIND_MASK - 1)) == json::OBJECT;
+    }
+
+    /**
+     * The node after this value and everything in it.
+     *
+     * Returns:
+     * - `const Value *`: that node.
+     *
+     * Cost:
+     * Two loads, a test and an add.
+     */
+    inline const Value *_after() const {
+        return self + (self._is_container() ? self._payload._nodes : 1);
+    }
+
+    /**
+     * The text of a string or key.
+     *
+     * Returns:
+     * - `Str`: the text.
+     *
+     * Cost:
+     * Two loads and a shift.
+     */
+    inline Str _str() const {
+        return (Str){ self._payload._text, self._length() };
+    }
+
+    /**
+     * What this value is.
+     *
+     * Returns:
+     * - `Kind`: `OBJECT`, `ARRAY`, `STRING`, `NUMBER`, `BOOLEAN` or `NULL_VALUE`, or `KEY` for a `Member`'s key.
+     *
+     * Cost:
+     * A load and an and.
+     *
+     * Example:
+     * ```cove
+     * import std::json::tree { Document };
+     * import std::libc::assert;
+     *
+     * Document doc, tree::Error e = Document::parse("[1.5]");
+     * defer doc.free();
+     *
+     * assert(!e.failed());
+     * assert(doc.root().kind() == tree::ARRAY);
+     * assert(doc.root().at(0).kind() == tree::NUMBER);
+     * ```
+     */
+    inline Kind kind() const {
+        return (Kind)(self._tag & KIND_MASK);
+    }
+
+    /**
+     * How much this value holds.
+     *
+     * Returns:
+     * - `size_t`: an array's items, an object's members or a string's bytes; 0 for any other kind.
+     *
+     * Cost:
+     * A load and a shift.
+     *
+     * Example:
+     * ```cove
+     * import std::json::tree { Document };
+     * import std::libc::assert;
+     *
+     * Document doc, tree::Error e = Document::parse("[[], \"four\"]");
+     * defer doc.free();
+     *
+     * assert(!e.failed());
+     * assert(doc.root().len() == 2);
+     * assert(doc.root().at(1).len() == 4);
+     * ```
+     */
+    inline size_t len() const {
+        return self._length();
+    }
+
+    /**
+     * The value of a key. Of a key that a document holds twice, which only `.keep_duplicates` allows, it is the first.
+     *
+     * Parameters:
+     * - `key`: the key, decoded.
+     *
+     * Returns:
+     * - `const Value *`: the value, or null without the key, and when this is no object.
+     *
+     * Cost:
+     * O(n) in the members before the key: two loads, a compare and an add each, and a `memcmp` for a key of the same
+     * length. A program that looks up many keys of a large object puts its members into a `Map` first.
+     *
+     * Example:
+     * ```cove
+     * import std::json::tree { Document, Value };
+     * import std::libc::assert;
+     *
+     * Document doc, tree::Error e = Document::parse("{\"user\": {\"name\": \"ada\"}}");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * const Value *name = doc.root()?.get("user")?.get("name");    // null without either key
+     * assert(name != nullptr);
+     * tree::Str text, tree::Error e2 = name.as_str();
+     * assert(!e2.failed() && text == "ada");
+     * assert(doc.root().get("name") == nullptr);    // only this object's own keys
+     * ```
+     */
+    const Value *get(Str key) const {
+        if (self.kind() != json::OBJECT) {
+            return nullptr;
+        }
+
+        const Value *end = self + self._payload._nodes;
+        uint64_t tag = json::KEY | (uint64_t)key.len << LENGTH_SHIFT;
+
+        for (const Value *k = self + 1; k != end; k = k[1]._after()) {
+            if (k._tag == tag && (key.len == 0 || memcmp(k._payload._text, key.data, key.len) == 0)) {
+                return k + 1;
+            }
+        }
+
+        return nullptr;
+    }
+
+    /**
+     * An item of an array by its index.
+     *
+     * Parameters:
+     * - `i`: the index, from 0.
+     *
+     * Returns:
+     * - `const Value *`: the item, or null past the last one, and when this is no array.
+     *
+     * Cost:
+     * A few compares and an add when no item is an object or array with something in it; else O(n) in the items before
+     * it. A loop over all items uses `items()`.
+     *
+     * Example:
+     * ```cove
+     * import std::json::tree { Document };
+     * import std::libc::assert;
+     *
+     * Document doc, tree::Error e = Document::parse("[59.33, 18.07]");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * double longitude, tree::Error e2 = doc.root().at(1).as_double();
+     * assert(!e2.failed() && longitude == 18.07);
+     * assert(doc.root().at(2) == nullptr);
+     * ```
+     */
+    const Value *at(size_t i) const {
+        size_t len = self._length();
+
+        if (self.kind() != json::ARRAY || i >= len) {
+            return nullptr;
+        }
+
+        const Value *item = self + 1;
+
+        if (self._payload._nodes == len + 1) {    // each item is one node
+            return item + i;
+        }
+
+        for (; i > 0; i--) {
+            item = item._after();
+        }
+
+        return item;
+    }
+
+    /**
+     * A walk over the items of an array.
+     *
+     * Returns:
+     * - `Items`: the walk; an empty one when this is no array.
+     *
+     * Cost:
+     * Two loads, a compare and an add.
+     *
+     * Example:
+     * ```cove
+     * import std::json::tree { Document, Value };
+     * import std::libc::assert;
+     * import std::types { size_t };
+     *
+     * Document doc, tree::Error e = Document::parse("[\"a\", [], \"b\"]");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * auto walk = doc.root().items();
+     * size_t strings = 0;
+     *
+     * for (const Value *item = walk.next(); item != nullptr; item = walk.next()) {
+     *     strings += item.kind() == tree::STRING;
+     * }
+     *
+     * assert(strings == 2);
+     * ```
+     */
+    inline Items items() const {
+        return self.kind() == json::ARRAY ? (Items){ self + 1, self + self._payload._nodes } : (Items){};
+    }
+
+    /**
+     * A walk over the members of an object, in the order of the text.
+     *
+     * Returns:
+     * - `Members`: the walk; an empty one when this is no object.
+     *
+     * Cost:
+     * Two loads, a compare and an add.
+     *
+     * Example:
+     * ```cove
+     * import std::json::tree { Document, Member };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Document doc, tree::Error e = Document::parse("{\"PATH\": \"/bin\", \"HOME\": \"/root\"}");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * Builder out = {};
+     * defer out.free();
+     * auto walk = doc.root().members();
+     *
+     * for (const Member *m = walk.next(); m != nullptr; m = walk.next()) {
+     *     tree::Str name, _ = m.key.as_str();
+     *     tree::Str value, _ = m.value.as_str();
+     *     out.append(name);
+     *     out.append("=");
+     *     out.append(value);
+     *     out.append(";");
+     * }
+     *
+     * assert(out.as_str() == "PATH=/bin;HOME=/root;");
+     * ```
+     */
+    inline Members members() const {
+        return self.kind() == json::OBJECT ? (Members){ self + 1, self + self._payload._nodes } : (Members){};
+    }
+
+    /**
+     * The text of a string, or of a `Member`'s key, decoded.
+     *
+     * Returns:
+     * - `Str`: the text, valid UTF-8 until the document is freed, which may hold zero bytes; empty on failure.
+     * - `Error`: `WRONG_TYPE` for any other kind.
+     *
+     * Cost:
+     * Two loads, two compares and a shift.
+     *
+     * Example:
+     * ```cove
+     * import std::json::tree { Document };
+     * import std::libc::assert;
+     *
+     * Document doc, tree::Error e = Document::parse("\"one\\ntwo\"");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * tree::Str lines, tree::Error e2 = doc.root().as_str();
+     * assert(!e2.failed() && lines == "one\ntwo");
+     * ```
+     */
+    inline (Str, Error) as_str() const {
+        if (self.kind() != json::STRING && self.kind() != json::KEY) {
+            return "", error::from_std(error::WRONG_TYPE);
+        }
+
+        return self._str(), (Error){};
+    }
+
+    /**
+     * This number as an `int64_t`.
+     *
+     * Returns:
+     * - `int64_t`: the number; 0 on failure.
+     * - `Error`: `WRONG_TYPE` for any other kind, and for a number with a point or an exponent, `1.0` and `1e3`
+     *   included; `OUT_OF_RANGE` for an integer that an `int64_t` cannot hold.
+     *
+     * Cost:
+     * Two loads and a jump by the number's form.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::json::tree { Document };
+     * import std::libc::assert;
+     * import std::types { int64_t };
+     *
+     * Document doc, tree::Error e = Document::parse("[-40, 1.5]");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * int64_t low, tree::Error e2 = doc.root().at(0).as_int();
+     * assert(!e2.failed() && low == -40);
+     *
+     * _, e2 = doc.root().at(1).as_int();
+     * assert(e2.is(error::WRONG_TYPE, error::STD));
+     * ```
+     */
+    (int64_t, Error) as_int() const {
+        switch (self._tag) {    // a number's length is 0
+        case json::NUMBER | _UNSIGNED:
+            if (self._payload._unsigned > (uint64_t)INT64_MAX) {
+                return 0, error::from_std(error::OUT_OF_RANGE);
+            }
+
+            return (int64_t)self._payload._unsigned, (Error){};
+        case json::NUMBER | _NEGATIVE:
+            return self._payload._signed, (Error){};
+        case json::NUMBER | _BIG:
+            return 0, error::from_std(error::OUT_OF_RANGE);
+        default:
+            return 0, error::from_std(error::WRONG_TYPE);
+        }
+    }
+
+    /**
+     * This number as a `uint64_t`.
+     *
+     * Returns:
+     * - `uint64_t`: the number; 0 on failure.
+     * - `Error`: `WRONG_TYPE` for any other kind, and for a number with a point or an exponent, `1.0` and `1e3`
+     *   included; `OUT_OF_RANGE` for an integer below 0 or above `UINT64_MAX`.
+     *
+     * Cost:
+     * Two loads and a jump by the number's form.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::json::tree { Document };
+     * import std::libc::assert;
+     * import std::types { uint64_t, UINT64_MAX };
+     *
+     * Document doc, tree::Error e = Document::parse("[18446744073709551615, -1]");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * uint64_t id, tree::Error e2 = doc.root().at(0).as_uint();
+     * assert(!e2.failed() && id == UINT64_MAX);
+     *
+     * _, e2 = doc.root().at(1).as_uint();
+     * assert(e2.is(error::OUT_OF_RANGE, error::STD));
+     * ```
+     */
+    (uint64_t, Error) as_uint() const {
+        switch (self._tag) {    // a number's length is 0
+        case json::NUMBER | _UNSIGNED:
+            return self._payload._unsigned, (Error){};
+        case json::NUMBER | _NEGATIVE:
+            return 0, error::from_std(self._payload._signed == 0 ? 0 : error::OUT_OF_RANGE);    // 0 stands for -0
+        case json::NUMBER | _BIG:
+            return 0, error::from_std(error::OUT_OF_RANGE);
+        default:
+            return 0, error::from_std(error::WRONG_TYPE);
+        }
+    }
+
+    /**
+     * This number as the nearest `double`.
+     *
+     * Returns:
+     * - `double`: the value, never infinite, since `parse` rejects a number too large for a `double`; 0 on failure.
+     * - `Error`: `WRONG_TYPE` for any other kind.
+     *
+     * Cost:
+     * Two loads, a jump by the number's form, and a conversion for an integer.
+     *
+     * Example:
+     * ```cove
+     * import std::json::tree { Document };
+     * import std::libc::assert;
+     *
+     * Document doc, tree::Error e = Document::parse("18");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * double width, tree::Error e2 = doc.root().as_double();    // an integer is a number too
+     * assert(!e2.failed() && width == 18.0);
+     * ```
+     */
+    (double, Error) as_double() const {
+        switch (self._tag) {    // a number's length is 0
+        case json::NUMBER | _UNSIGNED:
+            return (double)self._payload._unsigned, (Error){};
+        case json::NUMBER | _NEGATIVE:
+            return self._payload._signed == 0 ? -0.0 : (double)self._payload._signed, (Error){};
+        case json::NUMBER | _BIG:
+        case json::NUMBER | _REAL:
+            return self._payload._real, (Error){};
+        default:
+            return 0, error::from_std(error::WRONG_TYPE);
+        }
+    }
+
+    /**
+     * This value as a `bool`.
+     *
+     * Returns:
+     * - `bool`: whether it is `true`; false on failure.
+     * - `Error`: `WRONG_TYPE` for any value but `true` and `false`.
+     *
+     * Cost:
+     * A load and two compares.
+     *
+     * Example:
+     * ```cove
+     * import std::json::tree { Document };
+     * import std::libc::assert;
+     *
+     * Document doc, tree::Error e = Document::parse("true");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * bool on, tree::Error e2 = doc.root().as_bool();
+     * assert(!e2.failed() && on);
+     * ```
+     */
+    inline (bool, Error) as_bool() const {
+        if (self.kind() != json::BOOLEAN) {
+            return false, error::from_std(error::WRONG_TYPE);
+        }
+
+        return self._tag == (json::BOOLEAN | _TRUE), (Error){};
+    }
+}
+
+/**
+ * Keys to compare each new one with, the smallest object that uses a table instead being one larger: 8, up to which the
+ * compares, at most 28, cost less than filling a table.
+ */
+static constexpr size_t FEW_KEYS = 8;
+
+/** The most keys whose table is on the stack, hashed without a secret: 64, whose worst case is 2,016 compares. */
+static constexpr size_t STACK_KEYS = 64;
+
+/** The nodes that a new document has room for besides one per `NODE_BYTES` of text, so that short texts never grow. */
+static constexpr size_t FIRST_NODES = 16;
+
+/** The bytes of text per node of the first estimate: 16, the size of a node, so that it takes no more than the text. */
+static constexpr size_t NODE_BYTES = 16;
+
+/** The nodes that a member adds before the next test for room: its key and its value. */
+static constexpr size_t MEMBER_NODES = 2;
+
+/**
+ * Whether two keys are equal.
+ *
+ * Parameters:
+ * - `a`: one key's node.
+ * - `b`: the other's.
+ *
+ * Returns:
+ * - `bool`: whether they are equal.
+ *
+ * Cost:
+ * Two loads and a compare, two more for keys of one length, and a `memcmp` when their first bytes are equal.
+ */
+static inline bool same_key(const Value *a, const Value *b) {
+    // The first byte tells most keys of one length apart without a call. An empty key has its closing quote there.
+    return a._tag == b._tag && *a._payload._text == *b._payload._text &&
+           memcmp(a._payload._text, b._payload._text, a._length()) == 0;
+}
+
+/**
+ * Looks for a key that an object has twice, by comparing each key with those before it.
+ *
+ * Parameters:
+ * - `object`: the object's node, with at most `FEW_KEYS` members.
+ *
+ * Returns:
+ * - `const Value *`: the first key that equals one before it, or null.
+ *
+ * Cost:
+ * O(n²) in the members, at most 28 `same_key`s.
+ */
+static inline const Value *duplicate_of_few(const Value *object) {
+    const Value *seen[FEW_KEYS];
+    size_t count = object._length();
+    const Value *key = object + 1;
+
+    for (size_t i = 0; i < count; i++) {
+        for (size_t j = 0; j < i; j++) {
+            if (same_key(seen[j], key)) {
+                return key;
+            }
+        }
+
+        seen[i] = key;
+        key = key[1]._after();
+    }
+
+    return nullptr;
+}
+
+/**
+ * The slots of a table for some keys.
+ *
+ * Parameters:
+ * - `keys`: how many keys.
+ *
+ * Returns:
+ * - `size_t`: the least power of two that is at least twice `keys`, so that probes stay short.
+ *
+ * Cost:
+ * A `clz`, a shift and two subtracts.
+ */
+static inline size_t slots_for(size_t keys) {
+    return (size_t)2 << (64 - __builtin_clzll(keys - 1));    // 64: the bits of a word
+}
+
+/**
+ * Looks for a key that an object with more than `STACK_KEYS` members has twice, by a table from an allocator.
+ *
+ * Parameters:
+ * - `object`: the object's node.
+ * - `secret`: the document's key for SipHash, drawn here when it is still zero. A sender who does not know it cannot
+ *   choose keys that all collide.
+ * - `alloc`: the allocator.
+ *
+ * Returns:
+ * - `const Value *`: the first key that equals one before it, or null.
+ * - `Error`: `OUT_OF_MEMORY` without memory for the table, or `random::fill_entropy`'s.
+ *
+ * Cost:
+ * O(n) in the members: an allocation, a `memset` of the table, and a SipHash and a few probes for each key; once per
+ * document `random::fill_entropy`.
+ */
+[[gnu::noinline]] static (const Value *, Error) duplicate_of_large(const Value *object, hash::SipKey *secret,
+                                                                   const Allocator *alloc) {
+    if (secret.k0 == 0 && secret.k1 == 0) {
+        Error e = random::fill_entropy((Slice<hash::SipKey>){ secret, 1 });
+
+        if (e.failed()) {
+            return nullptr, e;
+        }
+    }
+
+    size_t size = slots_for(object._length());
+    size_t *slots, Error e = alloc.allocate(size * sizeof(size_t), alignof(size_t));
+
+    if (e.failed()) {
+        return nullptr, e;
+    }
+
+    defer alloc.free(slots, size * sizeof(size_t), alignof(size_t));
+    memset(slots, 0, size * sizeof(size_t));    // 0 in an empty slot, else one more than a key's index from `first`
+    const Value *first = object + 1;
+    const Value *key = first;
+
+    for (size_t i = object._length(); i > 0; i--) {
+        size_t slot = hash::siphash13(key._str(), *secret) & (size - 1);
+
+        for (; slots[slot] != 0; slot = (slot + 1) & (size - 1)) {
+            if (same_key(first + (slots[slot] - 1), key)) {
+                return key, (Error){};
+            }
+        }
+
+        slots[slot] = (size_t)(key - first) + 1;
+        key = key[1]._after();
+    }
+
+    return nullptr, (Error){};
+}
+
+/**
+ * A quick hash of a key of an object with few enough members that keys chosen to collide cost little.
+ *
+ * Parameters:
+ * - `key`: the key's node. `scan::PADDING` bytes may be read past its text.
+ *
+ * Returns:
+ * - `uint64_t`: the hash of the length and the first and last 8 bytes, best in its highest bits.
+ *
+ * Cost:
+ * Four loads, two multiplies and a few adds and shifts, whatever the key's length.
+ */
+static inline uint64_t quick_hash(const Value *key) {
+    size_t len = key._length();
+    const char *text = key._payload._text;
+
+    // 8: the bytes _read_eight reads. A shorter key's word loses the bytes after it by the shift, all of them for "".
+    uint64_t v = len >= 8 ? fmt::_read_eight(text) ^ fmt::_read_eight(text + len - 8) * 3
+                          : fmt::_read_eight(text) << 8 << (56 - 8 * len);
+
+    return (v + len) * 0x9E3779B97F4A7C15;    // 2^64 divided by the golden ratio, which spreads into the high bits
+}
+
+/**
+ * Looks for a key that an object with 9 to `STACK_KEYS` members has twice, by an open-addressing table on the stack.
+ *
+ * Parameters:
+ * - `object`: the object's node.
+ *
+ * Returns:
+ * - `const Value *`: the first key that equals one before it, or null.
+ *
+ * Cost:
+ * About 700 bytes of stack; a `quick_hash` and a few probes for each key; if all collide, 2,016 `same_key`s.
+ */
+[[gnu::noinline]] static const Value *duplicate_of_some(const Value *object) {
+    const Value *seen[STACK_KEYS + 1];     // the keys, from index 1
+    uint8_t slots[2 * STACK_KEYS] = {};    // 0 in an empty slot, else a key's index in `seen`
+    size_t count = object._length();
+    const Value *key = object + 1;
+
+    for (size_t i = 1; i <= count; i++) {
+        size_t slot = quick_hash(key) >> 57;    // 57: leaves 7 bits, an index of the 128 slots
+
+        for (; slots[slot] != 0; slot = (slot + 1) % (2 * STACK_KEYS)) {
+            if (same_key(seen[slots[slot]], key)) {
+                return key;
+            }
+        }
+
+        slots[slot] = (uint8_t)i;
+        seen[i] = key;
+        key = key[1]._after();
+    }
+
+    return nullptr;
+}
+
+/**
+ * Looks for a key that an object has twice.
+ *
+ * Parameters:
+ * - `object`: the object's node, closed.
+ * - `secret`: the key for the hashes of a large object's keys, zero until one is needed.
+ * - `alloc`: the allocator for a large object's table.
+ *
+ * Returns:
+ * - `const Value *`: the first key that equals one before it, or null.
+ * - `Error`: what `duplicate_of_large` gives.
+ *
+ * Cost:
+ * Two compares for an object with one member or none; up to 8 members, `duplicate_of_few`; up to 64,
+ * `duplicate_of_some`; else `duplicate_of_large`.
+ */
+static inline (const Value *, Error) find_duplicate(const Value *object, hash::SipKey *secret, const Allocator *alloc) {
+    size_t count = object._length();
+
+    if (count <= 1) {
+        return nullptr, (Error){};
+    }
+
+    if (count > STACK_KEYS) {
+        const Value *key, Error e = duplicate_of_large(object, secret, alloc);
+
+        return key, e;
+    }
+
+    return count <= FEW_KEYS ? duplicate_of_few(object) : duplicate_of_some(object), (Error){};
+}
+
+/**
+ * A JSON document in memory: a copy of its text with the strings decoded in place, and one 16-byte node per key and
+ * value. `parse` makes it, `root()` gives its value and `free` gives the memory back. The zero `Document` is empty.
+ *
+ * Example:
+ * ```cove
+ * import std::error;
+ * import std::json::tree { Document };
+ * import std::libc::assert;
+ * import std::string { Str };
+ * import std::types { size_t };
+ *
+ * Str text = "{\"port\": 80,\n \"port\": 81}";
+ * Document doc, tree::Error e = Document::parse(text);
+ * defer doc.free();
+ * size_t line, size_t column = text.line_and_column(doc.offset);
+ *
+ * assert(e.is(error::DUPLICATE_KEY, error::STD));
+ * assert(line == 2 && column == 2);    // the second `port`
+ * ```
+ */
+struct Document {
+    size_t offset;    // after a failed `parse`, the index in the text of the byte that the error is about; or 0
+    char *_text;                // the copy of the text; null when the document is empty
+    size_t _size;               // the bytes of `_text`'s block, its padding included
+    Value *_nodes;              // the nodes, the root first; null when the document is empty
+    size_t _capacity;           // the nodes that `_nodes` has room for
+    const Allocator *_alloc;    // what both blocks are from
+}
+
+/**
+ * Reads a string or key into a node, decoding its escapes in place.
+ *
+ * Parameters:
+ * - `p`: its opening quote, in the document's copy of the text.
+ * - `end`: the copy's end.
+ * - `node`: the node.
+ * - `kind`: `KEY` or `STRING`.
+ *
+ * Returns:
+ * - `const char *`: the byte after its closing quote; on failure, the error's place.
+ * - `int32_t`: 0, or the error's code.
+ *
+ * Cost:
+ * What `scan::end_of_string` costs and two stores; for a string with escapes also `scan::decode_in_place`.
+ */
+static inline (const char *, int32_t) read_string(const char *p, const char *end, Value *node, Kind kind) {
+    const char *first = p + 1;
+    [[inline]] const char *quote, int32_t code, bool escaped = scan::end_of_string(first, end, true);
+
+    if (code != 0) {
+        return quote, code;
+    }
+
+    size_t len = (size_t)(quote - first);
+
+    if (escaped) {
+        // Through a uintptr_t, since the text is the document's own copy, which `p` only reads.
+        const char *close, char *decoded, int32_t failure = scan::decode_in_place((char *)(uintptr_t)quote, end);
+
+        if (failure != 0) {
+            return close, failure;
+        }
+
+        quote = close;
+        len = (size_t)(decoded - first);
+    }
+
+    node._tag = kind | len << LENGTH_SHIFT;
+    node._payload._text = first;
+
+    return quote + 1, 0;
+}
+
+/**
+ * Reads a number into a node, converted.
+ *
+ * Parameters:
+ * - `p`: its first byte, a digit or `-`, in the document's copy of the text.
+ * - `end`: the copy's end.
+ * - `node`: the node.
+ *
+ * Returns:
+ * - `const char *`: the byte after the number; on failure, the error's place.
+ * - `int32_t`: 0, or the error's code, `OUT_OF_RANGE` for a number too large for a `double`.
+ *
+ * Cost:
+ * What `scan::read_number` costs and two stores, and for a number that is no 64-bit integer `scan::value_of`.
+ */
+static inline (const char *, int32_t) read_number(const char *p, const char *end, Value *node) {
+    scan::Number n = {};
+    [[inline]] const char *after, int32_t code = scan::read_number(p, end, true, &n);
+
+    if (code != 0) {
+        return after, code;
+    }
+
+    if (n.integer && !n.many && (!n.negative || n.digits <= (uint64_t)1 << 63)) {    // 2^63: INT64_MIN's magnitude
+        node._tag = json::NUMBER | (n.negative ? _NEGATIVE : _UNSIGNED);
+        node._payload._unsigned = n.negative ? -n.digits : n.digits;    // two's complement, which `_signed` reads
+
+        return after, 0;
+    }
+
+    [[inline]] double value = scan::value_of(&n, (Str){ p, (size_t)(after - p) });
+
+    if (isinf(value)) {
+        return p, error::OUT_OF_RANGE;
+    }
+
+    node._tag = json::NUMBER | (n.integer ? _BIG : _REAL);
+    node._payload._real = value;
+
+    return after, 0;
+}
+
+/**
+ * Reads a value that is no object or array into a node.
+ *
+ * Parameters:
+ * - `p`: its first byte, in the document's copy of the text.
+ * - `end`: the copy's end.
+ * - `node`: the node.
+ *
+ * Returns:
+ * - `const char *`: the byte after the value; on failure, the error's place.
+ * - `int32_t`: 0, or the error's code.
+ *
+ * Cost:
+ * At most four compares, then what the kind's own function costs.
+ */
+static inline (const char *, int32_t) read_scalar(const char *p, const char *end, Value *node) {
+    if (*p == '"') {
+        [[inline]] const char *after, int32_t code = read_string(p, end, node, json::STRING);
+
+        return after, code;
+    }
+
+    if (ascii::is_digit(*p) || *p == '-') {
+        [[inline]] const char *after, int32_t code = read_number(p, end, node);
+
+        return after, code;
+    }
+
+    if (scan::is_word(p, end, true, "true")) {
+        node._tag = json::BOOLEAN | _TRUE;
+
+        return p + 4, 0;    // the word's length, here and below
+    }
+
+    if (scan::is_word(p, end, true, "false")) {
+        node._tag = json::BOOLEAN;
+
+        return p + 5, 0;
+    }
+
+    if (scan::is_word(p, end, true, "null")) {
+        node._tag = json::NULL_VALUE;
+
+        return p + 4, 0;
+    }
+
+    return p, p >= end ? error::UNEXPECTED_END : error::INVALID_SYNTAX;
+}
+
+impl Document {
+    /**
+     * Makes the copy of the text and the first array of nodes.
+     *
+     * Parameters:
+     * - `text`: the text.
+     *
+     * Returns:
+     * - `Error`: `OUT_OF_MEMORY`, with what was allocated left for `free`; or success.
+     *
+     * Cost:
+     * Two allocations and O(n) in `text`'s bytes, copied by `memcpy`.
+     */
+    Error _allocate(Str text) {
+        size_t size = text.len + scan::PADDING;
+        char *copy, Error e = self._alloc.allocate(size, alignof(char));
+
+        if (e.failed()) {
+            return e;
+        }
+
+        self._text = copy;
+        self._size = size;
+
+        if (text.len > 0) {    // an empty Str's data may be null, which memcpy does not take
+            memcpy(copy, text.data, text.len);
+        }
+
+        memset(copy + text.len, 0, scan::PADDING);
+
+        size_t capacity = text.len / NODE_BYTES + FIRST_NODES;
+        self._nodes, e = self._alloc.allocate(capacity * sizeof(Value), alignof(Value));
+        self._capacity = e.failed() ? 0 : capacity;
+
+        return e;
+    }
+
+    /**
+     * Changes the size of the array of nodes, which may move it.
+     *
+     * Parameters:
+     * - `capacity`: the nodes to have room for, at least those in use.
+     *
+     * Returns:
+     * - `Error`: `OUT_OF_MEMORY`, with the array as it was; or success.
+     *
+     * Cost:
+     * An `Allocator::resize`, which may copy the nodes.
+     */
+    [[gnu::noinline]] Error _resize(size_t capacity) {
+        void *moved, Error e = self._alloc.resize(self._nodes, self._capacity * sizeof(Value),
+                                                  capacity * sizeof(Value), alignof(Value));
+
+        if (!e.failed()) {
+            self._nodes = moved;
+            self._capacity = capacity;
+        }
+
+        return e;
+    }
+
+    /**
+     * Builds the nodes from the copy of the text. On failure `offset` is the error's place, or 0 without memory.
+     *
+     * Parameters:
+     * - `len`: the text's length.
+     * - `keep_duplicates`: whether an object may have a key twice.
+     *
+     * Returns:
+     * - `Error`: the first error, or success.
+     *
+     * Cost:
+     * O(n) in the text's bytes, in one pass; the array of nodes doubles when it is full, and shrinks at the end.
+     */
+    Error _build(size_t len, bool keep_duplicates) {
+        // One function with labels, by what may come next: the place, the node and the innermost open object or array
+        // stay in registers, and each jump has its own prediction. Zero bytes follow the text and are valid nowhere, so
+        // the end is told from a wrong byte only once something is wrong.
+        const char *end = self._text + len;
+        const char *p = scan::skip_space(self._text, end, true);
+        Value *node = self._nodes;                                      // the next node to fill
+        Value *full = self._nodes + (self._capacity - MEMBER_NODES);    // past it, a member may not fit
+        Value *open = nullptr;                                          // the innermost open object or array
+        bool in_object = false;                                         // whether that is an object
+        size_t depth = 0;
+        hash::SipKey secret = {};
+        int32_t code = 0;
+
+        if ((*p | 0x20) == '{') {    // 0x20: the bit that tells `[` from `{`, here and below
+            goto begin;
+        }
+
+        p, code = read_scalar(p, end, node);
+        node++;
+
+        if (code != 0) {
+            goto failed;
+        }
+
+        goto finished;
+
+        begin:    // at a `{` or `[`
+        if (depth == json::MAX_DEPTH) {
+            code = error::TOO_DEEP;
+            goto failed;
+        }
+
+        depth++;
+        in_object = *p == '{';
+        node._tag = in_object ? json::OBJECT : json::ARRAY;
+        node._payload._nodes = open == nullptr ? 0 : (size_t)(node - open);
+        open = node;
+        node++;
+        p = scan::skip_space(p + 1, end, true);
+
+        if (*p == (in_object ? '}' : ']')) {
+            goto close;
+        }
+
+        next:    // at a member's key or an item
+        if (node > full) {
+            size_t used = (size_t)(node - self._nodes);
+            size_t at = (size_t)(open - self._nodes);
+            Error e = self._resize(2 * self._capacity);
+
+            if (e.failed()) {
+                return e;
+            }
+
+            node = self._nodes + used;
+            open = self._nodes + at;
+            full = self._nodes + (self._capacity - MEMBER_NODES);
+        }
+
+        if (in_object) {
+            if (*p != '"') {
+                goto unexpected;
+            }
+
+            [[inline]] p, code = read_string(p, end, node, json::KEY);
+
+            if (code != 0) {
+                goto failed;
+            }
+
+            node++;
+
+            if (*p != ':') {
+                p = scan::skip_space(p, end, true);
+
+                if (*p != ':') {
+                    goto unexpected;
+                }
+            }
+
+            p++;
+            p += *p == ' ';    // the usual one, so that skip_space finds none
+            p = scan::skip_space(p, end, true);
+        }
+
+        open._tag += (uint64_t)1 << LENGTH_SHIFT;
+
+        if ((*p | 0x20) == '{') {
+            goto begin;
+        }
+
+        [[inline]] p, code = read_scalar(p, end, node);
+
+        if (code != 0) {
+            goto failed;
+        }
+
+        node++;
+
+        after:    // after a value in an object or array
+        if (*p != ',') {
+            p = scan::skip_space(p, end, true);
+
+            if (*p == (in_object ? '}' : ']')) {
+                goto close;
+            }
+
+            if (*p != ',') {
+                goto unexpected;
+            }
+        }
+
+        p = scan::skip_space(p + 1, end, true);
+        goto next;
+
+        close:    // at the `}` or `]` of the innermost open one
+        p++;
+
+        depth--;
+        size_t back = open._payload._nodes;
+        open._payload._nodes = (size_t)(node - open);
+
+        if (in_object && !keep_duplicates) {
+            const Value *again, Error e = find_duplicate(open, &secret, self._alloc);
+
+            if (e.failed()) {
+                return e;
+            }
+
+            if (again != nullptr) {
+                p = again._payload._text - 1;    // the key's opening quote
+                code = error::DUPLICATE_KEY;
+                goto failed;
+            }
+        }
+
+        if (back != 0) {
+            open -= back;
+            in_object = open.kind() == json::OBJECT;
+            goto after;
+        }
+
+        finished:    // after the outermost value
+        p = scan::skip_space(p, end, true);
+
+        if (p < end) {
+            goto unexpected;
+        }
+
+        Error kept = self._resize((size_t)(node - self._nodes));    // may fail, which leaves the larger array
+        (void)kept;
+
+        return (Error){};
+
+        unexpected:
+        code = p >= end ? error::UNEXPECTED_END : error::INVALID_SYNTAX;
+
+        failed:
+        self.offset = (size_t)(p - self._text);
+
+        return error::from_std(code);
+    }
+
+    /**
+     * Reads a whole JSON text into a tree. The text must be UTF-8, and is copied, so the caller may free it at once.
+     *
+     * Parameters:
+     * - `text`: the whole document; may be empty, which is `UNEXPECTED_END`.
+     * - `keep_duplicates`: whether an object may have a key twice, false by default. If true, `get` gives the first.
+     * - `alloc`: where the document's memory comes from; null, its default, is `mem::heap`. It must outlive the tree.
+     *
+     * Returns:
+     * - `Self`: the document, for `free` to release; on failure an empty one, which holds no memory and whose `offset`
+     *   says where the error is.
+     * - `Error`: `INVALID_ENCODING`, `INVALID_ESCAPE`, `INVALID_SYNTAX`, `UNEXPECTED_END` or `TOO_DEEP` for a text that
+     *   is no JSON; `DUPLICATE_KEY`, found when the object ends; `OUT_OF_RANGE` for a number too large for a `double`;
+     *   and `OUT_OF_MEMORY`. An object with more than 64 members needs random bytes for its check, and fails as
+     *   `random::fill_entropy` does.
+     *
+     * Cost:
+     * O(n) in `text`'s bytes: a `utf8::validate`, a `memcpy` and one pass that builds the tree. Three allocator calls,
+     * and one more each time the nodes double, when the text has more than one per 16 bytes. The check for duplicate
+     * keys takes up to an eighth of the time; an object with more than 64 members allocates a table for it, 16 to 32
+     * bytes per member, freed at the object's end.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::json::tree { Document };
+     * import std::libc::assert;
+     *
+     * Document doc, tree::Error e = Document::parse("[1, 2,, 3]");
+     * defer doc.free();
+     * assert(e.is(error::INVALID_SYNTAX, error::STD) && doc.offset == 6);
+     *
+     * Document twice, tree::Error e2 = Document::parse("{\"a\": 1, \"a\": 2}", .keep_duplicates = true);
+     * defer twice.free();
+     * assert(!e2.failed() && twice.root().len() == 2);
+     * ```
+     */
+    static (Self, Error) parse(Str text, bool keep_duplicates = false, const Allocator *alloc = nullptr) {
+        utf8::Utf8 valid, bool ok = utf8::validate(text);
+
+        if (!ok) {
+            return (Self){ .offset = valid.bytes.len }, error::from_std(error::INVALID_ENCODING);
+        }
+
+        Self doc = { ._alloc = alloc ?? &mem::heap };
+        Error e = doc._allocate(text);
+
+        if (!e.failed()) {
+            e = doc._build(text.len, keep_duplicates);
+        }
+
+        if (e.failed()) {
+            size_t offset = doc.offset;
+            doc.free();
+
+            return (Self){ .offset = offset }, e;
+        }
+
+        return doc, (Error){};
+    }
+
+    /**
+     * The document's value.
+     *
+     * Returns:
+     * - `const Value *`: the value, valid until `free`; null for an empty document, as a failed `parse` gives.
+     *
+     * Cost:
+     * A load.
+     *
+     * Example:
+     * ```cove
+     * import std::json::tree { Document };
+     * import std::libc::assert;
+     *
+     * Document doc, tree::Error e = Document::parse("{}");
+     * defer doc.free();
+     * assert(!e.failed() && doc.root().kind() == tree::OBJECT);
+     *
+     * Document none = {};
+     * assert(none.root() == nullptr);
+     * ```
+     */
+    inline const Value *root() const {
+        return self._nodes;
+    }
+
+    /**
+     * Gives the document's memory back, which ends every value and text taken from it, and leaves the document empty.
+     * An empty document has nothing to free, so a second call does nothing.
+     *
+     * Cost:
+     * Two `Allocator::free`s, whatever the document's size.
+     *
+     * Example:
+     * ```cove
+     * import std::json::tree { Document };
+     * import std::libc::assert;
+     *
+     * Document doc, tree::Error e = Document::parse("[1, 2, 3]");
+     * assert(!e.failed());
+     *
+     * doc.free();
+     * assert(doc.root() == nullptr);
+     * ```
+     */
+    void free() {
+        if (self._text != nullptr) {
+            self._alloc.free(self._text, self._size, alignof(char));
+        }
+
+        if (self._nodes != nullptr) {
+            self._alloc.free(self._nodes, self._capacity * sizeof(Value), alignof(Value));
+        }
+
+        *self = (Self){};
+    }
+}
+
+impl Value {
+    /**
+     * Writes this value, and everything in it, as the next value of a `Writer`. A number is written as its value, so
+     * `1.50` becomes `1.5` and `1e2` becomes `100`.
+     *
+     * Parameters:
+     * - `out`: the writer, whose builder keeps the first failure.
+     *
+     * Cost:
+     * O(n) in the values: the writer's call for each. It recurses once per level, at most `json::MAX_DEPTH` deep.
+     *
+     * Example:
+     * ```cove
+     * import std::json { Writer };
+     * import std::json::tree { Document };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Document doc, tree::Error e = Document::parse("{ \"a\" : [ 1, 2.50 ] }");
+     * defer doc.free();
+     * assert(!e.failed());
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * doc.root().write_to(&w);
+     *
+     * assert(text.as_str() == "{\"a\":[1,2.5]}");
+     * ```
+     */
+    void write_to(Writer *out) const {
+        switch (self.kind()) {
+        case json::OBJECT: {
+            out.begin_object();
+            Members walk = self.members();
+
+            for (const Member *m = walk.next(); m != nullptr; m = walk.next()) {
+                out._key_unchecked(m.key._str());    // parse checked that every text is UTF-8
+                m.value.write_to(out);
+            }
+
+            out.end_object();
+            break;
+        }
+        case json::ARRAY: {
+            out.begin_array();
+            Items walk = self.items();
+
+            for (const Value *item = walk.next(); item != nullptr; item = walk.next()) {
+                item.write_to(out);
+            }
+
+            out.end_array();
+            break;
+        }
+        case json::KEY:
+        case json::STRING:
+            out._write_str_unchecked(self._str());
+            break;
+        case json::NUMBER:
+            self._write_number(out);
+            break;
+        case json::BOOLEAN:
+            out.write_bool((self._tag & _TRUE) != 0);
+            break;
+        default:
+            out.write_null();
+            break;
+        }
+    }
+
+    /**
+     * Writes this number.
+     *
+     * Parameters:
+     * - `out`: the writer.
+     *
+     * Cost:
+     * A jump by the number's form, then the writer's call for its type.
+     */
+    void _write_number(Writer *out) const {
+        switch (self._tag & ~KIND_MASK) {
+        case _UNSIGNED:
+            out.write_uint(self._payload._unsigned);
+            break;
+        case _NEGATIVE:
+            if (self._payload._signed == 0) {
+                out.write_raw("-0");
+            } else {
+                out.write_int(self._payload._signed);
+            }
+
+            break;
+        default:
+            out.write_double(self._payload._real);
+            break;
+        }
+    }
+}

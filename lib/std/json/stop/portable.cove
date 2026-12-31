@@ -1,0 +1,185 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * The bytes that end a run of plain text in JSON, found eight at a time with integer arithmetic (SWAR), which
+ * `std::json::stop` passes on where no target file replaces it. `first_stop` searches 16 bytes for the end of a
+ * string's plain part, and `marks` finds the quotes, backslashes and brackets of 64. It is not for programs.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::json::stop::portable;
+ *
+ * // How many plain bytes a string of at least 16 bytes starts with, at most 16.
+ * size_t plain_start(const char *text) {
+ *     return portable::first_stop(text);
+ * }
+ * ```
+ *
+ * See: [the std::json guide](https://covelang.org/std/json/),
+ * [std::json::stop::portable](https://covelang.org/api/std/json/stop/portable/).
+ */
+
+import std::libc::stddef { size_t };
+import std::libc::stdint;
+import std::libc::string;
+
+// Importers get size_t and uint64_t, the types of the API.
+export { size_t, stdint::uint64_t };
+
+static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "the first byte of a word must be its lowest");
+
+// Bit 0 of each byte; the portable file's own, not part of the leaf's API.
+static constexpr uint64_t LOW_BITS = 0x0101010101010101;
+// Bit 7 of each byte; the portable file's own, not part of the leaf's API.
+static constexpr uint64_t HIGH_BITS = 0x8080808080808080;
+
+/**
+ * Where the bytes that matter to JSON's structure stand in 64 bytes of text: one bit per byte, the first byte's lowest.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string { memcpy, memset };
+ * import std::json::stop::portable { Marks };
+ *
+ * char block[64];
+ * memset(block, ' ', sizeof(block));
+ * memcpy(block, "{\"a\"}", 5);
+ * Marks found = portable::marks(block);
+ *
+ * assert(found.opens == 1 && found.closes == 1 << 4);
+ * assert(found.quotes == (1 << 1 | 1 << 3));    // both of the key's quotes
+ * ```
+ */
+struct Marks {
+    uint64_t quotes;     // the `"`
+    uint64_t slashes;    // the `\`
+    uint64_t opens;      // the `{` and `[`
+    uint64_t closes;     // the `}` and `]`
+}
+
+/**
+ * Marks the bytes of a word that a JSON string cannot hold as they are.
+ *
+ * Parameters:
+ * - `v`: eight bytes, the first lowest.
+ *
+ * Returns:
+ * - `uint64_t`: 0 without a `"`, `\` or byte below 0x20; else its lowest bit is bit 7 of the first such byte, and the
+ *   bits above it mean nothing.
+ *
+ * Cost:
+ * Ten operations of one cycle each.
+ */
+inline uint64_t _stops(uint64_t v) {
+    uint64_t quote = v ^ LOW_BITS * '"';
+    uint64_t slash = v ^ LOW_BITS * '\\';
+
+    // A zero byte borrows into its bit 7, and `~x` drops the bytes that had it set. A borrow can mark a byte above a
+    // true match too, never one below it.
+    return (((quote - LOW_BITS) & ~quote) | ((slash - LOW_BITS) & ~slash) | ((v - LOW_BITS * ' ') & ~v)) & HIGH_BITS;
+}
+
+/**
+ * The index of the first byte that a JSON string cannot hold as it is: a quote, a backslash or a control character.
+ *
+ * Parameters:
+ * - `p`: 16 readable bytes.
+ *
+ * Returns:
+ * - `size_t`: the index of the first `"`, `\` or byte below 0x20, or 16 when there is none.
+ *
+ * Cost:
+ * For each of two 8-byte words, the second only when the first holds no such byte: a load, ten operations and a branch;
+ * then a `ctz` and a shift.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::json::stop::portable;
+ *
+ * assert(portable::first_stop("port\": 80, and more") == 4);
+ * assert(portable::first_stop("sixteen letters.") == 16);
+ * ```
+ */
+inline size_t first_stop(const char *p) {
+    for (size_t i = 0; i < 16; i += 8) {
+        uint64_t v;
+        memcpy(&v, p + i, sizeof(v));
+        uint64_t found = _stops(v);
+
+        if (found != 0) {
+            return i + (size_t)__builtin_ctzll(found) / 8;    // 8: the bits of a byte
+        }
+    }
+
+    return 16;    // none
+}
+
+/**
+ * Marks the bytes of 64 that equal one byte, exactly. `marks` calls it.
+ *
+ * Parameters:
+ * - `p`: 64 readable bytes.
+ * - `lowered`: a bit pattern or-ed into each byte first: 0x20 to take `[` for `{` and `]` for `}`, else 0.
+ * - `wanted`: the byte.
+ *
+ * Returns:
+ * - `uint64_t`: a bit for each byte equal to `wanted`, the first byte's lowest.
+ *
+ * Cost:
+ * For each of eight 8-byte words, a load, seven operations, a multiply and two shifts.
+ */
+inline uint64_t _marks_of(const char *p, unsigned char lowered, unsigned char wanted) {
+    uint64_t found = 0;
+
+    for (size_t i = 0; i < 64; i += 8) {
+        uint64_t v;
+        memcpy(&v, p + i, sizeof(v));
+        uint64_t x = (v | LOW_BITS * lowered) ^ LOW_BITS * wanted;
+        // Bit 7 of each byte that is 0 and of no other: the add cannot carry from one byte into the next.
+        uint64_t zeros = ~(((x & ~HIGH_BITS) + ~HIGH_BITS) | x) & HIGH_BITS;
+        // The multiply gathers bit 0 of each byte into the top byte, byte k's into its bit k.
+        found |= ((zeros >> 7) * 0x0102040810204080 >> 56) << i;
+    }
+
+    return found;
+}
+
+/**
+ * Finds the quotes, backslashes and brackets of 64 bytes, whether or not they are inside a string.
+ *
+ * Parameters:
+ * - `p`: 64 readable bytes.
+ *
+ * Returns:
+ * - `Marks`: where they are.
+ *
+ * Cost:
+ * Four passes over eight 8-byte words, each word about ten operations and a multiply.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string { memcpy, memset };
+ * import std::json::stop::portable;
+ *
+ * char block[64];
+ * memset(block, ' ', sizeof(block));
+ * memcpy(block, "[1, 2]", 6);
+ * portable::Marks found = portable::marks(block);
+ *
+ * assert(found.opens == 1 && found.closes == 1 << 5);
+ * assert(found.quotes == 0 && found.slashes == 0);
+ * ```
+ */
+inline Marks marks(const char *p) {
+    // 0x20 is the bit that tells `[` from `{` and `]` from `}`, and no other byte becomes either with it set.
+    return (Marks){ .quotes = _marks_of(p, 0, '"'),
+                    .slashes = _marks_of(p, 0, '\\'),
+                    .opens = _marks_of(p, 0x20, '{'),
+                    .closes = _marks_of(p, 0x20, '}') };
+}
