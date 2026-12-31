@@ -4,9 +4,10 @@
 
 // std::ini's API (docs/std/ini.md): Reader with each of its arguments. The texts are copied into blocks of their exact
 // size, so that a run with `--cflag -fsanitize=address` finds a read past them.
-import std::error { Error, ERRNO, INVALID_ENCODING, INVALID_SYNTAX, STD };
+import std::error { Error, ERRNO, INVALID_ENCODING, INVALID_NUMBER, INVALID_SYNTAX, OUT_OF_RANGE, STD, WRONG_TYPE };
 import std::ini { Kind, Reader, CONTINUATION, END, ENTRY, SECTION };
 import std::libc::errno { EINVAL };
+import std::libc::math { isinf, isnan };
 import std::libc::stdlib { free, malloc };
 import std::libc::string as cstring { memcpy, memset };    // `as`, since std::string binds `string`
 import std::random { Rng };
@@ -356,8 +357,110 @@ static void check_text(Str text, Str steps, int32_t code = 0, size_t offset = 0,
     Reader r = Reader::over("a\n  1\n", .bare_names = true, .indented = true);
     test::check(r.next() == ENTRY && r.name == "a" && r.bare);
     test::check(r.next() == CONTINUATION && r.name == "a" && !r.bare && r.value == "1");
-    test::check(r.next() == END && r.name == "");
+    test::check(r.int_value() == 1 && r.next() == END && r.name == "");
     test::succeeded(r.finish());
+}
+
+[[test]] void numbers() {
+    const struct {
+        Str text;
+        int32_t int_code;
+        int32_t uint_code;
+        int32_t double_code;
+        double value;
+    } cases[] = {
+        { "8080", 0, 0, 0, 8080 },
+        { "-3", 0, INVALID_NUMBER, 0, -3 },
+        { "0.5", INVALID_NUMBER, INVALID_NUMBER, 0, 0.5 },
+        { "", INVALID_NUMBER, INVALID_NUMBER, INVALID_NUMBER, 0 },
+        { "+1", INVALID_NUMBER, INVALID_NUMBER, INVALID_NUMBER, 0 },
+        { "10k", INVALID_NUMBER, INVALID_NUMBER, INVALID_NUMBER, 0 },
+        { "0x10", INVALID_NUMBER, INVALID_NUMBER, INVALID_NUMBER, 0 },
+        { "9223372036854775808", OUT_OF_RANGE, 0, 0, 0x1p63 },
+        { "1e999", INVALID_NUMBER, INVALID_NUMBER, OUT_OF_RANGE, 0 },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        Builder text = {};
+        defer text.free();
+        text.append("n = ");
+        text.append(cases[i].text);
+
+        for (int which = 0; which < 3; which++) {
+            Reader r = Reader::over(text.as_str());
+            test::require(r.next() == ENTRY);
+            int32_t code = which == 0 ? cases[i].int_code : which == 1 ? cases[i].uint_code : cases[i].double_code;
+            double got = which == 0 ? (double)r.int_value() : which == 1 ? (double)r.uint_value() : r.double_value();
+            test::check(got == (code == 0 ? cases[i].value : 0));
+            test::check(r.value == cases[i].text);
+            check_end(&r, r.finish(), code, 4, text.as_str());
+        }
+    }
+
+    Reader r = Reader::over("a=nan\nb=-inf\n");
+    test::check(r.next() == ENTRY && isnan(r.double_value()));
+    test::check(r.next() == ENTRY && isinf(r.double_value()) && !r.error().failed());
+}
+
+[[test]] void truth_values() {
+    const Str words[][2] = {
+        { "true", "false" }, { "yes", "no" }, { "on", "off" }, { "1", "0" }, { "Yes", "No" }, { "TRUE", "OFF" },
+    };
+
+    for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+        for (size_t no = 0; no < 2; no++) {
+            Builder text = {};
+            defer text.free();
+            text.append("b=");
+            text.append(words[i][no]);
+            Reader r = Reader::over(text.as_str());
+            test::check(r.next() == ENTRY && r.bool_value() == (no == 0));
+            test::succeeded(r.finish());
+        }
+    }
+
+    const Str others[] = { "b=maybe", "b=", "b=2", "b=y", "b=true false" };
+
+    for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+        Reader r = Reader::over(others[i]);
+        test::check(r.next() == ENTRY && !r.bool_value());
+        check_end(&r, r.finish(), WRONG_TYPE, 2, others[i]);
+    }
+}
+
+[[test]] void typed_reads_keep_the_error() {
+    Str text = "[a]\ny = maybe\nz=1";
+    Reader r = Reader::over(text);
+    test::check(r.next() == SECTION && r.next() == ENTRY);
+    test::check(!r.bool_value());
+    check_end(&r, r.error(), WRONG_TYPE, 8, text);
+    test::check(r.name == "y" && r.value == "maybe" && r.kind == ENTRY);    // the entry stays readable
+    test::check(r.int_value() == 0 && r.uint_value() == 0 && r.double_value() == 0);
+    check_end(&r, r.error(), WRONG_TYPE, 8, text);    // the first error stays
+    test::check(r.next() == END && r.name == "" && r.section == "a");
+    check_end(&r, r.finish(), WRONG_TYPE, 8, text);
+}
+
+[[test]] void typed_reads_of_no_plain_value() {
+    Reader quoted = Reader::over("y = \"maybe\"", .quotes = true);
+    test::check(quoted.next() == ENTRY && !quoted.bool_value());
+    check_end(&quoted, quoted.finish(), WRONG_TYPE, 4, "a quoted value");    // the opening quote
+
+    Reader bare = Reader::over("a=1\nb\n", .bare_names = true);
+    test::check(bare.next() == ENTRY && bare.next() == ENTRY && bare.bare && !bare.bool_value());
+    check_end(&bare, bare.finish(), WRONG_TYPE, 4, "a bare name");
+
+    Reader section = Reader::over("[ s ]\n");
+    test::check(section.next() == SECTION && section.uint_value() == 0);
+    check_end(&section, section.finish(), INVALID_NUMBER, 2, "a section");
+
+    Reader empty = Reader::over("");
+    test::check(empty.int_value() == 0);
+    check_end(&empty, empty.finish(), INVALID_NUMBER, 0, "an empty text");
+
+    Reader ended = Reader::over("a=1\n");
+    test::check(ended.next() == ENTRY && ended.next() == END && ended.double_value() == 0);
+    check_end(&ended, ended.finish(), INVALID_NUMBER, 4, "after the end");
 }
 
 /** A reader that goes a byte at a time, by the tables of docs/std/ini.md, and what its last step read. */

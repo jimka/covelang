@@ -10,11 +10,12 @@
  * ```cove
  * import std::ini;
  *
- * ini::Error count_entries(ini::Str text, ini::size_t *count) {
+ * // Adds up a list such as `nut = 40`, a number for each name.
+ * ini::Error add_counts(ini::Str text, ini::uint64_t *total) {
  *     ini::Reader r = ini::Reader::over(text);
  *
  *     while (r.next() != ini::END) {
- *         *count += r.kind == ini::ENTRY;
+ *         *total += r.kind == ini::ENTRY ? r.uint_value() : 0;
  *     }
  *
  *     return r.finish();
@@ -25,17 +26,19 @@
  */
 
 import std::error { Error };
+import std::fmt;
 import std::libc::assert;
 import std::libc::errno { EINVAL };
 import std::libc::string as cstring { memcpy, memset };    // `as`, since std::string binds `string`
 import std::string { Str, NOT_FOUND };
+import std::text::ascii;
 import std::text::marks;
 import std::text::scan;
 import std::text::utf8;
-import std::types { size_t, int32_t, uint8_t, uint64_t, SIZE_MAX };
+import std::types { size_t, int32_t, int64_t, uint8_t, uint64_t, SIZE_MAX };
 
-// Importers get the types of the API: Error, that of texts, and size_t for offsets.
-export { Str, Error, size_t };
+// Importers get the types of the API: Error, that of texts, and the numbers.
+export { Str, Error, size_t, int64_t, uint64_t };
 
 /**
  * What a step of a `Reader` read.
@@ -212,6 +215,31 @@ static const char *comment_start(const char *p, const char *end, char mark, char
 }
 
 /**
+ * Reads a truth value.
+ *
+ * Parameters:
+ * - `text`: the text, all of which must be the word.
+ *
+ * Returns:
+ * - `bool`: true for `true`, `yes`, `on` and `1`, in any case; false for the others and on failure.
+ * - `Error`: `WRONG_TYPE` when the text is none of those, nor `false`, `no`, `off` or `0`.
+ *
+ * Cost:
+ * Up to eight `ascii::equals_ignore_case`.
+ */
+static (bool, Error) parse_bool(Str text) {
+    static const Str WORDS[] = { "false", "true", "no", "yes", "off", "on", "0", "1" };    // false, then true
+
+    for (size_t i = 0; i < sizeof(WORDS) / sizeof(WORDS[0]); i++) {
+        if (ascii::equals_ignore_case(text, WORDS[i])) {
+            return i % 2 == 1, (Error){};
+        }
+    }
+
+    return false, error::from_std(error::WRONG_TYPE);
+}
+
+/**
  * A reader of the lines of an INI file. It steps through a text in memory and allocates nothing, so it needs no `free`.
  * `section`, `name` and `value` are views of the text, without the spaces and tabs around them, and live as long as it.
  *
@@ -234,20 +262,20 @@ static const char *comment_start(const char *p, const char *end, char mark, char
  * import std::ini { Reader, Str };
  * import std::libc::assert;
  *
- * Reader r = Reader::over("; the paint\ncolor = red\n\n[size]\nwidth = 3\n");
+ * Reader r = Reader::over("; the paint\ncolor = red\n\n[size]\nwidth = 3\nheight = 4\n");
  * Str color = "";
- * Str width = "";
+ * ini::int64_t area = 1;
  *
  * while (r.next() != ini::END) {
  *     if (r.section == "" && r.name == "color") {
  *         color = r.value;
- *     } else if (r.section == "size" && r.name == "width") {
- *         width = r.value;
+ *     } else if (r.section == "size" && r.kind == ini::ENTRY) {
+ *         area *= r.int_value();
  *     }
  * }
  *
  * ini::Error e = r.finish();
- * assert(!e.failed() && color == "red" && width == "3");
+ * assert(!e.failed() && color == "red" && area == 12);
  * ```
  */
 struct Reader {
@@ -363,7 +391,8 @@ impl Reader {
     }
 
     /**
-     * Keeps the first error and its place, and ends the reading.
+     * Keeps the first error and its place, and ends the reading. The fields of the last step stay as they are, since a
+     * typed read fails while the program is still at its entry.
      *
      * Parameters:
      * - `code`: a code of std's.
@@ -804,6 +833,150 @@ impl Reader {
     }
 
     /**
+     * Keeps the error of a typed read, if it is one.
+     *
+     * Parameters:
+     * - `e`: the read's error.
+     *
+     * Cost:
+     * A test; on an error what `_fail` costs.
+     */
+    inline void _keep(Error e) {
+        if (e.failed()) {
+            bool valued = self.kind >= ENTRY && !self.bare;    // else `value` is no part of the text
+            self._fail(e.code, valued ? self.value.data - self.quoted : self._text + self.offset());
+        }
+    }
+
+    /**
+     * The value as an `int64_t`, by the rules of `fmt::parse_int`: all of it must be digits, after a `-` or not. An
+     * empty value, a `+`, a unit as in `10k` and a base as in `0x10` are `INVALID_NUMBER`.
+     *
+     * Returns:
+     * - `int64_t`: the value; 0 on an error, which the reader keeps, at the value's start: `INVALID_NUMBER` or
+     *   `OUT_OF_RANGE`. `name` and `value` stay as they are, and the next `next()` gives `END`.
+     *
+     * Cost:
+     * A `fmt::parse_int`.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::ini { Reader };
+     * import std::libc::assert;
+     *
+     * Reader r = Reader::over("low = -4\nhigh = 10k\n");
+     * r.next();
+     * ini::int64_t low = r.int_value();
+     * r.next();
+     * ini::int64_t high = r.int_value();
+     * ini::Error e = r.finish();
+     *
+     * assert(low == -4 && high == 0);
+     * assert(e.is(error::INVALID_NUMBER, error::STD) && r.offset() == 16);    // the 1 of `10k`
+     * ```
+     */
+    int64_t int_value() {
+        int64_t value, Error e = fmt::parse_int(self.value);
+        self._keep(e);
+
+        return value;
+    }
+
+    /**
+     * The value as a `uint64_t`, by the rules of `fmt::parse_uint`. A minus sign is `INVALID_NUMBER`.
+     *
+     * Returns:
+     * - `uint64_t`: the value; 0 on an error, which the reader keeps, as `int_value` does.
+     *
+     * Cost:
+     * A `fmt::parse_uint`.
+     *
+     * Example:
+     * ```cove
+     * import std::ini { Reader };
+     * import std::libc::assert;
+     *
+     * Reader r = Reader::over("port = 8080\n");
+     * r.next();
+     * ini::uint64_t port = r.uint_value();
+     * ini::Error e = r.finish();
+     *
+     * assert(!e.failed() && port == 8080);
+     * ```
+     */
+    uint64_t uint_value() {
+        uint64_t value, Error e = fmt::parse_uint(self.value);
+        self._keep(e);
+
+        return value;
+    }
+
+    /**
+     * The value as the nearest `double`, by the rules of `fmt::parse_double`. It reads `nan` and `inf` too.
+     *
+     * Returns:
+     * - `double`: the value; 0 on an error, which the reader keeps, as `int_value` does. A number too large is one, and
+     *   so is one too small to tell from 0: `OUT_OF_RANGE`.
+     *
+     * Cost:
+     * A `fmt::parse_double`.
+     *
+     * Example:
+     * ```cove
+     * import std::ini { Reader };
+     * import std::libc::assert;
+     *
+     * Reader r = Reader::over("scale = 1.25\n");
+     * r.next();
+     * double scale = r.double_value();
+     * ini::Error e = r.finish();
+     *
+     * assert(!e.failed() && scale == 1.25);
+     * ```
+     */
+    double double_value() {
+        double value, Error e = fmt::parse_double(self.value);
+        self._keep(e);
+
+        return e.failed() ? 0 : value;
+    }
+
+    /**
+     * The value as a truth value: `true`, `yes`, `on` and `1`, or `false`, `no`, `off` and `0`, in any case.
+     *
+     * Returns:
+     * - `bool`: the value; false on an error, which the reader keeps, as `int_value` does. Any other text is
+     *   `WRONG_TYPE`, an empty one too.
+     *
+     * Cost:
+     * Up to eight `ascii::equals_ignore_case`.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::ini { Reader };
+     * import std::libc::assert;
+     *
+     * Reader r = Reader::over("shadow = Yes\nblur = maybe\n");
+     * r.next();
+     * bool shadow = r.bool_value();
+     * r.next();
+     * bool blur = r.bool_value();
+     * ini::Error e = r.finish();
+     *
+     * assert(shadow && !blur);
+     * assert(e.is(error::WRONG_TYPE, error::STD));
+     * ```
+     */
+    bool bool_value() {
+        bool value, Error e = parse_bool(self.value);
+        self._keep(e);
+
+        return value;
+    }
+
+    /**
      * The first error, before the text has been read to its end.
      *
      * Returns:
@@ -834,8 +1007,9 @@ impl Reader {
      * broken file looks like a short one.
      *
      * Returns:
-     * - `Error`: the first error, or success. Its codes are std's: `INVALID_ENCODING` and `INVALID_SYNTAX`. With marks
-     *   that `over` does not take it is `EINVAL` in `error::ERRNO`.
+     * - `Error`: the first error, or success. Its codes are std's: `INVALID_ENCODING` and `INVALID_SYNTAX` for the
+     *   text, and `INVALID_NUMBER`, `OUT_OF_RANGE` and `WRONG_TYPE` for the typed reads. With marks that `over` does
+     *   not take it is `EINVAL` in `error::ERRNO`.
      *
      * Cost:
      * What `next()` costs for each line that is left.
