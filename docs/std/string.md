@@ -95,6 +95,8 @@ literal or a `String`, and `String`'s `compare_key` orders against a `Str` by wo
   `slice_from`, check the index or the bounds in every build. A wrong one prints a line such as
   `main.cove:12: index 6 is past the end of a Str of length 6` and aborts. `s.data[i]` is not checked. The bytes are
   read-only.
+- `text.line_and_column(offset)` gives the line and the column of a byte, both from 1, for a message about a place in a
+  text. It counts the lines up to that byte, so call it only when there is something to report.
 - A `String` has no `[]`. Take its view once before a loop, `Str text = name.as_str();`, and index that. To change its
   bytes in place, take `name.as_slice_mut()`, a [`Slice<char>`](slice.md), whose `[]` is checked too.
 - Every method of `Str`, and `len()`, `capacity()`, `data()` and `as_str()` of `String`, is const (spec 3.1), so it

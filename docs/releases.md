@@ -8,7 +8,11 @@ Changes on `main` that are in no release yet. This website describes `main`. [Al
 
 ### New in the standard library
 
-- [`std::encoding`](std/encoding.md) writes bytes as hexadecimal, URL text and base64, and reads them back. `std::error` gets its codes `INVALID_HEX` and `INVALID_ESCAPE`. `std::text::simdutf` now takes its `Base64` from there, and code that uses `simdutf::Base64` stays as it is.
+- [`std::encoding`](std/encoding.md) writes bytes as hexadecimal, URL text and base64, and reads them back. `std::error` gets the codes `INVALID_HEX` and `INVALID_ESCAPE`. `std::text::simdutf` now takes its `Base64` from there, and code that uses `simdutf::Base64` stays as it is.
+- [`std::json`](std/json.md) reads and writes JSON: `Reader` steps through a text without memory, `Writer` writes into a `Builder`, and `std::json::tree` holds a document as a tree.
+- `Str::line_and_column` gives the line and column of a byte in a text.
+- `fmt::decimal_to_double` converts digits and a power of ten to the nearest `double`, for a parser of its own.
+- `std::error` has codes for parsers: `INVALID_SYNTAX`, `UNEXPECTED_END`, `TOO_DEEP`, `DUPLICATE_KEY` and `WRONG_TYPE`.
 
 ## 0.3.0
 

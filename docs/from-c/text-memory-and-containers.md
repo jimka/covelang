@@ -23,6 +23,7 @@ Each table shows how C handles text, memory and collections, beside the Cove for
 | A loop of `sprintf(out + 2 * i, "%02x", p[i])` | `size_t n = encoding::to_hex(data, out);`, whose `out` is checked in every build, with `import std::encoding;` | [The standard library](../rationale/the-standard-library.md) |
 | `strtod(s, &end)`, then tests of `errno` and `*end` | `double x, fmt::Error e = fmt::parse_double(text);`, exact and locale-free, with `import std::fmt;` | [The standard library](../rationale/the-standard-library.md) |
 | `simdutf_validate_utf8(p, n)` from simdutf's C API | `simdutf::Utf8 text, bool ok = simdutf::validate(s);`, a checked `Utf8` and the valid prefix, `import std::text::simdutf;` | [The standard library](../rationale/the-standard-library.md) |
+| cJSON's `cJSON_Parse` and `cJSON_GetObjectItem`, or yyjson's `yyjson_read` and `yyjson_obj_get` | `Document::parse(text)`, then `doc.root()?.get("port")`, `import std::json::tree { Document };`; or `json::Reader`, which steps through the text without memory, `import std::json;` | [JSON](../rationale/json.md) |
 | A pointer and `strlen("…")`, or a macro using `sizeof("…") - 1` | `"…"` where a `Str` is wanted, with `import std::string;` | [String literals as Str](../rationale/string-literals-as-str.md) |
 
 ## Errors and memory

@@ -29,6 +29,24 @@ Each function that can fail returns its values, then an `io::Error` ([std::error
 
 - **Numbers as text:** `import std::fmt;` gives `fmt::format_double(buf, x)`, which writes the shortest text that reads back as `x` into a `char buf[fmt::BUFFER_SIZE]`, null-terminated, and returns its length: `0.30000000000000004` for `0.1 + 0.2`, `100` for `100.0`. `fmt::format_int` and `fmt::format_uint` write integers, and `s.append_double(x)` and its siblings append to a `String`. On a `Builder`, `b.append_int(n)` appends a number and `b.printf("%s:%d\n", path, line)` a formatted line, reading the common conversions itself and leaving the rest to `vsnprintf`. `double x, fmt::Error e = fmt::parse_double(text);` reads a `Str` back, correctly rounded, and `fmt::parse_int(text)` an integer, in base 10 unless you pass another. [The reference](../std/fmt.md) has the details.
 - **Bytes as text:** `import std::encoding;` writes bytes as hexadecimal, base64 or URL text and reads them back. `size_t n = encoding::to_hex(data, out);` writes into a buffer of yours, and `b.append_url("a b", encoding::URL_COMPONENT)` appends `a%20b` to a `Builder`. Reading returns an `Error` for a damaged text. [The guide](../std/encoding.md) has the details.
+- **JSON:** `import std::json;` gives `json::Reader`, which steps through a text and allocates nothing, and `json::Writer`. The loop reads the keys it knows, and every other value is skipped. Errors are kept until `finish()`:
+
+```cove
+json::Reader r = json::Reader::over(text);
+int64_t port = 80;
+r.enter_object();
+
+while (r.key()) {
+    if (r.is("port")) {
+        port = r.take_int();
+    }
+}
+
+json::Error e = r.finish();
+```
+
+`Document::parse(text)` of `std::json::tree` holds the whole document instead: `doc.root()?.get("server")?.get("port")`. [The guide](../std/json.md) says which to choose.
+
 - **Command-line arguments:** `import std::cli { Args, Arg };` gives `Args`, a walk over `main`'s arguments: `Args args = Args::make(argc, argv); Arg arg; while (args.next(&arg))` gives each one, `arg.is_option` tells `-v` or `--release` from a file name, and `Str value, bool given = args.value();` takes an option's value. `std::cli::parser` reads a command line you declare instead: an array of items, such as `Item::option("-n --times", &times)`. Its `Parser` stores the values, words the messages and prints the help. [The reference](../std/cli.md) has the details.
 
 Next: [Memory, containers and algorithms](memory-containers-and-algorithms.md)
