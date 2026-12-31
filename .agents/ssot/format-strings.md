@@ -11,7 +11,8 @@ Checked formats (user decisions, 2026-12-31, on [research/compile-time-format.md
 - An argument that no conversion uses is an error too, although C allows and ignores it.
 - A format in a variable stays allowed, and its other arguments are not judged. A struct, union, vector or matrix passed under one is an error, since no conversion takes one.
 - `%s` takes a `Str`, also in `io::printf`, which there stops at a zero byte as `%.*s` does (implemented by `plans/implemented/str-under-percent-s.md`). A `Str` under a format in a variable stays an error.
-- A later phase lowers `Builder::printf` with a literal format to appends.
+- `Builder::printf` with a literal format is not lowered to appends: planned, measured and dropped, since the gain is small for its cost and only the benchmarks would notice it (Measurements below). A hot loop writes the appends itself.
+- Decided but not built: `%s` takes a `String` too; a precision with a `Str`, as in `%.3s`, prints at most that many bytes; cove tells a function that forwards its `...args` to one with a format, but declares no `gnu::format` itself, to declare it.
 
 ## Plan choices
 
@@ -23,6 +24,21 @@ Plan choices of `plans/implemented/str-under-percent-s.md` (2026-12-31), not the
 - Only a `Str`: `String` and other types with `AsStr` stay errors under `%s`.
 - A precision or an argument number with a `Str` is an error.
 - A call through a function pointer or a header's macro stays unchecked (known gaps). A macro that hides the C function of its name is checked where its `...` starts at the format, since a hardened build's `printf` is one, which would else print a `Str` wrongly without a word.
+
+## Measurements
+
+The lowering that was dropped, 2026-12-31: Ryzen 9 7900, WSL 2, clang 20, `-O2` (the times with `-flto`), on a machine doing other work, so differences under about 10 % mean nothing. The lowered forms were written by hand; no compiler prototype was made. "Lowered" appends literal pieces in place and has one function per text or number.
+
+| Format | Now, ns | Lowered, ns | Now, bytes a call | Lowered, bytes a call |
+|---|---|---|---|---|
+| `%s:%d:%d: error: unknown name '%.*s'\n` | 29.9 | 18.1 | 77 | 510 |
+| `%s:%d: ` | 13.8 | 9.4 | 27 | 226 |
+| `%d %d\n` | 12.6 | 8.4 | 10 | 225 |
+| `\n%s\n` | 9.6 | 6.2 | 24 | 153 |
+
+- The first format with every append inlined took 14.3 ns and 1,276 bytes; one reservation followed by plain writes took 18.5 to 20.4 ns and about 360 bytes.
+- Clang took about 2.7 ms for one call of the first format lowered, against 0.26 ms now.
+- `lib/` had eight calls that it would change, all in `std::cli::parser`'s help and error texts.
 
 ## Known gaps
 
