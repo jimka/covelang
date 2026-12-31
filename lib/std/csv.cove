@@ -1,0 +1,1122 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * Comma-separated values (RFC 4180). `Reader` reads a row at a time into an array of `Field`s that the program owns,
+ * and allocates nothing.
+ *
+ * Example:
+ * ```cove
+ * import std::csv;
+ *
+ * csv::Error append_first_column(csv::Str text, csv::Builder *out) {
+ *     csv::Field fields[16];
+ *     csv::Reader r = csv::Reader::over(text, fields);
+ *
+ *     while (r.next_row()) {
+ *         r.row[0].append_to(out);
+ *     }
+ *
+ *     return r.finish();
+ * }
+ * ```
+ *
+ * See: [the std::csv guide](https://covelang.org/std/csv/), [std::csv](https://covelang.org/api/std/csv/).
+ */
+
+import std::error { Error };
+import std::fmt;
+import std::libc::assert;
+import std::libc::string as cstring { memcpy, memset };    // `as`, since std::string binds `string`
+import std::mem::arena { Arena };
+import std::slice { Slice };
+import std::string { Str, Builder, NOT_FOUND };
+import std::text::marks;
+import std::types { size_t, int32_t, int64_t, uint64_t };
+
+// Importers get the types of the API: Error, those of texts, of rows and of where texts are decoded, and the numbers.
+export { Str, Error, Arena, Builder, Slice, size_t, int64_t, uint64_t };
+
+/**
+ * One field of a row: a view of the text that the `Reader` reads. It is valid as long as that text, or until the next
+ * `next_row()` of a reader that reads from a descriptor.
+ *
+ * `raw` holds the bytes as they stand in the text. A `""` in a quoted field means one `"`, which only `is`, `text` and
+ * `append_to` take into account. Nothing checks that the bytes are UTF-8.
+ *
+ * Example:
+ * ```cove
+ * import std::csv { Field, Reader };
+ * import std::libc::assert;
+ *
+ * Field fields[2];
+ * Reader r = Reader::over("6,\"5\"\" pipe\"\n", fields);
+ * r.next_row();
+ * Field name = r.row[1];
+ *
+ * assert(name.quoted && name.escaped);
+ * assert(name.raw == "5\"\" pipe" && name.is("5\" pipe"));
+ * ```
+ */
+struct Field {
+    Str raw;         // the field as it stands in the text, without the quotes around it
+    bool quoted;     // whether it stood in quotes, which tells an empty text from a missing one in some files
+    bool escaped;    // whether `raw` holds `""`, each of which means one `"`
+}
+
+/**
+ * Decodes the text of a quoted field.
+ *
+ * Parameters:
+ * - `raw`: the text, whose quotes are all doubled.
+ * - `out`: room for `raw.len` bytes, apart from `raw`.
+ *
+ * Returns:
+ * - `size_t`: the bytes written.
+ *
+ * Cost:
+ * O(n) in `raw`'s bytes: a `memchr` and a `memcpy` for each `""`.
+ */
+static size_t decode(Str raw, char *out) {
+    char *start = out;
+
+    for (size_t quote = raw.find_byte('"'); quote != NOT_FOUND; quote = raw.find_byte('"')) {
+        memcpy(out, raw.data, quote + 1);
+        out += quote + 1;
+        raw = raw.slice_from(quote + 2);    // past both quotes
+    }
+
+    if (raw.len > 0) {
+        memcpy(out, raw.data, raw.len);
+    }
+
+    return (size_t)(out - start) + raw.len;
+}
+
+impl Field {
+    /**
+     * Whether the field is a text, compared decoded.
+     *
+     * Parameters:
+     * - `text`: the text to compare with.
+     *
+     * Returns:
+     * - `bool`: whether they are equal.
+     *
+     * Cost:
+     * A compare of the lengths and a `memcmp`; for a field with `""`, O(n) in `text`'s bytes, without memory.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::libc::assert;
+     *
+     * Field fields[1];
+     * Reader r = Reader::over("\"say \"\"hi\"\"\"", fields);
+     * r.next_row();
+     *
+     * assert(r.row[0].is("say \"hi\""));
+     * ```
+     */
+    bool is(Str text) const {
+        if (!self.escaped) {
+            return self.raw == text;
+        }
+
+        Str raw = self.raw;
+        size_t i = 0;
+
+        for (; i < text.len && raw.len > 0; i++) {
+            if (raw.data[0] != text.data[i]) {
+                return false;
+            }
+
+            raw = raw.slice_from(raw.data[0] == '"' ? 2 : 1);    // a quote stands twice
+        }
+
+        return i == text.len && raw.len == 0;
+    }
+
+    /**
+     * The field's text, decoded.
+     *
+     * Parameters:
+     * - `arena`: where a field with `""` is decoded; without room for `raw.len` bytes, the program aborts.
+     *
+     * Returns:
+     * - `Str`: the text: `raw` itself without `""`, valid as long as the field, else a copy, valid as long as the
+     *   arena's allocation.
+     *
+     * Cost:
+     * A test for a field without `""`; else an `Arena::alloc` of its length and O(n) in its bytes to decode it.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::libc::assert;
+     * import std::mem::arena { Arena };
+     *
+     * Arena arena, arena::Error e = Arena::reserve(1 << 20);
+     * defer arena.release();
+     * assert(!e.failed());
+     *
+     * Field fields[1];
+     * Reader r = Reader::over("\"12\"\" record\"", fields);
+     * r.next_row();
+     * csv::Str text = r.row[0].text(&arena);
+     *
+     * assert(text == "12\" record");
+     * ```
+     */
+    Str text(Arena *arena) const {
+        if (!self.escaped) {
+            return self.raw;
+        }
+
+        char *out = arena.alloc(self.raw.len);
+        size_t len = decode(self.raw, out);
+        arena.grow_top(out, len);    // gives back what decoding did not need
+
+        return (Str){ out, len };
+    }
+
+    /**
+     * Appends the field's text, decoded, to a builder.
+     *
+     * Parameters:
+     * - `out`: the builder, which keeps `OUT_OF_MEMORY` when it cannot grow. A field with `""` needs room for `raw.len`
+     *   bytes, also when it decodes to fewer. The field may not lie in the builder's memory.
+     *
+     * Cost:
+     * A `Builder::append`; for a field with `""`, a `Builder::spare` and O(n) in its bytes to decode it.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Field fields[1];
+     * Reader r = Reader::over("\"12\"\" record\"", fields);
+     * r.next_row();
+     *
+     * Builder title = {};
+     * defer title.free();
+     * title.append("a ");
+     * r.row[0].append_to(&title);
+     *
+     * assert(title.as_str() == "a 12\" record");
+     * ```
+     */
+    void append_to(Builder *out) const {
+        if (!self.escaped) {
+            out.append(self.raw);
+
+            return;
+        }
+
+        char *room = out.spare(self.raw.len);
+
+        if (room != nullptr) {
+            out.commit(decode(self.raw, room));
+        }
+    }
+
+    /**
+     * The field as an `int64_t`. All of `raw` must be the number: an empty field, a space, a `+` and a decimal comma
+     * are `INVALID_NUMBER`. `std::text::ascii::trim` removes spaces first where a file has them.
+     *
+     * Returns:
+     * - `int64_t`: the value; 0 on failure.
+     * - `Error`: `INVALID_NUMBER` or `OUT_OF_RANGE`, else success.
+     *
+     * Cost:
+     * A `fmt::parse_int`.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::libc::assert;
+     *
+     * Field fields[2];
+     * Reader r = Reader::over("42,", fields);
+     * r.next_row();
+     * csv::int64_t count, csv::Error e = r.row[0].as_int();
+     * assert(!e.failed() && count == 42);
+     *
+     * count, e = r.row[1].as_int();
+     * assert(e.failed());    // an empty field is no number
+     * ```
+     */
+    (int64_t, Error) as_int() const {
+        return fmt::parse_int(self.raw);
+    }
+
+    /**
+     * The field as a `uint64_t`, by the rules of `as_int`. A minus sign is `INVALID_NUMBER`.
+     *
+     * Returns:
+     * - `uint64_t`: the value; 0 on failure.
+     * - `Error`: `INVALID_NUMBER` or `OUT_OF_RANGE`, else success.
+     *
+     * Cost:
+     * A `fmt::parse_uint`.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::libc::assert;
+     *
+     * Field fields[1];
+     * Reader r = Reader::over("18446744073709551615", fields);
+     * r.next_row();
+     * csv::uint64_t most, csv::Error e = r.row[0].as_uint();
+     *
+     * assert(!e.failed() && most == 18446744073709551615u);    // UINT64_MAX
+     * ```
+     */
+    (uint64_t, Error) as_uint() const {
+        return fmt::parse_uint(self.raw);
+    }
+
+    /**
+     * The field as the nearest `double`, by the rules of `as_int`. It reads `nan` and `inf` too.
+     *
+     * Returns:
+     * - `double`: the value; infinity for a number too large, 0 for no number.
+     * - `Error`: `INVALID_NUMBER` or `OUT_OF_RANGE`, else success.
+     *
+     * Cost:
+     * A `fmt::parse_double`.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::libc::assert;
+     *
+     * Field fields[1];
+     * Reader r = Reader::over("0.25", fields);
+     * r.next_row();
+     * double share, csv::Error e = r.row[0].as_double();
+     *
+     * assert(!e.failed() && share == 0.25);
+     * ```
+     */
+    (double, Error) as_double() const {
+        return fmt::parse_double(self.raw);
+    }
+
+    /**
+     * Where the field starts in the text, its opening quote included.
+     *
+     * Returns:
+     * - `const char *`: its first byte.
+     *
+     * Cost:
+     * A subtract.
+     */
+    inline const char *_start() const {
+        return self.raw.data - self.quoted;
+    }
+}
+
+/** What a `Reader` found in a block of 64 bytes and has not passed yet: a bit per byte, the first byte's lowest. */
+struct _Block {
+    const char *start;    // the first of the 64 bytes
+    uint64_t ends;        // the delimiters and line ends
+    uint64_t quotes;      // the quotes; none when quotes are data
+}
+
+/**
+ * Whether a byte may stand between fields: an ASCII byte that is no quote, line end or null.
+ *
+ * Parameters:
+ * - `c`: the byte.
+ *
+ * Returns:
+ * - `bool`: whether it may.
+ *
+ * Cost:
+ * Five compares.
+ */
+inline bool _is_delimiter(char c) {
+    return c != '\0' && (unsigned char)c < 0x80 && c != '"' && c != '\n' && c != '\r';    // 0x80: past ASCII
+}
+
+/**
+ * Finds the delimiters, line ends and quotes of 64 bytes.
+ *
+ * Parameters:
+ * - `p`: the first byte.
+ * - `end`: the end of the text, at `p` or later. Bytes past it are not read, and match nothing.
+ * - `delimiter`: the byte between fields.
+ * - `quotes`: whether to look for quotes.
+ *
+ * Returns:
+ * - `_Block`: where they are.
+ *
+ * Cost:
+ * A `marks::of_any` and a `marks::of`; for the last block of a text, also a `memset` and a `memcpy` of 64 bytes.
+ */
+inline _Block _load(const char *p, const char *end, char delimiter, bool quotes) {
+    char last[64];    // the text's last bytes, then nulls, which no delimiter is; 64: what the marks read
+    const char *from = p;
+
+    if (__builtin_expect(end - p < 64, 0)) {
+        memset(last, 0, sizeof(last));
+        memcpy(last, p, (size_t)(end - p));
+        from = last;
+    }
+
+    uint64_t ends = marks::of_any(from, delimiter, '\n', '\r');
+    uint64_t quoted = marks::of(from, '"');
+
+    return (_Block){ p, ends, quotes ? quoted : 0 };
+}
+
+/**
+ * A reader of comma-separated values, a row at a time. It allocates nothing, so it needs no `free`. The fields of a row
+ * go into an array of the program's, and `row` is a view of that array. The next `next_row()` writes over them: copy a
+ * `Field` that must live longer.
+ *
+ * It keeps its first error. After that `next_row()` gives false, so a loop over the rows ends by itself. `finish()`
+ * returns the error: a program that does not call it cannot tell a broken file from a short one.
+ *
+ * It reads what RFC 4180 describes, and what programs write beside it. A row ends at a line feed, a carriage return or
+ * both, and the last row need not end in one. Empty lines are skipped, so a row of one empty field is written `""`.
+ * Spaces belong to their field. A UTF-8 byte order mark at the start is skipped, and a UTF-16 one is
+ * `INVALID_ENCODING`.
+ *
+ * Any other byte is data. UTF-8 is not checked, since many files are in Windows-1252 or Latin-1. A program that needs
+ * UTF-8 calls `utf8::validate` on the text first.
+ *
+ * Example:
+ * ```cove
+ * import std::csv { Field, Reader };
+ * import std::libc::assert;
+ *
+ * Field fields[8];
+ * Reader r = Reader::over("item,count\nnut,40\nbolt,25\n", fields);
+ * r.next_row();    // the header, which the reader does not treat specially
+ * csv::size_t count = r.column("count");
+ * csv::int64_t total = 0;
+ *
+ * while (r.next_row()) {
+ *     total += r.int_at(count);
+ * }
+ *
+ * csv::Error e = r.finish();
+ * assert(!e.failed() && total == 65);
+ * ```
+ */
+struct Reader {
+    Slice<const Field> row;    // the last row's fields; empty before the first and once `next_row()` gave false
+    size_t columns;            // the fields that a row must have; with `uneven`, the most that one has had
+
+    Slice<Field> _fields;    // the program's array
+    const char *_at;         // where the next row starts; after a failure the byte of the error
+    const char *_end;        // the end of the text; after a failure `_at`, so that every step ends at once
+    const char *_text;       // the start of the text
+    _Block _block;           // the marks around `_at`
+    char _delimiter;         // the byte between fields
+    bool _quotes;            // whether a quote means anything
+    bool _uneven;            // whether rows may have different lengths
+    bool _stray;             // whether an unquoted field may hold quotes
+    bool _more;              // whether more bytes may come after `_end`; false for a text in memory
+    Error _error;            // the first error, or success
+}
+
+impl Reader {
+    /**
+     * A reader of a text in memory.
+     *
+     * Parameters:
+     * - `text`: the text, which must outlive the reader and the fields that it gives.
+     * - `fields`: the array for a row's fields, which must outlive the reader. A row with more fields than it holds
+     *   fails with `NO_ROOM`, and `columns` then says how many there are.
+     * - `delimiter`: the byte between fields: an ASCII byte but a quote, a line end or null, which debug builds assert.
+     * - `quotes`: whether a field may stand in quotes. False makes `"` an ordinary byte, as in most files with tabs.
+     * - `uneven`: whether rows may have different lengths. By default such a row fails with `WRONG_COUNT`.
+     * - `stray_quotes`: whether a `"` inside an unquoted field is data. By default it fails with `INVALID_SYNTAX`,
+     *   since a field in quotes may stand there after a space, and its delimiters would then split it.
+     * - `columns`: the number of fields that each row must have; 0, its default, for as many as the first row has. It
+     *   does not go with `uneven`, which debug builds assert.
+     *
+     * Returns:
+     * - `Self`: a reader before the first row.
+     *
+     * Cost:
+     * Stores of the reader's fields, 104 bytes, and a search of the text's first 64 bytes.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::libc::assert;
+     *
+     * Field fields[8];
+     * Reader r = Reader::over("name\theight\nAda\t5' 5\"\n", fields, .delimiter = '\t', .quotes = false);
+     * r.next_row();
+     * r.next_row();
+     *
+     * assert(r.row[1].raw == "5' 5\"");
+     * ```
+     */
+    static Self over(Str text, Slice<Field> fields, char delimiter = ',', bool quotes = true, bool uneven = false,
+                     bool stray_quotes = false, size_t columns = 0) {
+        assert(_is_delimiter(delimiter) && "a delimiter is an ASCII byte that is no quote, line end or null");
+        assert(!(uneven && columns != 0) && "rows of any length have no count to check");
+        const char *start = text.data ?? "";    // a null pointer takes no offset, not even 0
+
+        Self r = { .columns = columns, ._fields = fields, ._at = start, ._end = start + text.len, ._text = start,
+                   ._delimiter = delimiter, ._quotes = quotes, ._uneven = uneven, ._stray = stray_quotes };
+
+        r._begin();
+
+        return r;
+    }
+
+    /**
+     * Steps over a byte order mark at the start, or refuses a UTF-16 one, and finds the first marks.
+     *
+     * Cost:
+     * Three compares of the text's first bytes and a `_load`.
+     */
+    void _begin() {
+        Str text = { self._at, (size_t)(self._end - self._at) };
+
+        if (text.starts_with("\xFF\xFE") || text.starts_with("\xFE\xFF")) {
+            self._fail(error::INVALID_ENCODING, self._at);
+        }
+
+        self._at += text.starts_with("\xEF\xBB\xBF") ? 3 : 0;    // 3: the bytes of UTF-8's mark
+        self._block = _load(self._at, self._end, self._delimiter, self._quotes);
+    }
+
+    /**
+     * Keeps an error, unless one is kept already, and ends the reading. It leaves `row` alone, since the program may
+     * still read fields of it.
+     *
+     * Parameters:
+     * - `code`: the code in `error::STD`.
+     * - `p`: the byte that the error is about.
+     *
+     * Returns:
+     * - `bool`: false.
+     *
+     * Cost:
+     * A test and six stores.
+     */
+    [[discardable, gnu::cold, gnu::noinline]] bool _fail(int32_t code, const char *p) {
+        if (!self._error.failed()) {
+            self._error = error::from_std(code);
+            self._at = p;
+        }
+
+        self._end = self._at;
+        self._more = false;
+
+        return false;
+    }
+
+    /**
+     * Reads the next row into `row`, or as much of it as is in memory. A failure is kept.
+     *
+     * It is one function, although it is long. The place, the marks and the count of fields then stay in registers from
+     * field to field, while a function of its own for each field would keep them in the reader.
+     *
+     * Returns:
+     * - `bool`: whether the bytes ended before the row did, or before one started. `row` is then empty, and `_at` is
+     *   where the row starts.
+     *
+     * Cost:
+     * O(n) in the row's bytes: a `_load` per 64. For each field, a `ctz`, about ten operations of one cycle and three
+     * stores; for each quote inside a quoted field, a `ctz` and a few more.
+     */
+    [[discardable]] inline bool _read_row() {
+        const char *end = self._end;
+        const char *p = self._at;
+        char delimiter = self._delimiter;
+        bool quoting = self._quotes;
+        _Block b = self._block;
+        Field *fields = self._fields.data;
+        size_t room = self._fields.len;
+        size_t n = 0;    // the row's fields, also those past `room`
+        self.row.len = 0;
+
+        for (; p < end && (*p == '\n' || *p == '\r'); p++) {}    // empty lines, and the line feed after a CR
+
+        if (p - b.start >= 64) {    // 64: the bytes of a block, here and below
+            b = _load(p, end, delimiter, quoting);
+        }
+
+        const char *row = p;
+
+        if (p >= end) {
+            self._at = p;
+            self._block = b;
+
+            return true;
+        }
+
+        b.ends &= ~(uint64_t)0 << (p - b.start);
+
+        while (true) {    // a field a step; p is its first byte, inside the block, or the end
+            const char *from = p;
+            const char *to;
+            bool quoted = false;
+            bool escaped = false;
+
+            // A quote that is left stands at p or later, so p is inside the text when there is one.
+            if (__builtin_expect(b.quotes != 0, 0) && *p == '"') {
+                quoted = true;
+                from = p + 1;
+                b.quotes &= b.quotes - 1;
+
+                while (true) {    // a quote a step, up to the closing one
+                    while (b.quotes == 0) {
+                        if (end - b.start <= 64) {
+                            if (self._more) {
+                                self._at = row;
+
+                                return true;
+                            }
+
+                            return self._fail(error::UNEXPECTED_END, p);    // p is still the opening quote
+                        }
+
+                        b = _load(b.start + 64, end, delimiter, true);
+                    }
+
+                    const char *q = b.start + __builtin_ctzll(b.quotes);
+                    b.quotes &= b.quotes - 1;
+
+                    if (q + 1 >= end || q[1] != '"') {
+                        p = q;
+                        break;
+                    }
+
+                    escaped = true;
+
+                    if (q + 1 - b.start == 64) {    // the second quote is the next block's first byte
+                        b = _load(q + 1, end, delimiter, true);
+                    }
+
+                    b.quotes &= b.quotes - 1;
+                }
+
+                to = p;
+                p++;
+
+                if (p - b.start == 64) {
+                    b = _load(p, end, delimiter, true);
+                }
+
+                b.ends &= ~(uint64_t)0 << (p - b.start);    // the ones inside the quotes are data
+
+                if (p < end && (b.ends >> (p - b.start) & 1) == 0) {
+                    return self._fail(error::INVALID_SYNTAX, p);
+                }
+            } else {
+                uint64_t stray = 0;    // the quotes in the field
+
+                while (b.ends == 0 && end - b.start > 64) {
+                    stray |= b.quotes;
+                    b = _load(b.start + 64, end, delimiter, quoting);
+                }
+
+                p = b.ends != 0 ? b.start + __builtin_ctzll(b.ends) : end;
+                uint64_t before = b.ends ^ (b.ends - 1);    // up to the field's end; every bit when it has none
+                stray |= b.quotes & before;
+                b.quotes &= ~before;
+                to = p;
+
+                if (__builtin_expect(stray != 0, 0) && !self._stray) {
+                    return self._fail(error::INVALID_SYNTAX, from + (Str){ from, (size_t)(p - from) }.find_byte('"'));
+                }
+            }
+
+            if (n < room) {
+                fields[n] = (Field){ .raw = { from, (size_t)(to - from) }, .quoted = quoted, .escaped = escaped };
+            }
+
+            n++;
+
+            if (p >= end) {
+                if (self._more) {
+                    self._at = row;
+
+                    return true;
+                }
+
+                break;
+            }
+
+            b.ends &= b.ends - 1;
+            bool last = *p != delimiter;
+            p++;
+
+            // Only a block without marks can be used up. The first test is here for speed: with the second alone, every
+            // field pays for the compare.
+            if (b.ends == 0 && p - b.start == 64) {
+                b = _load(p, end, delimiter, quoting);
+            }
+
+            if (last) {
+                break;
+            }
+        }
+
+        if (n != self.columns) {
+            if (self.columns != 0 && !self._uneven) {
+                return self._fail(error::WRONG_COUNT, row);
+            }
+
+            self.columns = n > self.columns ? n : self.columns;
+        }
+
+        if (n > room) {
+            return self._fail(error::NO_ROOM, row);
+        }
+
+        self._at = p;
+        self._block = b;
+        self.row = (Slice<const Field>){ fields, n };
+
+        return false;
+    }
+
+    /**
+     * Reads the next row into `row`.
+     *
+     * Returns:
+     * - `bool`: whether there was one; false at the end of the text and from the first error on, with `row` empty.
+     *
+     * Cost:
+     * O(n) in the row's bytes, 64 a step, and a few operations for each field and for each quote. No memory is
+     * allocated and nothing is copied or decoded.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::libc::assert;
+     *
+     * Field fields[4];
+     * Reader r = Reader::over("a,\"b, c\"\n1\n", fields, .uneven = true);
+     * bool first = r.next_row();
+     * assert(first && r.row.len == 2 && r.row[1].raw == "b, c");
+     *
+     * bool second = r.next_row();
+     * assert(second && r.row.len == 1);
+     *
+     * bool third = r.next_row();
+     * assert(!third);
+     * ```
+     */
+    [[discardable]] bool next_row() {
+        [[inline]] self._read_row();
+
+        return self.row.len > 0;
+    }
+
+    /**
+     * The index of the first field of the current row that is a text. It is for a column that a file may lack, or have
+     * more than once. `column` keeps an error instead.
+     *
+     * Parameters:
+     * - `name`: the text, compared decoded.
+     *
+     * Returns:
+     * - `size_t`: the index, or `string::NOT_FOUND`.
+     *
+     * Cost:
+     * A `Field::is` for each field up to the one found.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::libc::assert;
+     * import std::string { NOT_FOUND };
+     *
+     * Field fields[4];
+     * Reader r = Reader::over("id,name\n", fields);
+     * r.next_row();
+     *
+     * assert(r.find_column("name") == 1);
+     * assert(r.find_column("email") == NOT_FOUND);
+     * ```
+     */
+    size_t find_column(Str name) const {
+        for (size_t i = 0; i < self.row.len; i++) {
+            if (self.row[i].is(name)) {
+                return i;
+            }
+        }
+
+        return NOT_FOUND;
+    }
+
+    /**
+     * The index of a column by its name, when the current row is the header.
+     *
+     * Parameters:
+     * - `name`: the name, compared decoded.
+     *
+     * Returns:
+     * - `size_t`: the index; 0 on an error, which the reader keeps, so that a loop over the rows then ends at once:
+     *   `MISSING_KEY` when no field has the name, and `DUPLICATE_KEY`, at the second one, when two have it.
+     *
+     * Cost:
+     * A `Field::is` for each field of the row.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::error;
+     * import std::libc::assert;
+     *
+     * Field fields[4];
+     * Reader r = Reader::over("id,name\n7,Ada\n", fields);
+     * r.next_row();
+     * csv::size_t name = r.column("name");
+     * r.next_row();
+     * assert(r.row[name].is("Ada"));
+     *
+     * csv::size_t email = r.column("email");    // too late: the current row is no longer the header
+     * csv::Error e = r.finish();
+     * assert(email == 0 && e.is(error::MISSING_KEY, error::STD));
+     * ```
+     */
+    size_t column(Str name) {
+        size_t found = self.find_column(name);
+
+        if (found == NOT_FOUND) {
+            self._fail(error::MISSING_KEY, self._place());
+
+            return 0;
+        }
+
+        for (size_t i = found + 1; i < self.row.len; i++) {
+            if (self.row[i].is(name)) {
+                self._fail(error::DUPLICATE_KEY, self.row[i]._start());
+
+                return 0;
+            }
+        }
+
+        return found;
+    }
+
+    /**
+     * A field of the current row, for the typed reads.
+     *
+     * Parameters:
+     * - `column`: its index.
+     *
+     * Returns:
+     * - `Field`: the field; an empty one for an index past the row, which keeps `WRONG_COUNT` at the row's start.
+     *
+     * Cost:
+     * A compare and a copy of 24 bytes.
+     */
+    inline Field _field(size_t column) {
+        if (column >= self.row.len) {
+            self._fail(error::WRONG_COUNT, self._place());
+
+            return (Field){};
+        }
+
+        return self.row.data[column];
+    }
+
+    /**
+     * Keeps the error of a typed read, if it is one.
+     *
+     * Parameters:
+     * - `e`: the read's error.
+     * - `f`: the field that it is about.
+     *
+     * Returns:
+     * - `bool`: whether the read succeeded.
+     *
+     * Cost:
+     * A test; on an error what `_fail` costs.
+     */
+    [[discardable]] inline bool _keep(Error e, Field f) {
+        return !e.failed() || self._fail(e.code, f._start());
+    }
+
+    /**
+     * A field of the current row as an `int64_t`, by the rules of `Field::as_int`.
+     *
+     * Parameters:
+     * - `column`: the field's index; one past the row keeps `WRONG_COUNT`.
+     *
+     * Returns:
+     * - `int64_t`: the value; 0 on an error, which the reader keeps: `INVALID_NUMBER` or `OUT_OF_RANGE` at the field's
+     *   start, or `WRONG_COUNT`. The row's other fields can still be read, and the next `next_row()` gives false.
+     *
+     * Cost:
+     * A compare, a copy of the field and a `Field::as_int`.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::error;
+     * import std::libc::assert;
+     *
+     * Field fields[2];
+     * Reader r = Reader::over("3,\n", fields);
+     * r.next_row();
+     * csv::int64_t got = r.int_at(0);
+     * csv::int64_t missing = r.row[1].raw.len == 0 ? -1 : r.int_at(1);    // this file may leave a number out
+     * assert(got == 3 && missing == -1);
+     *
+     * csv::int64_t none = r.int_at(1);
+     * csv::Error e = r.finish();
+     * assert(none == 0 && e.is(error::INVALID_NUMBER, error::STD));
+     * ```
+     */
+    int64_t int_at(size_t column) {
+        Field f = self._field(column);
+        int64_t value, Error e = f.as_int();
+
+        return self._keep(e, f) ? value : 0;
+    }
+
+    /**
+     * A field of the current row as a `uint64_t`, by the rules of `Field::as_uint`.
+     *
+     * Parameters:
+     * - `column`: the field's index; one past the row keeps `WRONG_COUNT`.
+     *
+     * Returns:
+     * - `uint64_t`: the value; 0 on an error, which the reader keeps, as `int_at` does.
+     *
+     * Cost:
+     * A compare, a copy of the field and a `Field::as_uint`.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::error;
+     * import std::libc::assert;
+     *
+     * Field fields[1];
+     * Reader r = Reader::over("8080\n-1\n", fields);
+     * r.next_row();
+     * csv::uint64_t port = r.uint_at(0);
+     * assert(port == 8080);
+     *
+     * r.next_row();
+     * port = r.uint_at(0);
+     * csv::Error e = r.finish();
+     * assert(port == 0 && e.is(error::INVALID_NUMBER, error::STD));    // no unsigned number has a sign
+     * ```
+     */
+    uint64_t uint_at(size_t column) {
+        Field f = self._field(column);
+        uint64_t value, Error e = f.as_uint();
+
+        return self._keep(e, f) ? value : 0;
+    }
+
+    /**
+     * A field of the current row as a `double`, by the rules of `Field::as_double`.
+     *
+     * Parameters:
+     * - `column`: the field's index; one past the row keeps `WRONG_COUNT`.
+     *
+     * Returns:
+     * - `double`: the value; 0 on an error, which the reader keeps, as `int_at` does. A number too large is one,
+     *   `OUT_OF_RANGE`.
+     *
+     * Cost:
+     * A compare, a copy of the field and a `Field::as_double`.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::libc::assert;
+     *
+     * Field fields[2];
+     * Reader r = Reader::over("1.5,2.25\n", fields);
+     * r.next_row();
+     * double sum = r.double_at(0) + r.double_at(1);
+     * csv::Error e = r.finish();
+     *
+     * assert(!e.failed() && sum == 3.75);
+     * ```
+     */
+    double double_at(size_t column) {
+        Field f = self._field(column);
+        double value, Error e = f.as_double();
+
+        return self._keep(e, f) ? value : 0;
+    }
+
+    /**
+     * The text of a field of the current row, decoded.
+     *
+     * Parameters:
+     * - `column`: the field's index; one past the row keeps `WRONG_COUNT`.
+     * - `arena`: where a field with `""` is decoded, as `Field::text` does.
+     *
+     * Returns:
+     * - `Str`: the text; empty for an index past the row.
+     *
+     * Cost:
+     * A compare, a copy of the field and a `Field::text`.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::libc::assert;
+     * import std::mem::arena { Arena };
+     *
+     * Arena arena, arena::Error e = Arena::reserve(1 << 20);
+     * defer arena.release();
+     * assert(!e.failed());
+     *
+     * Field fields[2];
+     * Reader r = Reader::over("7,\"a \"\"b\"\"\"\n", fields);
+     * r.next_row();
+     *
+     * assert(r.text_at(1, &arena) == "a \"b\"");
+     * ```
+     */
+    Str text_at(size_t column, Arena *arena) {
+        return self._field(column).text(arena);
+    }
+
+    /**
+     * The first error, before the text has been read to its end.
+     *
+     * Returns:
+     * - `Error`: the first error, or success when there is none yet.
+     *
+     * Cost:
+     * A load.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::libc::assert;
+     *
+     * Field fields[2];
+     * Reader r = Reader::over("a,b\n1,2,3\n", fields);
+     * r.next_row();
+     * assert(!r.error().failed());
+     *
+     * r.next_row();
+     * assert(r.error().failed());    // the second row is longer
+     * ```
+     */
+    Error error() const {
+        return self._error;
+    }
+
+    /**
+     * The place that `offset()` and `line_and_column()` tell.
+     *
+     * Returns:
+     * - `const char *`: the byte of the error; without one the current row's start, or without a row the next one's.
+     *
+     * Cost:
+     * Two tests and a load.
+     */
+    const char *_place() const {
+        return self._error.failed() || self.row.len == 0 ? self._at : self.row.data[0]._start();
+    }
+
+    /**
+     * The byte that the error is about. Without an error it is the current row's start, so that a program can say where
+     * a value that it refuses stands.
+     *
+     * Returns:
+     * - `size_t`: the byte's index in the text.
+     *
+     * Cost:
+     * Two tests and a subtract.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::libc::assert;
+     *
+     * Field fields[2];
+     * Reader r = Reader::over("a,b\n\"c\"d,e\n", fields);
+     * csv::Error e = r.finish();
+     *
+     * assert(e.failed() && r.offset() == 7);    // the d, since only a delimiter or a line end can follow the quote
+     * ```
+     */
+    size_t offset() const {
+        return (size_t)(self._place() - self._text);
+    }
+
+    /**
+     * The line and the column of `offset()`, for a message. A line ends at its line feed, as for
+     * `Str::line_and_column`, so a text with carriage returns alone is one line.
+     *
+     * Returns:
+     * - `size_t`: the line, from 1.
+     * - `size_t`: the column, from 1, counted in bytes.
+     *
+     * Cost:
+     * O(n) in the bytes before the place.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::libc::assert;
+     *
+     * Field fields[2];
+     * Reader r = Reader::over("item,count\nnut,many\n", fields);
+     * r.next_row();
+     * r.next_row();
+     * csv::int64_t count = r.int_at(1);
+     * csv::Error e = r.finish();
+     * csv::size_t line, csv::size_t column = r.line_and_column();
+     *
+     * assert(e.failed() && count == 0);
+     * assert(line == 2 && column == 5);
+     * ```
+     */
+    (size_t, size_t) line_and_column() const {
+        size_t before = (size_t)(self._place() - self._text);
+
+        return (Str){ self._text, before }.line_and_column(before);
+    }
+
+    /**
+     * Reads the rows that are left, which checks them, and returns the first error.
+     *
+     * Returns:
+     * - `Error`: the first error, or success. Its codes are std's: `INVALID_SYNTAX`, `UNEXPECTED_END`,
+     *   `INVALID_ENCODING`, `WRONG_COUNT` and `NO_ROOM` for the text, `MISSING_KEY` and `DUPLICATE_KEY` for a column's
+     *   name, and `INVALID_NUMBER` and `OUT_OF_RANGE` for a number.
+     *
+     * Cost:
+     * What `next_row()` costs for each row that is left.
+     *
+     * Example:
+     * ```cove
+     * import std::csv { Field, Reader };
+     * import std::error;
+     * import std::libc::assert;
+     *
+     * Field fields[2];
+     * Reader r = Reader::over("a,b\n1,\"2\n3,4\n", fields);
+     * csv::Error e = r.finish();
+     *
+     * assert(e.is(error::UNEXPECTED_END, error::STD));
+     * assert(r.offset() == 6);    // the quote that nothing closes
+     * ```
+     */
+    [[discardable]] Error finish() {
+        while (self.next_row()) {}
+
+        return self._error;
+    }
+}

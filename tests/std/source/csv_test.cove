@@ -1,0 +1,538 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::csv's API (docs/std/csv.md): Field, Reader over a text and over a descriptor, and Writer. The texts are copied
+// into blocks of their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
+import std::csv { Field, Reader };
+import std::error {
+    Error, DUPLICATE_KEY, INVALID_ENCODING, INVALID_NUMBER, INVALID_SYNTAX, MISSING_KEY, NO_ROOM, OUT_OF_RANGE, STD,
+    UNEXPECTED_END, WRONG_COUNT
+};
+import std::libc::math { isinf, isnan };
+import std::libc::stdlib { free, malloc };
+import std::libc::string as cstring { memcpy };    // `as`, since std::string binds `string`
+import std::mem;
+import std::mem::arena { Arena };
+import std::random { Rng };
+import std::slice { Slice };
+import std::string { Str, Builder, NOT_FOUND };
+import std::test;
+import std::types;
+
+enum : size_t {
+    LONGEST = 300,        // the longest random text: past four blocks of 64 bytes
+    MOST_FIELDS = 301,    // the fields of a random text of nothing but commas, which are one more than its bytes
+};
+
+/** A copy of `text` in a block of its exact size, which the caller frees. */
+static Str exact_copy(Str text) {
+    char *block = malloc(text.len);
+
+    if (text.len > 0) {
+        memcpy(block, text.data, text.len);
+    }
+
+    return (Str){ block, text.len };
+}
+
+/** Frees what exact_copy gave. */
+static void drop(Str copy) {
+    free((void *)(uintptr_t)copy.data);    // through a uintptr_t, since a Str's bytes are const
+}
+
+/** Checks a reader's error and its place. */
+static void check_end(const Reader *r, Error e, int32_t code, size_t offset, Str text) {
+    test::checkf(e.is(code, code == 0 ? 0 : STD), "%.*s: got %s", (int)text.len, text.data, e.message());
+    test::checkf(code == 0 || r.offset() == offset, "%.*s: ended at %zu, not %zu", (int)text.len, text.data, r.offset(),
+                 offset);
+}
+
+/**
+ * Appends the reader's row: its fields with `|` between them and `/` at its end. A quoted field stands in `<` and `>`,
+ * with a `*` after it when it is escaped.
+ */
+static void append_row(Builder *out, const Reader *r) {
+    for (size_t i = 0; i < r.row.len; i++) {
+        const Field *f = &r.row[i];
+        out.append(i == 0 ? "" : "|");
+        out.append(f.quoted ? "<" : "");
+        out.append(f.raw);
+        out.append(f.quoted ? ">" : "");
+        out.append(f.escaped ? "*" : "");
+    }
+
+    out.append("/");
+}
+
+/** Checks the rows of a reader, as append_row writes them, that nothing more is given after them, and its error. */
+static void check_rows(Reader *r, Str rows, int32_t code, size_t offset, Str text) {
+    Builder got = {};
+    defer got.free();
+
+    while (r.next_row()) {
+        test::check(r.row.len > 0 && !r.error().failed());
+        append_row(&got, r);
+    }
+
+    test::equal_text(got.as_str(), rows);
+    test::check(r.row.len == 0);
+    check_end(r, r.error(), code, offset, text);
+    test::check(!r.next_row() && r.row.len == 0);    // the end stays the end
+    check_end(r, r.finish(), code, offset, text);
+    check_end(r, r.finish(), code, offset, text);
+}
+
+[[test]] void rows_and_their_fields() {
+    const struct {
+        Str text;
+        Str rows;
+    } cases[] = {
+        { "", "" },
+        { "\n", "" },
+        { "\r\n\r\n", "" },
+        { "a,b\n1,2\n", "a|b/1|2/" },
+        { "a,b\n1,2", "a|b/1|2/" },
+        { "a,b\r\n1,2\r\n", "a|b/1|2/" },
+        { "a,b\r1,2\r", "a|b/1|2/" },
+        { "a,b\r1,2\n3,4\r\n5,6", "a|b/1|2/3|4/5|6/" },
+        { "a\n\n\nb\n", "a/b/" },
+        { "\n\na\n", "a/" },
+        { "a,\n", "a|/" },
+        { "a,", "a|/" },
+        { ",", "|/" },
+        { "\"\"\n", "<>/" },
+        { "\"\"", "<>/" },
+        { " a , b \n", " a | b /" },
+        { "\"a,b\",\"c\nd\"\n", "<a,b>|<c\nd>/" },
+        { "\"say \"\"hi\"\"\"\n", "<say \"\"hi\"\">*/" },
+        { "\"\"\"\"\n", "<\"\">*/" },
+        { "\"\"\"\"", "<\"\">*/" },
+        { "\"\",\"\"\r\n\"a\",\r\n", "<>|<>/<a>|/" },
+        { "\xEF\xBB\xBF\"a\",b\n", "<a>|b/" },
+        { "\xEF\xBB\xBF", "" },
+        { "\xEF\xBB\xBF\n", "" },
+        { "\xE5,\xFF\xFE\n", "\xE5|\xFF\xFE/" },    // not UTF-8, and a UTF-16 mark that is not at the start
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        Str text = exact_copy(cases[i].text);
+        defer drop(text);
+        Field fields[8];
+        Reader r = Reader::over(text, fields);
+        check_rows(&r, cases[i].rows, 0, 0, cases[i].text);
+    }
+}
+
+[[test]] void null_bytes_are_data() {
+    Str text = { "a\0,\0\n\0\"\0,b\n", 11 };
+    Field fields[2];
+    Reader r = Reader::over(text, fields, .stray_quotes = true);
+    check_rows(&r, (Str){ "a\0|\0/\0\"\0|b/", 11 }, 0, 0, "null bytes");
+}
+
+[[test]] void other_delimiters_and_no_quotes() {
+    Field fields[4];
+    Reader tabs = Reader::over("a\tb\"c\n\"d\t\"e\"\n", fields, .delimiter = '\t', .quotes = false);
+    check_rows(&tabs, "a|b\"c/\"d|\"e\"/", 0, 0, "tabs");
+
+    Reader semicolons = Reader::over("a,b;\"c;d\"\n1,5;2\n", fields, .delimiter = ';');
+    check_rows(&semicolons, "a,b|<c;d>/1,5|2/", 0, 0, "semicolons");
+}
+
+/** Reads `text` into an array of 2 fields and checks its rows, its error and the error's place. */
+static void check_failure(Str text, Str rows, int32_t code, size_t offset, size_t line, size_t column,
+                          bool uneven = false, bool stray_quotes = false, size_t columns = 0) {
+    Str copy = exact_copy(text);
+    defer drop(copy);
+    Field fields[2];
+    Reader r = Reader::over(copy, fields, .uneven = uneven, .stray_quotes = stray_quotes, .columns = columns);
+    check_rows(&r, rows, code, offset, text);
+    size_t got_line, size_t got_column = r.line_and_column();
+    test::check(code == 0 || (got_line == line && got_column == column));
+}
+
+[[test]] void broken_quoting_is_an_error() {
+    check_failure("a,b\n5\" x,2\n", "a|b/", INVALID_SYNTAX, 5, .line = 2, .column = 2);
+    check_failure("a, \"b,c\"\n", "", INVALID_SYNTAX, 3, .line = 1, .column = 4);
+    check_failure("\"a\"b\n", "", INVALID_SYNTAX, 3, .line = 1, .column = 4);
+    check_failure("\"a\" ,b\n", "", INVALID_SYNTAX, 3, .line = 1, .column = 4);
+    check_failure("\"a\"b\n", "", INVALID_SYNTAX, 3, .line = 1, .column = 4, .stray_quotes = true);
+    check_failure("a,\"b\nc", "", UNEXPECTED_END, 2, .line = 1, .column = 3);
+    check_failure("x,\"abc", "", UNEXPECTED_END, 2, .line = 1, .column = 3, .stray_quotes = true);
+    check_failure("\"", "", UNEXPECTED_END, 0, .line = 1, .column = 1);
+    check_failure("\"\"\"", "", UNEXPECTED_END, 0, .line = 1, .column = 1);
+}
+
+[[test]] void stray_quotes_are_data_when_asked_for() {
+    check_failure("a,b\n5\" x,2\n", "a|b/5\" x|2/", 0, 0, .line = 0, .column = 0, .stray_quotes = true);
+
+    Field fields[3];
+    Reader r = Reader::over("a, \"b,c\"\n", fields, .stray_quotes = true);
+    check_rows(&r, "a| \"b|c\"/", 0, 0, "a quote that starts no field");
+}
+
+[[test]] void rows_of_another_length_are_an_error() {
+    check_failure("a,b\n1\n", "a|b/", WRONG_COUNT, 4, .line = 2, .column = 1);
+    check_failure("a,b\n1,2,3\n", "a|b/", WRONG_COUNT, 4, .line = 2, .column = 1);
+    check_failure("a,b\n", "", WRONG_COUNT, 0, .line = 1, .column = 1, .columns = 3);
+    check_failure("a,b\n1,2\n", "a|b/1|2/", 0, 0, .line = 0, .column = 0, .columns = 2);
+    check_failure("a,b\n1\n", "a|b/1/", 0, 0, .line = 0, .column = 0, .uneven = true);
+}
+
+[[test]] void uneven_rows_say_the_longest() {
+    Field fields[3];
+    Reader r = Reader::over("a,b\n1\n1,2,3\n4\n", fields, .uneven = true);
+    test::check(r.next_row() && r.row.len == 2 && r.columns == 2);
+    test::check(r.next_row() && r.row.len == 1 && r.columns == 2);
+    test::check(r.next_row() && r.row.len == 3 && r.columns == 3);
+    test::check(r.next_row() && r.row.len == 1 && r.columns == 3);
+    test::succeeded(r.finish());
+}
+
+[[test]] void a_row_wider_than_the_array_says_how_wide() {
+    Str text = "a\n1,2,3\n";
+    Field small[2];
+    Reader r = Reader::over(text, small, .uneven = true);
+    check_rows(&r, "a/", NO_ROOM, 2, text);
+    test::equal<size_t>(r.columns, 3);
+
+    r = Reader::over("a,b,c\n", small);
+    check_rows(&r, "", NO_ROOM, 0, "a,b,c");
+    test::equal<size_t>(r.columns, 3);
+
+    r = Reader::over("a\n", (Slice<Field>){});    // no array at all, to count with
+    check_rows(&r, "", NO_ROOM, 0, "a");
+    test::equal<size_t>(r.columns, 1);
+}
+
+[[test]] void utf_16_is_refused() {
+    check_failure((Str){ "\xFF\xFE" "a\0", 4 }, "", INVALID_ENCODING, 0, .line = 1, .column = 1);
+    check_failure((Str){ "\xFE\xFF\0a", 4 }, "", INVALID_ENCODING, 0, .line = 1, .column = 1);
+}
+
+[[test]] void fields_read_decoded() {
+    Field fields[3];
+    Reader r = Reader::over("plain,\"say \"\"hi\"\"\",\"\"\"\"\n", fields);
+    test::require(r.next_row() && r.row.len == 3);
+    test::check(r.row[0].is("plain") && !r.row[0].is("plai") && !r.row[0].is("plain,"));
+    test::check(r.row[1].is("say \"hi\"") && !r.row[1].is("say \"\"hi\"\"") && !r.row[1].is("say \"hi"));
+    test::check(!r.row[1].is("say \"hi\"!") && !r.row[1].is(""));
+    test::check(r.row[2].is("\"") && !r.row[2].is("\"\""));
+
+    Arena arena, Error made = Arena::reserve(1 << 16);
+    defer arena.release();
+    test::succeeded(made);
+    Str plain = r.row[0].text(&arena);
+    test::check(plain.data == r.row[0].raw.data);    // a view of the input
+    test::equal_text(r.row[1].text(&arena), "say \"hi\"");
+    test::equal_text(r.row[2].text(&arena), "\"");
+    test::equal_text(r.text_at(1, &arena), "say \"hi\"");
+
+    char buf[10];
+    Builder out = Builder::over(buf, &mem::failing);
+    r.row[2].append_to(&out);
+    test::equal_text(out.as_str(), "\"");
+    r.row[1].append_to(&out);    // 12 bytes in the text, but 9 were left
+    test::check(out.error().is(error::OUT_OF_MEMORY, STD));
+    test::equal_text(out.as_str(), "\"");
+}
+
+[[test]] void columns_are_found_by_name() {
+    Field fields[4];
+    Reader r = Reader::over("id,name,\"a \"\"b\"\"\"\n1,x,y\n", fields);
+    test::require(r.next_row());
+    test::equal<size_t>(r.column("name"), 1);
+    test::equal<size_t>(r.column("a \"b\""), 2);
+    test::equal<size_t>(r.find_column("id"), 0);
+    test::equal<size_t>(r.find_column("x"), NOT_FOUND);
+    test::check(!r.error().failed());
+
+    test::equal<size_t>(r.column("x"), 0);
+    check_end(&r, r.error(), MISSING_KEY, 0, "a missing column");
+    test::check(!r.next_row());
+}
+
+[[test]] void a_name_that_is_there_twice_is_refused() {
+    Field fields[4];
+    Reader r = Reader::over("id,name,\"id\"\n", fields);
+    test::require(r.next_row());
+    test::equal<size_t>(r.find_column("id"), 0);
+    test::equal<size_t>(r.column("name"), 1);
+    test::equal<size_t>(r.column("id"), 0);
+    check_end(&r, r.error(), DUPLICATE_KEY, 8, "a column that is there twice");
+    test::check(!r.next_row());
+}
+
+[[test]] void typed_reads_keep_the_error() {
+    Field fields[4];
+    Reader r = Reader::over("a;b\n1;x\n2;3\n", fields, .delimiter = ';');
+    test::require(r.next_row() && r.next_row());
+    test::check(r.int_at(0) == 1 && !r.error().failed());
+    test::equal<size_t>(r.offset(), 4);    // the row's start, before an error
+    test::check(r.int_at(1) == 0);
+    check_end(&r, r.error(), INVALID_NUMBER, 6, "x");
+    size_t line, size_t column = r.line_and_column();
+    test::check(line == 2 && column == 3);
+    test::check(r.row.len == 2 && r.row[0].raw == "1" && r.int_at(0) == 1);    // the row stays readable
+    test::check(r.uint_at(1) == 0 && r.double_at(1) == 0);
+    check_end(&r, r.error(), INVALID_NUMBER, 6, "x");    // the first error stays
+    test::check(!r.next_row() && r.row.len == 0);
+}
+
+[[test]] void a_column_past_the_row_is_a_wrong_count() {
+    Arena arena, Error made = Arena::reserve(1 << 16);
+    defer arena.release();
+    test::succeeded(made);
+
+    for (int which = 0; which < 4; which++) {
+        Field fields[4];
+        Reader r = Reader::over("a,b\n\"1\",2\n", fields);
+        test::require(r.next_row() && r.next_row());
+        test::check(which != 0 || r.int_at(5) == 0);
+        test::check(which != 1 || r.uint_at(2) == 0);
+        test::check(which != 2 || r.double_at(SIZE_MAX) == 0);
+        test::check(which != 3 || r.text_at(2, &arena) == "");
+        check_end(&r, r.error(), WRONG_COUNT, 4, "a column past the row");
+    }
+}
+
+[[test]] void numbers() {
+    const struct {
+        Str text;
+        int32_t int_code;
+        int32_t uint_code;
+        int32_t double_code;
+        double value;
+    } cases[] = {
+        { "12", 0, 0, 0, 12 },
+        { "\"12\"", 0, 0, 0, 12 },
+        { "-3", 0, INVALID_NUMBER, 0, -3 },
+        { "0.5", INVALID_NUMBER, INVALID_NUMBER, 0, 0.5 },
+        { "\"\"", INVALID_NUMBER, INVALID_NUMBER, INVALID_NUMBER, 0 },
+        { " 1", INVALID_NUMBER, INVALID_NUMBER, INVALID_NUMBER, 0 },
+        { "+1", INVALID_NUMBER, INVALID_NUMBER, INVALID_NUMBER, 0 },
+        { "1;5", INVALID_NUMBER, INVALID_NUMBER, INVALID_NUMBER, 0 },
+        { "9223372036854775808", OUT_OF_RANGE, 0, 0, 0x1p63 },
+        { "99999999999999999999", OUT_OF_RANGE, OUT_OF_RANGE, 0, 1e20 },
+        { "1e999", INVALID_NUMBER, INVALID_NUMBER, OUT_OF_RANGE, 0 },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        for (int which = 0; which < 3; which++) {
+            Field fields[1];
+            Reader r = Reader::over(cases[i].text, fields);
+            test::require(r.next_row());
+            int32_t code = which == 0 ? cases[i].int_code : which == 1 ? cases[i].uint_code : cases[i].double_code;
+            double got = which == 0 ? (double)r.int_at(0) : which == 1 ? (double)r.uint_at(0) : r.double_at(0);
+            test::check(got == (code == 0 ? cases[i].value : 0));
+            check_end(&r, r.error(), code, 0, cases[i].text);
+        }
+    }
+
+    Field infinite = { .raw = "-1e999" };
+    double value, Error e = infinite.as_double();
+    test::check(isinf(value) && value < 0 && e.is(OUT_OF_RANGE, STD));
+
+    Field fields[2];
+    Reader r = Reader::over("nan,inf\n", fields);
+    test::require(r.next_row());
+    test::check(isnan(r.double_at(0)) && isinf(r.double_at(1)) && !r.error().failed());
+}
+
+[[test]] void a_place_before_an_error_is_the_rows() {
+    Field fields[2];
+    Reader r = Reader::over("\xEF\xBB\xBFx,y\n\n\"a\nb\",c\nd,e", fields);
+    const size_t places[][3] = { { 3, 1, 4 }, { 8, 3, 1 }, { 16, 5, 1 } };    // the offset, the line and the column
+
+    for (size_t i = 0; i < 3; i++) {
+        test::require(r.next_row());
+        size_t line, size_t column = r.line_and_column();
+        test::equal<size_t>(r.offset(), places[i][0]);
+        test::equal<size_t>(line, places[i][1]);
+        test::equal<size_t>(column, places[i][2]);
+    }
+
+    test::check(!r.next_row());
+    test::equal<size_t>(r.offset(), 19);    // the end
+}
+
+[[test]] void a_quote_as_the_delimiter_is_refused() {
+    if (!test::debug_checks()) {
+        test::skip("asserts are off");
+    }
+
+    test::expect_abort("a delimiter is an ASCII byte that is no quote, line end or null");
+    Field fields[1];
+    Reader r = Reader::over("a", fields, .delimiter = '"');
+    test::check(!r.next_row());    // never reached
+}
+
+[[test]] void uneven_with_a_count_is_refused() {
+    if (!test::debug_checks()) {
+        test::skip("asserts are off");
+    }
+
+    test::expect_abort("rows of any length have no count to check");
+    Field fields[1];
+    Reader r = Reader::over("a", fields, .uneven = true, .columns = 1);
+    test::check(!r.next_row());    // never reached
+}
+
+/** One row as the reference reader finds it. */
+struct ReferenceRow {
+    Field fields[MOST_FIELDS];
+    size_t count;
+    int32_t code;    // 0 for a row, -1 at the end of the text, else the error
+    size_t place;    // the error's byte
+    size_t next;     // where the next row is looked for
+}
+
+/** Whether a byte ends a row. */
+static bool ends_row(char c) {
+    return c == '\n' || c == '\r';
+}
+
+/** Whether an unquoted field ends at byte `i`. */
+static bool ends_field(Str t, size_t i) {
+    return i >= t.len || t[i] == ',' || ends_row(t[i]);
+}
+
+/** Reads the quoted field that starts at byte `i`. Gives the byte after it, or an error and its place in `row`. */
+static size_t reference_quoted(Str t, size_t i, Field *f, ReferenceRow *row) {
+    size_t from = i;
+    f.quoted = true;
+
+    for (i++; i < t.len && (t[i] != '"' || (i + 1 < t.len && t[i + 1] == '"')); i++) {
+        if (t[i] == '"') {
+            f.escaped = true;
+            i++;
+        }
+    }
+
+    if (i >= t.len) {
+        row.code = UNEXPECTED_END;
+        row.place = from;
+
+        return i;
+    }
+
+    f.raw = t.slice(from + 1, i);
+    i++;
+
+    if (!ends_field(t, i)) {
+        row.code = INVALID_SYNTAX;
+        row.place = i;
+    }
+
+    return i;
+}
+
+/** Reads one row from byte `i` on, a byte at a time, by the table of the dialect in docs/std/csv.md. */
+static void reference_row(Str t, size_t i, bool stray, ReferenceRow *row) {
+    row.count = 0;
+    row.code = 0;
+
+    for (; i < t.len && ends_row(t[i]); i++) {}
+
+    if (i >= t.len) {
+        row.code = -1;
+
+        return;
+    }
+
+    for (bool more = true; more; i++) {
+        Field *f = &row.fields[row.count++];
+        *f = (Field){};
+
+        if (i < t.len && t[i] == '"') {
+            i = reference_quoted(t, i, f, row);
+        } else {
+            size_t from = i;
+
+            for (; !ends_field(t, i) && (t[i] != '"' || stray); i++) {}
+
+            f.raw = t.slice(from, i);
+
+            if (!ends_field(t, i)) {
+                row.code = INVALID_SYNTAX;
+                row.place = i;
+            }
+        }
+
+        if (row.code != 0) {
+            return;
+        }
+
+        more = i < t.len && t[i] == ',';
+    }
+
+    row.next = i < t.len ? i : t.len;
+}
+
+/** Reads a text to its end with a reader and with the reference, and checks that they agree. Gives the error's code. */
+static int32_t check_with_reference(Reader *r, Str text, bool stray) {
+    static ReferenceRow row;
+    size_t from = 0;
+
+    while (true) {
+        reference_row(text, from, stray, &row);
+        bool given = r.next_row();
+        bool same = given == (row.code == 0) && (!given || r.row.len == row.count);
+
+        for (size_t i = 0; same && given && i < row.count; i++) {
+            const Field *f = &r.row[i];
+            same = f.raw == row.fields[i].raw && f.quoted == row.fields[i].quoted && f.escaped == row.fields[i].escaped;
+        }
+
+        if (!same) {
+            test::checkf(false, "row at %zu of %.*s: got %d, not %d", from, (int)text.len, text.data, given, row.code);
+
+            return -1;
+        }
+
+        if (!given) {
+            break;
+        }
+
+        from = row.next;
+    }
+
+    int32_t code = row.code == -1 ? 0 : row.code;
+    check_end(r, r.finish(), code, row.place, text);
+
+    return code;
+}
+
+/**
+ * Writes a random text into `out`: half of them start with plain bytes, so that every special byte meets every place of
+ * a block. Gives its length.
+ */
+static size_t random_text(Rng *rng, char *out) {
+    size_t len = (size_t)rng.below(rng.below(4) == 0 ? LONGEST + 1 : 20);    // mostly short, which have fewer errors
+    size_t plain = rng.below(2) == 0 ? (size_t)rng.below(131) : 0;           // two blocks and more
+    uint64_t rare = 1 + rng.below(40);                                       // from all special bytes to few
+
+    for (size_t i = 0; i < len; i++) {
+        out[i] = i < plain || rng.below(rare) > 2 ? 'x' : "\",\n\r\""[rng.below(5)];    // quotes twice as often
+    }
+
+    return len;
+}
+
+[[test]] void random_texts_as_a_reader_by_byte_reads_them() {
+    Rng rng = Rng::make(7);
+    static Field fields[MOST_FIELDS];
+    char bytes[LONGEST];
+    size_t sound = 0;
+
+    for (size_t n = 0; n < 200000; n++) {    // enough for each special byte at each place, in under a second
+        Str text = exact_copy((Str){ bytes, random_text(&rng, bytes) });
+        defer drop(text);
+        bool stray = rng.below(2) == 0;
+        Reader r = Reader::over(text, fields, .uneven = true, .stray_quotes = stray);
+        sound += check_with_reference(&r, text, stray) == 0;
+    }
+
+    test::checkf(sound > 20000, "only %zu of the texts have no error", sound);    // else the test says little
+}
