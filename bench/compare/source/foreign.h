@@ -20,10 +20,14 @@ enum {
     RANDOM_SEED = 42,          // the seed every random work's generator starts from, once per call
     RANDOM_BOUND = 1000,       // the bound of the random below work: a small bound, as dice and indexes have
     TIME_TEXT_STRIDE = 40,     // room for a time's RFC 3339 text and a null byte: time::BUFFER_SIZE
+    CSV_NUMBERS = 5,           // worldcitiespop.csv's column Latitude, which Longitude follows
 };
 
 /** What each value of a JSON document adds to a sums loop's result, so that a missing one shows: a large odd number. */
 #define JSON_VALUE 0x9E3779B97F4A7C15u
+
+/** What each row of a CSV text adds to a read loop's result: more than any text of the works has fields. */
+#define CSV_ROW ((uint64_t)1 << 32)
 
 /** A heap work's record of 32 bytes, ordered by key alone. */
 typedef struct HeapRecord {
@@ -574,6 +578,19 @@ void rust_json_sums(Inputs *in, size_t n);
 void zig_json_parse(Inputs *in, size_t n);
 void zig_json_sums(Inputs *in, size_t n);
 void keep_freed_memory(void);
+
+// The CSV works, on the rows of in's text. The read loops write in result CSV_ROW for each row plus the count of all
+// fields, and in out_len the bytes of the fields: decoded by the crate, as they stand in the text by zsv's fast engine.
+// The numbers loop writes in result the bits of the sum of columns CSV_NUMBERS and the next of all rows but the first.
+void zsv_csv_read(Inputs *in, size_t n);
+void rust_csv_read(Inputs *in, size_t n);
+void rust_csv_numbers(Inputs *in, size_t n);
+// The write loop writes the rows of in's map, which rust_csv_new reads from the text, and gives in result the bytes
+// written. rust_csv_written gives the last text, valid until the next write.
+void rust_csv_write(Inputs *in, size_t n);
+void *rust_csv_new(const Inputs *in);
+const char *rust_csv_written(const void *rows);
+void rust_csv_free(void *rows);
 
 // Each side's sizeof(Inputs), which the same-answer tests compare.
 size_t cxx_inputs_size(void);

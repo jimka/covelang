@@ -53,6 +53,10 @@ GLM_SIMD_FLAGS: list[str] = ["-DGLM_FORCE_INTRINSICS", "-DGLM_FORCE_DEFAULT_ALIG
 # JSON_DIR from the environment too.
 YYJSON_DIR: pathlib.Path = pathlib.Path(os.environ.get("YYJSON_DIR", ""))
 JSON_DIR: pathlib.Path = pathlib.Path(os.environ.get("JSON_DIR", ""))
+# The same for zsv and the CSV files, which csv_test.cove reads by CSV_DIR.
+ZSV_DIR: pathlib.Path = pathlib.Path(os.environ.get("ZSV_DIR", ""))
+CSV_DIR: pathlib.Path = pathlib.Path(os.environ.get("CSV_DIR", ""))
+ZSV_FLAGS: list[str] = ["-O3", "-DNDEBUG", '-DZSV_VERSION="x"']  # -O3 as its own release build; it needs some version
 DIRECTXMATH_TAG: str = "oct2024"  # the release of the headers in cxx/third_party/DirectXMath
 GLM_VERSION: re.Pattern[str] = re.compile(r"#define GLM_VERSION_(MAJOR|MINOR|PATCH|REVISION) (\d+)")
 
@@ -134,7 +138,8 @@ def check_dependencies(cxx: str) -> None:
     if not glm_version(cxx):
         stop("glm not found; run make bench-deps")
 
-    for name, directory in (("yyjson", YYJSON_DIR), ("the JSON documents", JSON_DIR)):
+    for name, directory in (("yyjson", YYJSON_DIR), ("the JSON documents", JSON_DIR), ("zsv", ZSV_DIR),
+                            ("the CSV files", CSV_DIR)):
         if not (directory / "fetched").is_file():  # the stamp make bench-deps leaves once it has checked them
             stop(f"{name} not found in '{directory}'; run make bench-deps")
 
@@ -215,7 +220,7 @@ def build_foreign(flag_set: FlagSet, cxx: str, toolchain: str = "") -> None:
     packages = output_of(["pkg-config", "--cflags", "absl_flat_hash_map", "absl_btree", "absl_strings", "fmt"]).split()
     math = [*CXX_FLAGS, *flag_set.cflags, "-DNDEBUG"]  # no asserts in the math libraries, as in Cove's release build
     objects = [str(foreign / name) for name in ("compare_cxx.o", "math_glm.o", "math_glm_simd.o", "math_dxm.o",
-                                                "json.o", "yyjson.o")]
+                                                "json.o", "yyjson.o", "csv.o", "zsv.o")]
     run([cxx, *CXX_FLAGS, *packages, *flag_set.cflags, "-c", "cxx/compare.cpp", "-o", objects[0]])
     run([cxx, *math, "-c", "cxx/math_glm.cpp", "-o", objects[1]])
     run([cxx, *math, *GLM_SIMD_FLAGS, "-c", "cxx/math_glm.cpp", "-o", objects[2]])
@@ -225,6 +230,9 @@ def build_foreign(flag_set: FlagSet, cxx: str, toolchain: str = "") -> None:
     clang = str(pathlib.Path(cxx).with_name("clang"))  # yyjson is C
     run([clang, "-std=c11", "-O2", "-DNDEBUG", include, *flag_set.cflags, "-c", str(YYJSON_DIR / "src/yyjson.c"),
          "-o", objects[5]])
+    include = f"-I{ZSV_DIR / 'include'}"
+    run([cxx, *CXX_FLAGS, include, *flag_set.cflags, "-c", "cxx/csv.cpp", "-o", objects[6]])
+    run([clang, *ZSV_FLAGS, include, *flag_set.cflags, "-c", str(ZSV_DIR / "src/zsv.c"), "-o", objects[7]])
     (foreign / "libcompare_cxx.a").unlink(missing_ok=True)
     run(["ar", "rcs", str(foreign / "libcompare_cxx.a"), *objects])
     target = HERE / "build" / (f"rust-{flag_set.name}" + ("-llvm20" if toolchain else ""))
@@ -391,7 +399,8 @@ def describe_setup(cxx: str, v3_line: str) -> str:
         f"Libraries: {os.confstr('CS_GNU_LIBC_VERSION')}, zlib {versions[0]}, libdeflate {versions[1]}, simdutf "
         f"{versions[2]}, Abseil {versions[3]}, {{fmt}} {versions[4]} (header-only), rapidhash.h at "
         f"{RAPIDHASH_COMMIT[:8]}, yyjson {yyjson[1] if yyjson else 'of no known version'} (compiled by clang at -O2 "
-        "with the run's flags); crates "
+        f"with the run's flags), zsv at {ZSV_DIR.name.removeprefix('zsv-')[:8]} (compiled by clang at -O3 with the "
+        "run's flags); crates "
         + ", ".join(f"{name} {version}" for name, version in crates if name not in ("compare_rust", "cfg-if"))
         + ".",
         f"Math: cglm {versions[5]} (C headers compiled with Cove's flags), glm {glm_version(cxx)} in its default "

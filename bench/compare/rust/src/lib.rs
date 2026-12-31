@@ -2231,6 +2231,114 @@ pub unsafe extern "C" fn rust_json_sums(inp: *mut Inputs, _n: usize) {
     add_json_sums(inp, &root);
 }
 
+/// foreign.h's CSV_ROW, which each row adds to a CSV read loop's result.
+const CSV_ROW: u64 = 1 << 32;
+
+/// foreign.h's CSV_NUMBERS: the first of the two columns that the CSV numbers work sums.
+const CSV_NUMBERS: usize = 5;
+
+/// The csv crate's reader of in.text: no header, and rows of any length, as std's reader is asked to read them.
+unsafe fn csv_reader(inp: &Inputs) -> csv::Reader<&[u8]> {
+    csv::ReaderBuilder::new()
+        .has_headers(false)
+        .flexible(true)
+        .from_reader(slice::from_raw_parts(inp.text, inp.text_len))
+}
+
+/// Every row of in.text into one ByteRecord, n times; the counts and bytes foreign.h says.
+#[no_mangle]
+pub unsafe extern "C" fn rust_csv_read(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut counts = 0;
+    let mut bytes = 0;
+
+    for _ in 0..n {
+        let mut reader = csv_reader(inp);
+        let mut record = csv::ByteRecord::new();
+        counts = 0;
+        bytes = 0;
+
+        while reader.read_byte_record(&mut record).unwrap() {
+            counts += CSV_ROW + record.len() as u64;
+            bytes += record.iter().map(|field| field.len()).sum::<usize>();
+        }
+
+        keep(&bytes);
+    }
+
+    inp.result = counts;
+    inp.out_len = bytes;
+}
+
+/// The sum of two columns of numbers of in.text, n times.
+#[no_mangle]
+pub unsafe extern "C" fn rust_csv_numbers(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut sum = 0.0;
+
+    for _ in 0..n {
+        let mut reader = csv_reader(inp);
+        let mut record = csv::ByteRecord::new();
+        reader.read_byte_record(&mut record).unwrap(); // the header
+        sum = 0.0;
+
+        while reader.read_byte_record(&mut record).unwrap() {
+            for column in CSV_NUMBERS..CSV_NUMBERS + 2 {
+                sum += std::str::from_utf8(&record[column]).unwrap().parse::<f64>().unwrap();
+            }
+        }
+
+        keep(&sum);
+    }
+
+    inp.result = sum.to_bits();
+}
+
+/// The rows of a CSV text, and where rust_csv_write writes them.
+pub struct CsvRows {
+    records: Vec<csv::ByteRecord>,
+    written: Vec<u8>,
+}
+
+/// The rows of in.text for rust_csv_write.
+#[no_mangle]
+pub unsafe extern "C" fn rust_csv_new(inp: *const Inputs) -> *mut CsvRows {
+    let inp = &*inp;
+    let records = csv_reader(inp).byte_records().map(|record| record.unwrap()).collect();
+
+    Box::into_raw(Box::new(CsvRows { records, written: Vec::with_capacity(2 * inp.text_len) }))
+}
+
+/// write_byte_record of each row at in.map into its cleared Vec, n times; the bytes of the last text.
+#[no_mangle]
+pub unsafe extern "C" fn rust_csv_write(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let rows = &mut *(inp.map as *mut CsvRows);
+
+    for _ in 0..n {
+        let mut out = std::mem::take(&mut rows.written);
+        out.clear();
+        let mut writer = csv::WriterBuilder::new().flexible(true).from_writer(out);
+
+        for record in &rows.records {
+            writer.write_byte_record(record).unwrap();
+        }
+
+        rows.written = writer.into_inner().unwrap();
+        keep(rows.written.as_ptr());
+    }
+
+    inp.result = rows.written.len() as u64;
+}
+
+/// The last text that rust_csv_write wrote.
+#[no_mangle]
+pub unsafe extern "C" fn rust_csv_written(rows: *const CsvRows) -> *const u8 { (*rows).written.as_ptr() }
+
+/// Frees what rust_csv_new gave.
+#[no_mangle]
+pub unsafe extern "C" fn rust_csv_free(rows: *mut CsvRows) { drop(Box::from_raw(rows)); }
+
 /// The size of Inputs, which must be foreign.h's.
 #[no_mangle]
 pub extern "C" fn rust_inputs_size() -> usize { std::mem::size_of::<Inputs>() }

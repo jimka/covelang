@@ -1,0 +1,371 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::csv's reader and writer against zsv, a C reader that uses SIMD, and Rust's csv, on three files that CSV
+// benchmarks share and on two texts made here (docs/performance.md).
+import harness;
+import foreign;
+import std::bench;
+import std::csv { Field, Reader, Writer };
+import std::error { Error };
+import std::fmt;
+import std::fs;
+import std::io;
+import std::list { List };
+import std::posix::unistd;
+import std::random { Rng };
+import std::slice { Slice };
+import std::string { Str, String, Builder };
+import std::test;
+import std::types;
+import std::libc::io as cio { SEEK_SET };    // `as`, since std::io binds `io`
+import std::libc::stdlib { getenv };
+import std::libc::string as cstring { memcpy };    // `as`, since std::string binds `string`
+
+enum : size_t {
+    MADE_SIZE = 4000000,    // the bytes of a text made here: far more branches than the processor learns
+    MOST_FIELDS = 16,       // nfl.csv has the most, 13
+    BUFFER = 1 << 16,       // 64 KiB, the buffer that the documentation calls usual
+};
+
+/** The texts, by their place in texts. */
+enum { NFL, CITIES, STOP_TIMES, MIXED, QUOTED, TEXT_COUNT };
+
+static const char *const TEXT_NAMES[TEXT_COUNT] = { "nfl.csv", "worldcitiespop.csv", "gtfs-mbta-stop-times.csv",
+                                                    "mixed", "quoted" };
+
+/** The words of the texts made here. */
+static const Str WORDS[] = { "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa" };
+
+/** The texts, which use_text reads or makes once per process, and which live as long as it. */
+static Str texts[TEXT_COUNT];
+static String files[MIXED];
+
+/** The rows that std_write writes: their fields decoded, one after the other, and each row's count of them. */
+static List<Str> written_fields;
+static List<size_t> written_counts;
+static Builder decoded;
+static Builder written;
+
+/** A file without a name that holds the text of std_read_file. */
+static io::Fd file;
+static char file_buffer[BUFFER];
+
+/** Appends `count` random words with spaces between them. */
+static void append_words(Builder *out, Rng *rng, uint64_t count) {
+    for (uint64_t i = 0; i < count; i++) {
+        out.append(i == 0 ? "" : " ");
+        out.append(WORDS[rng.below(sizeof(WORDS) / sizeof(WORDS[0]))]);
+    }
+}
+
+/**
+ * Makes MADE_SIZE bytes of rows. In `mixed`, six columns of numbers, dates and words, the fifth is quoted in a fifth of
+ * the rows, and half of those hold a `""`. In `quoted`, all five columns are, and the third holds a `""` in a tenth.
+ */
+static Str make_text(Builder *out, bool all_quoted) {
+    Rng rng = Rng::make(2026);
+    Str quote = all_quoted ? "\"" : "";
+    out.append(all_quoted ? "\"id\",\"name\",\"city\",\"note\",\"when\"\n" : "id,name,price,city,note,when\n");
+
+    for (uint64_t id = 0; out.len() < MADE_SIZE; id++) {
+        bool special = rng.below(all_quoted ? 10 : 5) == 0;
+        out.append(quote);
+        out.append_uint(id);
+        out.append(all_quoted ? "\",\"" : ",");
+        append_words(out, &rng, 1);
+
+        if (!all_quoted) {
+            out.append(",");
+            out.append_double((double)rng.below(10000) / 100);
+        }
+
+        out.append(all_quoted ? "\",\"" : ",");
+        append_words(out, &rng, 1);
+        out.append(all_quoted && special ? " \"\"new\"\"" : "");
+        out.append(all_quoted ? "\",\"" : special ? ",\"" : ",");
+        append_words(out, &rng, 1 + rng.below(all_quoted ? 10 : 5));
+        out.append(!all_quoted && special ? rng.below(2) == 0 ? ", more\"" : ", \"\"quoted\"\" text\"" : "");
+        out.append(all_quoted ? "\",\"2026-12-" : ",2026-12-");
+        out.append_uint(1 + rng.below(31));
+        out.append(quote);
+        out.append("\n");
+    }
+
+    test::succeeded(out.error());
+
+    return out.as_str();
+}
+
+/** Reads and makes the texts, once per process, and points inputs' text at one of them. */
+static void use_text(int k) {
+    if (texts[QUOTED].len == 0) {
+        const char *dir = getenv("CSV_DIR");
+
+        if (dir == nullptr) {
+            test::skip("CSV_DIR is not set; make bench-compare sets it to what make bench-deps fetched");
+        }
+
+        for (int i = 0; i < MIXED; i++) {
+            Builder path = {};
+            defer path.free();
+            path.append(dir.to_str());
+            path.append_byte('/');
+            path.append(TEXT_NAMES[i].to_str());
+            String text, Error e = fs::read_file(path.as_str());    // kept for the process's life
+            test::succeeded(e);
+            files[i] = text;
+            texts[i] = files[i].as_str();
+        }
+
+        static Builder made[2];
+        texts[MIXED] = make_text(&made[0], .all_quoted = false);
+        texts[QUOTED] = make_text(&made[1], .all_quoted = true);
+        keep_freed_memory();    // zsv allocates its parser for each pass
+    }
+
+    harness::inputs.text = texts[k].data;
+    harness::inputs.text_len = texts[k].len;
+}
+
+/** The rows of a reader; what foreign.h's read loops count, with the fields' bytes as they stand in the text. */
+static inline void count_rows(Reader *r, uint64_t *counts, size_t *bytes) {
+    *counts = 0;
+    *bytes = 0;
+
+    while (r.next_row()) {
+        *counts += CSV_ROW + r.row.len;
+
+        for (size_t i = 0; i < r.row.len; i++) {
+            *bytes += r.row.data[i].raw.len;
+        }
+    }
+}
+
+/** next_row() to the end of in's text, n times. */
+static void std_read(Inputs *in, size_t n) {
+    Field fields[MOST_FIELDS];
+    uint64_t counts = 0;
+    size_t bytes = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        Reader r = Reader::over((Str){ in.text, in.text_len }, fields, .uneven = true);
+        count_rows(&r, &counts, &bytes);
+        bench::keep(&bytes);
+    }
+
+    in.result = counts;
+    in.out_len = bytes;
+}
+
+/** The same from the file, through a buffer of 64 KiB. */
+static void std_read_file(Inputs *in, size_t n) {
+    Field fields[MOST_FIELDS];
+    uint64_t counts = 0;
+    size_t bytes = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        unistd::lseek(file.raw(), 0, SEEK_SET);
+        Reader r = Reader::from(file, file_buffer, fields, .uneven = true);
+        count_rows(&r, &counts, &bytes);
+        bench::keep(&bytes);
+    }
+
+    in.result = counts;
+    in.out_len = bytes;
+}
+
+/** The counts, with the bytes of the fields decoded, as Rust's csv gives them. */
+static void std_read_decoded(Inputs *in, size_t n) {
+    (void)n;
+    Field fields[MOST_FIELDS];
+    Reader r = Reader::over((Str){ in.text, in.text_len }, fields, .uneven = true);
+    in.result = 0;
+    decoded.clear();
+
+    while (r.next_row()) {
+        in.result += CSV_ROW + r.row.len;
+
+        for (size_t i = 0; i < r.row.len; i++) {
+            r.row[i].append_to(&decoded);
+        }
+    }
+
+    in.out_len = decoded.len();
+}
+
+/** The sum of two columns of numbers, n times. */
+static void std_numbers(Inputs *in, size_t n) {
+    Field fields[MOST_FIELDS];
+    double sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        Reader r = Reader::over((Str){ in.text, in.text_len }, fields);
+        sum = 0;
+        r.next_row();    // the header
+
+        while (r.next_row()) {
+            sum += r.double_at(CSV_NUMBERS);
+            sum += r.double_at(CSV_NUMBERS + 1);
+        }
+
+        sum = r.finish().failed() ? 0 : sum;
+        bench::keep(&sum);
+    }
+
+    memcpy(&in.result, &sum, sizeof(sum));
+}
+
+/** write_row of every row of written_fields into a cleared builder, n times; the last text's length. */
+static void std_write(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        written.clear();
+        Writer w = Writer::over(&written);
+        const Str *fields = written_fields.as_slice().data;
+
+        for (size_t k = 0; k < written_counts.len(); k++) {
+            size_t count = written_counts[k];
+            w.write_row((Slice<const Str>){ fields, count });
+            fields += count;
+        }
+
+        bench::keep(&written);
+    }
+
+    in.result = written.len();
+}
+
+/** Reads in's text into written_fields and written_counts, and into the contender's rows at in's map. */
+static void prepare_writing(Inputs *in) {
+    Field fields[MOST_FIELDS];
+    decoded.clear();
+    decoded.reserve(in.text_len);    // so that it never moves, and the fields may point into it
+    test::succeeded(decoded.error());
+    written_fields.clear();
+    written_counts.clear();
+    Reader r = Reader::over((Str){ in.text, in.text_len }, fields, .uneven = true);
+
+    while (r.next_row()) {
+        test::succeeded(written_counts.push(r.row.len));
+
+        for (size_t i = 0; i < r.row.len; i++) {
+            size_t start = decoded.len();
+            r.row[i].append_to(&decoded);
+            test::succeeded(written_fields.push(decoded.as_str().slice_from(start)));
+        }
+    }
+
+    test::succeeded(r.finish());
+    in.map = rust_csv_new(in);
+}
+
+/** Puts in's text into file, whose name goes away at once. */
+static void prepare_file(const Inputs *in) {
+    io::Fd made, String path, Error e = fs::make_temp_file("csv-compare-");
+    defer path.free();
+    test::succeeded(e);
+    test::succeeded(fs::remove(path.as_str()));
+    test::succeeded(made.write((Str){ in.text, in.text_len }));
+    file = made;
+}
+
+/** The name of a work on text k, such as `csv read, nfl.csv`. */
+static const char *work_name(Builder *name, const char *work, int k) {
+    name.clear();
+    name.append(work.to_str());
+    name.append(", ");
+    name.append(TEXT_NAMES[k].to_str());
+    name.append_byte('\0');
+
+    return name.as_str().data;
+}
+
+[[bench]] void reads_csv() {
+    harness::prepare();
+    Builder name = {};
+    defer name.free();
+
+    for (int k = 0; k < TEXT_COUNT; k++) {
+        use_text(k);
+        const char *work = work_name(&name, "csv read", k);
+        harness::measure(work, std_read, "zsv, fast engine (C)", zsv_csv_read);
+        harness::measure(work, std_read, "csv (Rust)", rust_csv_read);
+    }
+
+    use_text(CITIES);
+    harness::measure("csv two columns of numbers, worldcitiespop.csv", std_numbers, "csv (Rust)", rust_csv_numbers);
+}
+
+[[bench]] void reads_csv_from_a_file() {
+    harness::prepare();
+    Builder name = {};
+    defer name.free();
+
+    for (int k = 0; k < TEXT_COUNT; k++) {
+        use_text(k);
+        prepare_file(&harness::inputs);
+        harness::measure(work_name(&name, "csv::Reader::from, 64 KiB", k), std_read_file, "Reader::over (std)",
+                         std_read);
+        test::succeeded(file.close());
+    }
+}
+
+[[bench]] void writes_csv() {
+    harness::prepare();
+    Builder name = {};
+    defer name.free();
+
+    for (int k = 0; k < TEXT_COUNT; k++) {
+        use_text(k);
+        prepare_writing(&harness::inputs);
+        harness::measure(work_name(&name, "csv write", k), std_write, "csv (Rust)", rust_csv_write);
+        rust_csv_free(harness::inputs.map);
+    }
+}
+
+[[test]] void reads_csv_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+
+    for (int k = 0; k < TEXT_COUNT; k++) {
+        use_text(k);
+        harness::run(std_read_decoded, 1);
+        uint64_t counts = in.result;
+        size_t bytes = in.out_len;
+        test::check(counts > CSV_ROW && bytes > 0);
+        harness::run(rust_csv_read, 2);
+        test::checkf(in.result == counts && in.out_len == bytes, "%s: csv reads otherwise", TEXT_NAMES[k]);
+        harness::run(zsv_csv_read, 2);    // its bytes are another count: it keeps quotes where a field has a `""`
+        test::checkf(in.result == counts && in.out_len >= bytes, "%s: zsv reads otherwise", TEXT_NAMES[k]);
+        harness::run(std_read, 2);
+        size_t raw = in.out_len;
+        test::check(in.result == counts && raw >= bytes);
+        prepare_file(in);
+        harness::run(std_read_file, 2);
+        test::check(in.result == counts && in.out_len == raw);
+        test::succeeded(file.close());
+    }
+
+    use_text(CITIES);
+    harness::run(std_numbers, 2);
+    uint64_t sum = in.result;
+    harness::run(rust_csv_numbers, 2);
+    test::check(sum != 0 && in.result == sum);
+}
+
+[[test]] void writes_csv_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+
+    for (int k = 0; k < TEXT_COUNT; k++) {
+        use_text(k);
+        prepare_writing(in);
+        harness::run(std_write, 2);
+        test::check(in.result == written.len());
+        harness::run(rust_csv_write, 2);
+        Str theirs = { rust_csv_written(in.map), (size_t)in.result };
+        test::checkf(written.as_str() == theirs, "%s: csv writes otherwise", TEXT_NAMES[k]);
+        rust_csv_free(in.map);
+    }
+}
