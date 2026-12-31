@@ -7,15 +7,18 @@
 import std::error { Error, DUPLICATE_KEY, INVALID_SYNTAX, INVALID_TIME, OUT_OF_MEMORY, OUT_OF_RANGE, STD, TOO_DEEP,
                      WRONG_TYPE };
 import std::fmt;
+import std::fs;
+import std::io;
+import std::json::tree;
 import std::mem { Allocator };
 import std::mem::arena { Arena };
-import std::string { Str, Builder };
+import std::string { Str, String, Builder };
 import std::test;
 import std::time { DateTime, Time };
 import std::toml { Document, Kind, Member, Value };
 import std::types;
 import std::libc::math { isnan, signbit };
-import std::libc::stdlib { free, malloc };
+import std::libc::stdlib { free, getenv, malloc };
 import std::libc::string as cstring { memcpy, memset };    // `as`, since std::string binds `string`
 import toml::cases { Slice };
 
@@ -872,4 +875,167 @@ static void check_any(Str text) {
 
         free(copy);
     }
+}
+
+/** Whether a value equals the text of a scalar of toml-test's type `type`, a number after it is parsed. */
+static bool is_scalar(const Value *value, Str type, Str text) {
+    if (type == "string") {
+        Str got, Error e = value.as_str();
+
+        return !e.failed() && value.kind() == toml::STRING && got == text;
+    }
+
+    if (type == "integer") {
+        int64_t got, Error e = value.as_int();
+        int64_t expected, Error e2 = fmt::parse_int(text);
+
+        return !e.failed() && !e2.failed() && got == expected;
+    }
+
+    if (type == "bool") {
+        bool got, Error e = value.as_bool();
+
+        return !e.failed() && got == (text == "true");
+    }
+
+    if (type == "float") {
+        double got, Error e = value.as_double();
+        bool negative = text.starts_with("-");
+        Str word = text.slice_from(negative || text.starts_with("+"));
+
+        if (e.failed() || value.kind() != toml::FLOAT || word == "nan") {
+            return !e.failed() && isnan(got);
+        }
+
+        double expected, _ = fmt::parse_double(word);
+        expected = word == "inf" ? (double)INFINITY : expected;
+
+        return got == (negative ? -expected : expected);
+    }
+
+    // The four kinds of dates, whose text is TOML too.
+    Builder line = {};
+    defer line.free();
+    line.append("a=");
+    line.append(text);
+    Document doc, Error e = Document::parse(line.as_str());
+    defer doc.free();
+    const Value *expected = doc.root()?.get("a");
+
+    if (e.failed() || value.kind() != expected.kind()) {
+        return false;
+    }
+
+    // One of the two reads gives the zero fields, for both alike.
+    DateTime moment, _ = value.as_date_time();
+    DateTime expected_moment, _ = expected.as_date_time();
+    DateTime local, _ = value.as_local();
+    DateTime expected_local, _ = expected.as_local();
+
+    Str name = value.kind() == toml::OFFSET_DATE_TIME ? "datetime"
+               : value.kind() == toml::LOCAL_DATE_TIME ? "datetime-local"
+               : value.kind() == toml::LOCAL_DATE ? "date-local"
+                                                  : "time-local";
+
+    return type == name && same_fields(moment, expected_moment) && same_fields(local, expected_local);
+}
+
+/** Whether a value is what a `.json` file of toml-test says, where `{"type": …, "value": …}` stands for a scalar. */
+static bool is_as_expected(const Value *value, const tree::Value *expected) {
+    if (expected.kind() == tree::ARRAY) {
+        bool same = value.kind() == toml::ARRAY && value.len() == expected.len();
+        auto items = value.items();
+        auto walk = expected.items();
+
+        for (const tree::Value *item = walk.next(); same && item != nullptr; item = walk.next()) {
+            same = is_as_expected(items.next(), item);
+        }
+
+        return same;
+    }
+
+    const tree::Value *type_of = expected.get("type");
+
+    if (type_of != nullptr && type_of.kind() == tree::STRING) {
+        Str type, _ = type_of.as_str();
+        Str text, _ = expected.get("value").as_str();
+
+        return is_scalar(value, type, text);
+    }
+
+    bool same = value.kind() == toml::TABLE && value.len() == expected.len();
+    auto walk = expected.members();
+
+    for (const tree::Member *m = walk.next(); same && m != nullptr; m = walk.next()) {
+        Str key, _ = m.key.as_str();
+        const Value *member = value.get(key);
+        same = member != nullptr && is_as_expected(member, &m.value);
+    }
+
+    return same;
+}
+
+/** The text of a file of toml-test, `name` without its last `drop` bytes and with `ending` in their place. */
+static String read_suite_file(Str directory, Str name, size_t drop, Str ending) {
+    Builder path = {};
+    defer path.free();
+    path.append(directory);
+    path.append_byte('/');
+    path.append(name.slice(0, name.len - drop));
+    path.append(ending);
+    String text, Error e = fs::read_file(path.as_str());
+    test::checkf(!e.failed(), "%.*s: %s", (int)path.len(), path.as_str().data, e.message());
+
+    return text;
+}
+
+// Checks std::toml against a clone of toml-test, whose list of files names those for TOML 1.1: one under valid/ must
+// give what the .json file beside it says, and one under invalid/ must be refused. TOML_TEST_SUITE names the clone's
+// tests/ directory.
+[[bench]] void toml_test_suite() {
+    const char *path = getenv("TOML_TEST_SUITE");
+
+    if (path == nullptr) {
+        io::printf("toml_test_suite: TOML_TEST_SUITE names no directory, so nothing is checked\n");
+
+        return;
+    }
+
+    Str directory = path.to_str();
+    String list = read_suite_file(directory, "files-toml-1.1.0", 0, "");
+    defer list.free();
+    size_t accepted = 0;
+    size_t refused = 0;
+    size_t wrong = 0;
+
+    for (Str rest = list.as_str(); rest.len > 0;) {
+        Str name, Str after, bool _ = rest.cut("\n");
+        rest = after;
+
+        if (!name.ends_with(".toml")) {
+            continue;
+        }
+
+        String text = read_suite_file(directory, name, 0, "");
+        defer text.free();
+        Document doc, Error e = Document::parse(text.as_str());
+        defer doc.free();
+        accepted += !e.failed();
+        refused += e.failed();
+        bool right = e.failed() == name.starts_with("invalid/");
+
+        if (right && !e.failed()) {
+            String json = read_suite_file(directory, name, 5, ".json");    // 5: the bytes of `.toml`
+            defer json.free();
+            tree::Document expected, Error e2 = tree::Document::parse(json.as_str());
+            defer expected.free();
+            test::succeeded(e2);
+            right = is_as_expected(doc.root(), expected.root());
+        }
+
+        wrong += !right;
+        test::checkf(right, "%.*s: %s at %zu", (int)name.len, name.data, e.message(), doc.offset);
+    }
+
+    io::printf("toml_test_suite: %zu accepted, %zu refused, %zu wrong\n", accepted, refused, wrong);
 }
