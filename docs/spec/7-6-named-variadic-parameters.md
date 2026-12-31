@@ -87,6 +87,35 @@ io::printf("%d\n", 1, 2);                         // error: no conversion uses t
 - **Type parameters:** where the type of an argument depends on a type parameter, each copy is checked with its own types (8.4), so a generic function that nothing calls reports nothing.
 - **Types Cove cannot tell:** an argument of such a type (2.4) is the C compiler's to check, with a warning that says so. The other arguments of the call are checked as in any call. A bit-field of a type wider than `int` is such an argument, since its width decides whether C promotes it to `int`. In a call that each copy checks, Cove gives no warning.
 
+### Functions that pass a format on
+
+Without `gnu::format`, Cove does not check the calls of a function that passes its format on. Cove warns about such a function, names the attribute to write, and notes the call that passes the format on:
+
+```text
+main.cove:4:6: warning: Cove does not check calls of 'warn' against 'format', which it passes on with its arguments as the format of 'io::printf'; declare it '[[gnu::format(printf, 1, 2)]]' (spec 7.6)
+main.cove:5:15: note: the format is passed on here
+```
+
+The warning is given where all of these hold:
+
+- The body has a call of a function with a `printf` or `scanf` format, and passes that function a `va_list`. The `va_list` is the last argument. The callee is a Cove function with `gnu::format`, or a C function that clang knows to take a format, as `vprintf`, whose last parameter is the `va_list` and the one before it the format.
+- The call's format is a parameter of the function, passed by its name.
+- The body does not change that parameter, and has no macro that names or may change it. Cove does not see a macro that pastes the name of the parameter or of a `va_list` together with `##`.
+- The body uses its `va_list`s only in calls that pass them on with this format, in `va_start`, `va_copy` and `va_end`, and in a cast to `void`. Any other use, as by `va_arg`, by `&`, or by a call with another format, may read arguments that this format does not describe. So may a macro that stands for `va_arg` or `va_start` under another name.
+- For a trait's function, every impl that passes its format on needs the same attribute, and every other impl leaves its arguments alone, as one with an empty body does.
+
+The third number of the attribute depends on the function:
+
+| The function's arguments | Third number |
+| --- | --- |
+| `...args`, or `...` with `va_start` | the number of the first variable argument |
+| a parameter of type `va_list` | 0 |
+| both, and it passes on the parameter | no warning |
+
+- **Traits:** calls of a trait's function are checked by the trait's declaration, so the warning stands there, and the attribute goes there. An attribute on the impl's function alone checks no call.
+- **Wrappers of wrappers:** a function that passes its format on to a function of this kind is told once that one has the attribute. A call of the function itself, or of the trait's own function by an impl, counts as if it had the attribute already.
+- **Calls that stay unchecked:** if a function's callers may pass a text that is no format, copy the parameter to a variable, `const char *text = format;`, and pass that on. Cove then gives no warning.
+
 ### A `Str` under `%s`
 
 In a known format of `printf`'s kind, `%s` takes a `Str` of `std::string` and a value of any other string type (8.8), such as a `String`, a `std::text::utf8::Utf8` or a type of your own that implements `AsStr`. The value goes as its `Str` view, as it does to a parameter declared `Str` (7.7).
@@ -105,7 +134,7 @@ These arguments are evaluated first, from left to right, each once, and then the
 | `%ls`, `%d` | | an error: they take a `wchar_t *` and an `int` |
 
 - **A precision** is the most bytes to print, as for a C string, and may cut a UTF-8 character in two. One that does not fit an `int` cuts nothing.
-- **Where:** the value is one of the arguments of the callee's `...`, and the call is in a function body. Anywhere else it is an error, as it is under a `scanf` format and under a format that is not known. A call that Cove does not check, as one through a function pointer or of a function without `gnu::format`, passes the struct as it is, which `%s` prints wrongly.
+- **Where:** the value is one of the arguments of the callee's `...`, and the call is in a function body. Anywhere else it is an error, as it is under a `scanf` format and under a format that is not known. A call that Cove does not check, as one through a function pointer or of a function without `gnu::format`, passes the struct as it is, which `%s` prints wrongly. Cove warns about most such functions, as above.
 - **The conversion stands whole in one literal,** and is itself written without an escape: `"%-10" "s"` and `"\x25s"` with a `Str` or a `String` are errors.
 - **Other string types:** the value becomes `x.as_str()`, a call of the `as_str` of its impl of `AsStr`. The impl must be in scope as a method's (3.5), or the argument is the error it is for a `Str` parameter.
 - **Numbers and pointers** keep their C meaning under every conversion, also where their type implements `AsStr`: `%s` prints a `const char *` as a C string and is an error for a `long`. A pointer to a string type is an error; write `*p`.

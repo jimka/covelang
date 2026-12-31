@@ -15,6 +15,8 @@ Changes on `main` that are in no release yet. This website describes `main`. [Al
 
 - A `List`, a `SmallList`, a `Heap` and an arena's `Builder` pass to a `Slice` parameter [as their elements](rationale/arrays-as-slices.md): `sort::sort(list)`. A type of your own does with an impl of `std::slice`'s `AsSlice` or `AsSliceMut`. `x[a:b]` works on each of them too: `heap[0:3]`.
 
+- Cove warns about a function that passes its format and its arguments on to a `printf` or `scanf` function without declaring [`gnu::format`](spec/7-6-named-variadic-parameters.md#functions-that-pass-a-format-on), as Cove does not check its calls then. The warning names the attribute, and the editor inserts it. A build with `-Werror` fails until you write it.
+
 ### New in the standard library
 
 - [`std::encoding`](std/encoding.md) writes bytes as hexadecimal, URL text and base64, and reads them back. `std::error` gets the codes `INVALID_HEX` and `INVALID_ESCAPE`. `std::text::simdutf` now takes its `Base64` from there, and code that uses `simdutf::Base64` stays as it is.
