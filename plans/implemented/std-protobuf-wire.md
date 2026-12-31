@@ -150,7 +150,7 @@ The bytes alone do not say that these are wrong, so the module's doc comment and
 - **The inside of a `LEN` field that the program neither enters nor takes.** It may be a text, a message or a run. Only its length is checked.
 - **The values of a packed run that the program does not ask for.**
 - **UTF-8 in `take_bytes`.** A program that wants a text calls `take_string`.
-- **Anything a schema would say:** missing required fields, unknown enum values, a field given twice. For a field that is not repeated the last one counts, which an assignment in the loop does by itself.
+- **Anything a schema would say:** missing required fields, unknown enum values, a field given twice. For a number, a string or bytes that is not repeated the last one counts, which an assignment in the loop does by itself. A nested message is merged with the one before it.
 
 ### Streams of messages
 
@@ -668,3 +668,26 @@ Write all prose by [WRITING.md](../WRITING.md).
 [^measured]: On a Ryzen 9 7900 with clang 20 at `-O2`, whole-program optimization, no asserts, each work alone, the best of 600 rounds, on 2026-12-31. `bench/compare` interleaves the two sides, which made both slower in a trial, so its figures may be lower.
     A reader with a separate value for each nested message, without levels, was 7 to 14% faster. That is too little to leave the convention, and a loop left early would then need care from the program.
     The prototype agreed with the judge on all texts, also under ASan and UBSan. If it still exists, it is in `/tmp/claude-1000/s/748794610763/scratchpad/plan-protobuf/p`: `source/fin/` and its tests. The plan does not depend on it.
+
+
+---
+
+## Implementation Notes
+
+- **The targets hold.** Against protozero, by `bench/compare` with the default flags over seven rounds: reading `items` 1.26 to 1.31 times as fast and the tile 1.52 to 1.55, where 1 was wanted; writing 2.2 to 3.0, where 2 was; copying 1.67 to 1.74, where 1.2 was. Reading one item alone is at 0.67 to 0.73, which had no target. `.agents/ssot/protobuf.md` has the table.
+- **`docs/performance/results.md` is unchanged.** The full `make bench-compare` and the full `make test` are the coordinator's, as this run's rules say.
+- **`std::json` after the move** of its test for ASCII: writing its four documents took 0.2% and 0.3% less, 1.8% more and 2.3% less time, within the 3% allowed.
+- **The size.** `lib/` grows by 621 lines of code net, of 720 allowed, and 2,594 in all, of 3,100 allowed. Nothing under `src/` changes.
+- **The sketch of generated code** from the plan's prototype compiles against the finished modules without a change of their API, and passes its test. On `items`, its `switch` over whole tags takes 27 µs, `Reader` 57 µs and protozero 70 µs, in the prototype's own timing program.
+- **What differs from the snippets above,** none in what a caller sees:
+    - `_read` and `item` share one function, `_number`, for a varint or a fixed number. The snippets had the code twice.
+    - `item` asserts that its type is one of the three that can be packed, and sets `type` for every value of a run.
+    - `cut_delimited` accepts a stream without data.
+    - `end_message` and `end_packed` share `_end_body`. Ending a run with `end_message` fails an `assert`, as does `begin_group` in a run.
+- **After a failure inside a message,** `end_message` appends nothing, but may still fill in the length of a body that fit. The plan's own snippet does so, though its rules say that nothing is written. The builder has failed by then, and `finish()` says so.
+- **Calls of the writer in a wrong order.** The table above lets some leave wrong bytes without asserts. They now all fail the builder with `INVALID_SYNTAX`, as the coordinator asked afterwards: `finish` with one open, any `end_` function for another kind or for none, `begin_delimited` inside a message, and anything but numbers in a packed run. An open run has a mark in `_open`, as a group has, and an `end_` function takes its own mark away, so that any other is found by the check for long bodies. A single field for what is open innermost, in place of the flag `_packed`, was tried: writing `items` took 82 µs instead of 48, since the compiler no longer knew when a field needs a tag. With the flag, writing took 45 µs where it took 46 before, and copying the tile 2.00 ms where it took 2.01, the middle of six rounds. The tests of the mistakes cover each case, and eleven of them failed before.
+- **A cleared builder** is found by `end_message` only while it holds fewer bytes than the message's start. The guide says so, and `.agents/ssot/protobuf.md` lists the gap.
+- **The assert that a text lies outside the builder's memory** follows `std::csv` and `std::xml`, as the plan says. With `std::json`, that makes four copies. One method of `Builder` could replace them, which is a change to modules outside this plan.
+- **A field given twice.** The plan first said that the last one counts for every field. The audit found that nested messages are merged, and the sentence above is corrected.
+- **The audit** found nothing blocking in its first round. It corrected seven texts and one comment, on a level that is no longer open. The test `a_loop_that_has_ended_stays_ended` now covers that case.
+- **Not done by hand:** the hover on `Reader` in VS Code. The API reference, which shows the same text, was read instead.

@@ -30,6 +30,7 @@ Each table shows how C handles text, memory and collections, beside the Cove for
 | tomlc99's `toml_parse` and `toml_int_in`, or tomlc17's `toml_parse` and `toml_seek` | `Document::parse(text)`, then `doc.root()?.find("server.port")` and `as_int()`, with `import std::toml { Document };` | [TOML](../rationale/toml.md) |
 | inih's `ini_parse` with a handler, or `GetPrivateProfileString` | `while (r.next() != ini::END)` over an `ini::Reader`, whose `r.section`, `r.name` and `r.value` are the entry, with `import std::ini;` | [INI](../rationale/ini.md) |
 | expat's handlers, or libxml2's `xmlTextReaderRead` and `xmlTextReaderConstName` | `while (r.child(1))` over an `xml::Reader`, whose `r.name` is the element's name; `r.next()` gives every step, with `import std::xml;` | [XML](../rationale/xml.md) |
+| nanopb's `pb_decode_tag` and `pb_decode_varint`, or a hand-written loop over the bytes | `while (r.field(0))` over a `protobuf::Reader`, whose `r.number` is the field and `r.take_int32()` its value, with `import std::protobuf;` | [Protocol Buffers](../rationale/protobuf.md) |
 | A pointer and `strlen("…")`, or a macro using `sizeof("…") - 1` | `"…"` where a `Str` is wanted, with `import std::string;` | [String literals as Str](../rationale/string-literals-as-str.md) |
 
 ## Errors and memory

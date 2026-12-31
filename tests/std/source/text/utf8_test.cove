@@ -294,3 +294,32 @@ static void bench_validate(const char *name, texts::Script script) {
     test::expect_abort("utf8_test.cove:295: the buffer has length 3 and needs at least 4");
     (void)utf8::encode('a', out[5:]);
 }
+
+// Texts of 0 to 40 bytes, past five of is_valid's words, with a two-byte character or half of one at each place.
+[[test]] void is_valid_finds_a_wrong_byte_at_every_place() {
+    test::check(utf8::is_valid((Str){}));
+    char text[40];
+
+    for (size_t i = 0; i < sizeof(text); i++) {
+        text[i] = 'a';
+    }
+
+    for (size_t len = 0; len <= sizeof(text); len++) {
+        test::check(utf8::is_valid((Str){ text, len }));
+
+        for (size_t at = 0; at < len; at++) {
+            text[at] = '\xA9';
+            test::checkf(!utf8::is_valid((Str){ text, len }), "a lone A9 at %zu of %zu", at, len);
+            text[at] = '\xC3';
+            test::checkf(!utf8::is_valid((Str){ text, len }), "a lone C3 at %zu of %zu", at, len);
+
+            if (at + 1 < len) {
+                text[at + 1] = '\xA9';    // C3 A9 is `é`
+                test::checkf(utf8::is_valid((Str){ text, len }), "C3 A9 at %zu of %zu", at, len);
+                text[at + 1] = 'a';
+            }
+
+            text[at] = 'a';
+        }
+    }
+}

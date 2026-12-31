@@ -75,6 +75,8 @@ The guide is [std](../std/README.md).
 - [`std::posix::stat`](std/posix/stat.md)
 - [`std::posix::unistd`](std/posix/unistd.md)
 - [`std::posix::wait`](std/posix/wait.md)
+- [`std::protobuf`](std/protobuf.md)
+- [`std::protobuf::wire`](std/protobuf/wire.md)
 - [`std::random`](std/random.md)
 - [`std::set`](std/set.md)
 - [`std::slice`](std/slice.md)

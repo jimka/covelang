@@ -70,6 +70,9 @@ INI_DIR: pathlib.Path = pathlib.Path(os.environ.get("INI_DIR", ""))
 # any line of the texts.
 INIH_FLAGS: list[str] = ["-O2", "-DNDEBUG", "-DINI_ALLOW_MULTILINE=0", "-DINI_ALLOW_INLINE_COMMENTS=0",
                          "-DINI_USE_STACK=0", "-DINI_ALLOW_REALLOC=1", "-DINI_MAX_LINE=100000"]
+# The same for protozero and protobuf_test.cove's map tile.
+PROTOZERO_DIR: pathlib.Path = pathlib.Path(os.environ.get("PROTOZERO_DIR", ""))
+PROTOBUF_DIR: pathlib.Path = pathlib.Path(os.environ.get("PROTOBUF_DIR", ""))
 DIRECTXMATH_TAG: str = "oct2024"  # the release of the headers in cxx/third_party/DirectXMath
 GLM_VERSION: re.Pattern[str] = re.compile(r"#define GLM_VERSION_(MAJOR|MINOR|PATCH|REVISION) (\d+)")
 
@@ -155,7 +158,8 @@ def check_dependencies(cxx: str) -> None:
     for name, directory in (("yyjson", YYJSON_DIR), ("the JSON documents", JSON_DIR), ("zsv", ZSV_DIR),
                             ("the CSV files", CSV_DIR), ("tomlc17", TOMLC17_DIR),
                             ("the TOML documents", TOML_DIR), ("pugixml", PUGIXML_DIR),
-                            ("the XML documents", XML_DIR), ("inih", INIH_DIR), ("the INI files", INI_DIR)):
+                            ("the XML documents", XML_DIR), ("inih", INIH_DIR), ("the INI files", INI_DIR),
+                            ("protozero", PROTOZERO_DIR), ("the map tile", PROTOBUF_DIR)):
         if not (directory / "fetched").is_file():  # the stamp make bench-deps leaves once it has checked them
             stop(f"{name} not found in '{directory}'; run make bench-deps")
 
@@ -237,7 +241,8 @@ def build_foreign(flag_set: FlagSet, cxx: str, toolchain: str = "") -> None:
     math = [*CXX_FLAGS, *flag_set.cflags, "-DNDEBUG"]  # no asserts in the math libraries, as in Cove's release build
     objects = [str(foreign / name) for name in ("compare_cxx.o", "math_glm.o", "math_glm_simd.o", "math_dxm.o",
                                                 "json.o", "yyjson.o", "csv.o", "zsv.o", "toml.o", "tomlc17.o",
-                                                "xml.o", "pugixml.o", "ini.o", "inih.o")]
+                                                "xml.o", "pugixml.o", "ini.o", "inih.o",
+                                                "protobuf.o")]
     run([cxx, *CXX_FLAGS, *packages, *flag_set.cflags, "-c", "cxx/compare.cpp", "-o", objects[0]])
     run([cxx, *math, "-c", "cxx/math_glm.cpp", "-o", objects[1]])
     run([cxx, *math, *GLM_SIMD_FLAGS, "-c", "cxx/math_glm.cpp", "-o", objects[2]])
@@ -261,6 +266,8 @@ def build_foreign(flag_set: FlagSet, cxx: str, toolchain: str = "") -> None:
     include = f"-I{INIH_DIR}"
     run([cxx, *CXX_FLAGS, include, *flag_set.cflags, "-c", "cxx/ini.cpp", "-o", objects[12]])
     run([clang, "-std=c17", *INIH_FLAGS, *flag_set.cflags, "-c", str(INIH_DIR / "ini.c"), "-o", objects[13]])
+    run([cxx, *CXX_FLAGS, f"-I{PROTOZERO_DIR / 'include'}", *flag_set.cflags, "-c", "cxx/protobuf.cpp", "-o",
+         objects[14]])
     (foreign / "libcompare_cxx.a").unlink(missing_ok=True)
     run(["ar", "rcs", str(foreign / "libcompare_cxx.a"), *objects])
     target = HERE / "build" / (f"rust-{flag_set.name}" + ("-llvm20" if toolchain else ""))
@@ -417,6 +424,8 @@ def describe_setup(cxx: str, v3_line: str) -> str:
     yyjson = re.search(r'#define YYJSON_VERSION_STRING "(.+)"', header)
     pugixml = re.search(r"define PUGIXML_VERSION (\d+)", (PUGIXML_DIR / "src/pugixml.hpp").read_text())
     pugixml_version = f"{int(pugixml[1]) // 1000}.{int(pugixml[1]) % 1000 // 10}" if pugixml else "of no known version"
+    protozero = re.search(r'define PROTOZERO_VERSION_STRING "(.+)"',
+                          (PROTOZERO_DIR / "include/protozero/version.hpp").read_text())
     bullets = [
         f"Measured {datetime.date.today()} at commit {commit} on {cpu.split(': ', 1)[1]}, Linux "
         f"{platform.release()}.",
@@ -431,7 +440,8 @@ def describe_setup(cxx: str, v3_line: str) -> str:
         f"{RAPIDHASH_COMMIT[:8]}, yyjson {yyjson[1] if yyjson else 'of no known version'}, pugixml {pugixml_version}, "
         f"tomlc17 at {TOMLC17_DIR.name.removeprefix('tomlc17-')[:8]} and inih at "
         f"{INIH_DIR.name.removeprefix('inih-')[:8]} (all four compiled by clang at -O2 with the run's flags), "
-        f"expat {versions[6]} (Ubuntu's library), zsv at "
+        f"expat {versions[6]} (Ubuntu's library), protozero "
+        f"{protozero[1] if protozero else 'of no known version'} (headers), zsv at "
         f"{ZSV_DIR.name.removeprefix('zsv-')[:8]} (compiled by clang at -O3 with the run's flags); crates "
         + ", ".join(f"{name} {version}" for name, version in crates if name not in ("compare_rust", "cfg-if"))
         + ".",

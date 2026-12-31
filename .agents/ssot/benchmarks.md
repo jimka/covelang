@@ -51,3 +51,9 @@ Plan choices of plan `std-ini` (2026-12-31), open to change ([INI](ini.md)):
 - `bench/compare/source/ini_test.cove` compares reading every entry with inih, compiled at `-O2` with the options that give it std's default dialect. Both sides sum the lengths of names and values, for which inih's handler must call `strlen`.
 - `make bench-deps` fetches inih, `php.ini-development` and `vim.desktop` at pinned commits, and checks the files against `bench/compare/ini.sha256`.
 - The test file makes the two other texts, 4 MB each. No name in them holds a `:`, which inih always takes as a separator.
+
+Plan choices of plan `std-protobuf-wire` (2026-12-31), open to change ([Protocol Buffers](protobuf.md)):
+
+- `bench/compare/source/protobuf_test.cove` compares reading, writing and copying with protozero 1.8.2, which has no schema either. upb and prost read generated messages, so they wait for the runtime.
+- `make bench-deps` fetches protozero and one map tile at pinned commits, and checks the tile against `bench/compare/protobuf.sha256`. The tile's repository names no licence, so it is only fetched.
+- A test compares which damaged messages each side accepts, without groups, which protozero does not read.

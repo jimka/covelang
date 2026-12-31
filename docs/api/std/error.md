@@ -297,7 +297,7 @@ a text that ends inside a value; std's parsers give it
 TOO_DEEP = 18
 ```
 
-more nesting than the reader or writer allows; std::json, std::toml and std::xml give it
+too much nesting; std::json, std::toml, std::xml and std::protobuf give it
 
 [lib/std/error.cove:95](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L95)
 
@@ -317,7 +317,7 @@ a key, table, column or attribute that is there twice; std's parsers give it
 WRONG_TYPE = 20
 ```
 
-a value not of the type asked for; std::json, std::toml, std::xml and std::ini give it
+a value not of the type asked for; std's parsers but std::csv give it
 
 [lib/std/error.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L97)
 
@@ -357,7 +357,7 @@ a key or name that is not there, such as a column's; std::csv gives it
 MISMATCHED_TAG = 24
 ```
 
-an end tag that is not its start tag's; std::xml gives it
+an end tag that is not its start tag's; std::xml and std::protobuf give it
 
 [lib/std/error.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L101)
 
