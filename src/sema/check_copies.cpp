@@ -79,10 +79,11 @@ void Checker::list_copies() {
             if (std::string broken = broken_need(need, args);
                 !broken.empty() && (need.around == nullptr || lanes ||
                                     as_c_reads(nullptr, need.op.empty() ? "pointers" : need.op) == nullptr)) {
-                std::string does = need.assertion != nullptr ? "asserts"
-                                   : need.target == nullptr  ? "assigns"
-                                   : need.op.empty()         ? "converts"
-                                                             : "applies '" + need.op + "'";
+                std::string does = need.assertion != nullptr     ? "asserts"
+                                   : need.format.call != nullptr ? "formats its arguments"
+                                   : need.target == nullptr      ? "assigns"
+                                   : need.op.empty()             ? "converts"
+                                                                 : "applies '" + need.op + "'";
 
                 return BrokenNeed{need.loc, broken, does};
             }
@@ -105,6 +106,12 @@ std::string Checker::broken_need(const CopyNeed &need, const Substitution &subst
                    ? ""
                    : "fails a 'static_assert'" + (message != nullptr ? ", " + literal_text(*message) : "") +
                          " (spec 8.4)";
+    }
+
+    if (need.format.call != nullptr) {
+        auto findings = format_findings({need.format});
+
+        return findings.empty() ? "" : "has a call that does not fit its format: " + findings.front().second;
     }
 
     if (!need.op.empty()) {

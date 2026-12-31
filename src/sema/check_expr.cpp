@@ -895,7 +895,8 @@ void Checker::note_slice_type(const SemType *type, const SemType *element, const
  * parameter: a string literal becomes a `Str` (spec 7.7), a value of a string type its view where the callee declares
  * the parameter `Str` (view_as_str, spec 7.7), a value its key form for a parameter a `Key` bound names as one
  * (view_as_key, spec 7.7, 8.8), then an [[exact]] parameter of `declaration` takes no conversion (spec 7.13) and any
- * other goes to check_conversion. A callee of unknown type, such as a function-like macro, takes any.
+ * other goes to check_conversion. The arguments of a format wait for check_formats (note_format, spec 7.6). A callee of
+ * unknown type, such as a function-like macro, takes any.
  */
 void Checker::check_call_arguments(Expr *call, const SemType *function, size_t skipped, const Decl *declaration) {
     const SemType *pointer = _types.decayed(function);
@@ -1009,6 +1010,10 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
         } else {
             convert_value(args[i], params[at], args[i]->loc, true);
         }
+    }
+
+    if (!miscounted) {
+        note_format(call, *pointer->base, skipped, declaration);
     }
 }
 

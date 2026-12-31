@@ -1,0 +1,76 @@
+The known gaps of .agents/ssot/format-strings.md (tests/CLAUDE.md, Known gaps).
+
+== format-in-a-constant
+-- main.cove
+import std::io;
+
+constexpr char LINE[] = "%d\n";
+
+int main() {
+    io::printf(LINE, "text");
+    return 0;
+}
+$ cove check main.cove
+
+== format-through-a-macro
+-- log.h
+#include <stdio.h>
+#define LOG(...) printf(__VA_ARGS__)
+-- main.cove
+import c "log.h";
+
+int main() {
+    LOG("%d\n", "text");
+    return 0;
+}
+$ cove check main.cove
+
+== format-with-a-default
+-- main.cove
+[[gnu::format(printf, 1, 2)]] void show(const char *format, int x = 3) {
+    (void)format;
+    (void)x;
+}
+
+int main() {
+    show("%s");
+    return 0;
+}
+$ cove check main.cove
+
+== format-after-a-struct
+-- log.h
+struct point { int x; };
+int log_at(struct point p, const char *format, ...) __attribute__((format(printf, 2, 3)));
+-- main.cove
+import c "log.h";
+
+int main() {
+    struct point p = { 1 };
+    (void)log_at(p, "%s", 1);
+    return 0;
+}
+$ cove check main.cove
+
+== format-of-a-c-name-expression
+-- main.cove
+import std::io;
+
+int main() {
+    io::printf("%d", __LINE__ - 1);
+    return 0;
+}
+$ cove check main.cove
+main.cove:4:31: warning: Cove cannot tell the type of this operand, so only the C compiler checks the format: only the C compiler knows '__LINE__', which Cove passes to it as written (spec 2.4)
+
+== format-with-a-w-length
+-- main.cove
+import std::io;
+
+int main() {
+    io::printf("%w32d", 3);
+    return 0;
+}
+$ cove check main.cove
+main.cove:4:17: error: the C compiler does not take this format: invalid conversion specifier '3' (spec 7.6)
+[1]

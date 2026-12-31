@@ -737,6 +737,11 @@ bool check_types(Program &program) {
     checker.decide_enums(true);
     program.types.decide_enum = nullptr;
     close_written_names(program);  // which a copy's questions read (module_macros)
+
+    for (const auto &module : program.modules) {
+        checker.check_formats(*module);
+    }
+
     checker.list_copies();
     checker.check_method_names();
     checker.check_other_tags();

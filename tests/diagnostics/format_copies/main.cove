@@ -1,0 +1,63 @@
+// A format whose arguments depend on a type parameter is judged in each copy (spec 7.6, 8.4).
+import c "bits.h";
+import std::io;
+import std::string { Str };
+
+/** Right for an int only. */
+void show<T>(T x) {
+    io::printf("%d\n", x);
+}
+
+/** Its second argument is an int in every copy. */
+void at_line<T>(T x) {
+    io::printf("%d %s\n", x, __LINE__);
+}
+
+/** Its argument is a pointer whatever T is. */
+void place<T>(T *x) {
+    io::printf("%p\n", x);
+}
+
+/** Wrong for every T, as its argument depends on none. */
+void wrong<T>(T x, long n) {
+    (void)x;
+    io::printf("%d\n", n);
+}
+
+/** Wrong for a number, but nothing calls it. */
+void uncalled<T>(T x) {
+    io::printf("%d and %s\n", x, x);
+}
+
+/** Its second argument is one Cove cannot tell the type of, so only C judges it. */
+void mixed<T>(T x, struct bits *b) {
+    io::printf("%d %lu\n", x, b.wide);
+}
+
+struct Box<T> {
+    T value;
+}
+
+impl<T> Box<T> {
+    /** Right for a string. */
+    void print() {
+        io::printf("%s\n", self.value);
+    }
+}
+
+void of_str(Str s, char *text, struct bits *b) {
+    at_line(1);
+    mixed(1, b);
+    mixed(s, b);
+    show(1);
+    show(s);
+    place(&s);
+    Box<char *> named = { text };
+    named.print();
+    Box<float> number = { 1.0f };
+    number.print();
+}
+
+int main() {
+    return 0;
+}

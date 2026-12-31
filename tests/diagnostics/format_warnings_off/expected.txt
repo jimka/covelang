@@ -1,0 +1,2 @@
+main.cove:6:27: error: '%s' takes 'char *', but this argument has type 'int' (spec 7.6)
+main.cove:6:20: error: '%s' has no argument (spec 7.6)

@@ -1645,8 +1645,8 @@ int main() {
 }
 )cove"},
     {WordKind::CompilerAttribute, "gnu::format",
-     "`[[gnu::format(printf, f, a)]]` asks the C compiler to check a call's arguments from position `a` against "
-     "the format string of parameter `f`, as for `printf`.\n"
+     "`[[gnu::format(printf, f, a)]]` has Cove check a call's arguments from position `a` against the format "
+     "string of parameter `f`, as for `printf`: one that does not fit is an error.\n"
      "On a function with a named variadic parameter, `...args`, the variant that takes a `va_list` gets it with "
      "`a` as 0, the form for such a function.\n"
      "See: [spec 7.6](https://covelang.org/spec/7-6-named-variadic-parameters/).",
@@ -1660,7 +1660,7 @@ import std::libc::io;
 }
 
 int main() {
-    int width = printed_width("%d items", 12);    // "%s" with 12 warns
+    int width = printed_width("%d items", 12);    // "%s" with 12 is an error
 
     assert(width == 8);
 }

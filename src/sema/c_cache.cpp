@@ -334,6 +334,7 @@ void answer_fields(const auto &io, auto &answer) {
     io.list(answer.expansions, [&](auto &expansion) { io.line(expansion); });
     io.list(answer.errors, [&](auto &error) {
         io(error.line, error.column, error.warning);
+        io.list(error.ranges, [&](auto &range) { io(range); });
         io.line(error.text);
     });
     io.list(answer.declares, [&](auto &declared) {

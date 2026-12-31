@@ -42,15 +42,33 @@ constexpr unsigned ROLE_VIEWS = 3;
 /**
  * What a warnings question's parse passes libclang in place of `-w`: every warning off, the null-pointer warnings its
  * stand-ins would give among them, then the ones it reads: control reaching the end of the returns question's function
- * (CReader::returns), and an enum's values exceeding every integer type (Checker::decide_enum).
+ * (CReader::returns), and an enum's values exceeding every integer type (Checker::decide_enum). A pragma after the
+ * headers adds FORMAT_FLAGS (HeaderReader::ask).
  */
 constexpr std::array<const char *, 3> WARNING_FLAGS = {"-Wno-everything", "-Wreturn-type", "-Wenum-too-large"};
+
+/** clang 20's flags of the warnings, in the group `-Wformat`, that a call does not fit its format (spec 7.6). */
+constexpr std::array<std::string_view, 4> FORMAT_FLAGS = {
+    "-Wformat", "-Wformat-extra-args", "-Wformat-insufficient-args", "-Wformat-invalid-specifier"};
 
 /** clang 20's flags of the warnings that are errors in Cove, where a question asks for them (Checker::as_c_reads). */
 constexpr std::array<std::string_view, 9> STRICTER = {
     "-Wincompatible-pointer-types", "-Wincompatible-pointer-types-discards-qualifiers",
     "-Wincompatible-function-pointer-types", "-Wpointer-sign", "-Wint-conversion", "-Wcompare-distinct-pointer-types",
     "-Wpointer-integer-compare", "-Wpointer-type-mismatch", "-Wconditional-type-mismatch"};
+
+/** The ranges clang attaches to `diagnostic`, in presumed lines. */
+std::vector<TextRange> diagnostic_ranges(CXDiagnostic diagnostic) {
+    std::vector<TextRange> ranges(clang_getDiagnosticNumRanges(diagnostic));
+
+    for (unsigned i = 0; i < ranges.size(); i++) {
+        CXSourceRange range = clang_getDiagnosticRange(diagnostic, i);
+        clang_getPresumedLocation(clang_getRangeStart(range), nullptr, &ranges[i].line, &ranges[i].col);
+        clang_getPresumedLocation(clang_getRangeEnd(range), nullptr, &ranges[i].end_line, &ranges[i].end_col);
+    }
+
+    return ranges;
+}
 
 /** The text of clang 20's warning that control reaches the end of a function that returns a value (read_answer). */
 constexpr std::string_view FALLS_OFF = "non-void function does not return a value";
@@ -613,8 +631,8 @@ void UnitReader::read_declares(CXCursor block, bool untyped, MacroAnswer &answer
  * Read the errors of the question's parse: libclang's first error in the question, or a fatal error in any file, after
  * which clang reads no more, as in a header the question includes (CReader::name_question), and the first note libclang
  * attaches to that error (MacroAnswer::note). The warning FALLS_OFF, matched by its fixed text as read_roles matches
- * libclang 20's, sets `falls_off` at any severity and is no error; ENUM_TOO_LARGE, matched alike, and
- * STRICTER, by clang's flags, are problems as an error is.
+ * libclang 20's, sets `falls_off` at any severity and is no error; ENUM_TOO_LARGE, matched alike, and STRICTER and
+ * FORMAT_FLAGS, by clang's flags, are problems as an error is, the last with their ranges.
  */
 void UnitReader::read_errors(MacroAnswer &answer) {
     // clang_getNumDiagnostics builds the diagnostics again on each call when they hold notes, so it is called once.
@@ -640,7 +658,9 @@ void UnitReader::read_errors(MacroAnswer &answer) {
 
         // clang has no flag for `p < 3`, and one flag for a qualifier lost at any level, below the first left to clang.
         std::string flag = take(clang_getDiagnosticOption(diagnostic, nullptr));
-        bool wanted = text == ENUM_TOO_LARGE || text.starts_with("ordered comparison between pointer and integer") ||
+        bool format = std::ranges::find(FORMAT_FLAGS, flag) != FORMAT_FLAGS.end();
+        bool wanted = format || text == ENUM_TOO_LARGE ||
+                      text.starts_with("ordered comparison between pointer and integer") ||
                       (std::ranges::find(STRICTER, flag) != STRICTER.end() &&
                        !text.ends_with("discards qualifiers in nested pointer types"));
 
@@ -653,7 +673,8 @@ void UnitReader::read_errors(MacroAnswer &answer) {
 
             if (own) {
                 _error_lines.insert(line);
-                answer.errors.push_back({line + token - call, column, text, severity < CXDiagnostic_Error});
+                answer.errors.push_back({line + token - call, column, text, severity < CXDiagnostic_Error,
+                                         format ? diagnostic_ranges(diagnostic) : std::vector<TextRange>{}});
             }
         }
 
@@ -870,6 +891,8 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const CQuestion &ques
             source += "#pragma clang diagnostic warning \"" + std::string(flag) + "\"\n";
         });
     }
+
+    source += question.warnings == CWarnings::Some ? "#pragma clang diagnostic warning \"-Wformat\"\n" : "";
 
     source += "#line 1 \"" + std::string(QUESTION_FILE) + "\"\n" + question.text;
 

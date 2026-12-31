@@ -1,0 +1,157 @@
+// The arguments of a call against its printf-style format (spec 7.6): each mismatch, unused argument and missing one is
+// an error at its place, however the call reaches the format.
+import c "enums.h";
+import c "inttypes.h";
+import c "lanes.h";
+import c "stdio.h";
+import c "syslog.h";
+import c "unistd.h";
+import std::fmt;    // Builder::printf
+import std::io;
+import std::libc::stdint { int64_t, uint64_t };
+import std::string { Builder, Str };
+
+enum Color { RED, GREEN };
+
+struct Log {
+    int lines;
+}
+
+trait Adder {
+    [[gnu::format(printf, 3, 4)]] void add(int level, const char *format, ...);
+}
+
+impl Adder for Log {
+    /** Its hidden self is parameter 1 of gnu::format. */
+    [[gnu::format(printf, 3, 4)]] void add(int level, const char *format, ...args) {
+        self.lines += level;
+        vprintf(format, args);
+    }
+}
+
+[[gnu::format(scanf, 1, 2)]] int scan(const char *format, ...args) {
+    return vscanf(format, args);
+}
+
+[[__gnu__::__format__(__printf__, 2, 3)]] void tagged(const char *tag, const char *format, ...args) {
+    printf("%s: ", tag);
+    vprintf(format, args);
+}
+
+[[gnu::format(printf, 1, 2)]] void forward(const char *format, ...args) {
+    tagged("ok", format, ...args);
+    tagged("bad", "%q", ...args);
+    tagged("fine", "%d\n", ...args);
+}
+
+/** Every mismatch, through one function. */
+void mismatches(size_t n, int i, Str s, char *v, const char *f, float<4> lanes, union both u) {
+    io::printf("%d", n);
+    io::printf("%s", s);
+    io::printf("%.*s", n, v);
+    io::printf("%*d", s, i);
+    io::printf("%s %d", v);
+    io::printf("%d", i, i);
+    io::printf("%q", i);
+    io::printf("%2$d %1$s", v, n);
+    io::printf("%" PRId64, i);
+    io::printf(i ? "%d" : "%s", i);
+    io::printf((i ? ("%d") : i > 2 ? "%u" : "%x"), v);
+    io::printf(f, s);
+    io::printf(f, i, lanes, u, v);
+    io::printf("%f %s", lanes, u);
+    io::printf("one\t\x41%d "
+               "two %s\n",
+               v, i);
+    io::printf("%s", &s);
+    io::printf("%s:%d in %d\n", __FILE__, __LINE__, __func__);
+    io::printf("%s %s %s", __LINE__, __COUNTER__, h);
+    io::printf("%zu", __LINE__);
+    io::printf("%" PRId64 " x %q\n", (int64_t)i);
+    io::printf("%" PRId64 "\n");
+    io::printf("%" "s\n", i);
+    io::printf("%0" "s\n", v);
+    (void)scan("%d", i);
+}
+
+/** Its arguments are parameters, the last with a default. */
+[[gnu::format(printf, 1, 2)]] void pair(const char *format, int a, int b = 2) {
+    io::printf(format, a, b);
+}
+
+/** What each takes, and what is not judged. */
+void correct(size_t n, int i, Str s, char *v, const char *f, float x, struct bits *b) {
+    char array[4] = "abc";
+    int read;
+    io::printf("%d %c %hhd", i, i, i);
+    io::printf("%zu %lu", n, n);
+    io::printf("%x", i);
+    io::printf("%p %p %p", v, &s, nullptr);
+    io::printf("%.*s", (int)s.len, s.data);
+    io::printf("%%");
+    io::printf("");
+    io::printf(f, i);
+    io::printf("%d %u %d", GREEN, RED, DARK);
+    io::printf("%d", (enum shade)i);
+    io::printf("%s %s", array, "text");
+    io::printf("%f %g", x, 1.5L > x ? 1.0 : 2.0);
+    io::printf("%u %lu", b.narrow, b.whole);
+    io::printf("%" PRIu64 "\n", (uint64_t)n);
+    io::printf("%s:%d %s %s\n", __FILE__, __LINE__, __func__, __DATE__);
+    (void)scan("%d %3s", &read, array);
+    pair("%d %d", i);
+    (void)execl("/bin/ls", "%d", nullptr);
+#if 0
+    io::printf("%d", s);
+#endif
+}
+
+/** The other ways to a format: a wrong type, a correct call and an unused argument by each. */
+void reached(int i, char *v, char *buffer, Log *log, Builder *text) {
+    stderr.printf("%s", i);
+    stderr.printf("%d", i);
+    stderr.printf("%d", i, i);
+
+    text.printf("%s", i);
+    text.printf("%d", i);
+    text.printf("%d", i, i);
+
+    log.add(1, "%s", i);
+    log.add(1, "%s", v);
+    log.add(1, "%s", v, i);
+
+    Adder::add(log, 1, "%s", i);
+    Adder::add(log, 1, "%s", v);
+    Adder::add(log, 1, "%s", v, i);
+
+    printf("%s", i);
+    printf("%d", i);
+    printf("%d", i, i);
+
+    fprintf(stderr, "%s", i);
+    fprintf(stderr, "%d", i);
+    fprintf(stderr, "%d", i, i);
+
+    snprintf(buffer, 4, "%s", i);
+    snprintf(buffer, 4, "%d", i);
+    snprintf(buffer, 4, "%d", i, i);
+
+    syslog(LOG_INFO, "%s", i);
+    syslog(LOG_INFO, "%m %d", i);
+    syslog(LOG_INFO, "%d", i, i);
+
+    tagged("t", "%s", i);
+    tagged("t", "%d", i);
+    tagged("t", "%d", i, i);
+    tagged(.tag = "t", .format = "%d");
+    tagged(.tag = "t", .format = "none");
+}
+
+/** A bit-field wider than an int may be promoted to one, by its width. */
+void untold(struct bits *b) {
+    io::printf("%lu", b.wide);
+}
+
+int main() {
+    return 0;
+}

@@ -555,7 +555,8 @@ struct MacroAnswer {
         unsigned line = 0;
         unsigned column = 0;
         std::string text;
-        bool warning = false;  // clang's, an error in Cove (CWarnings::Stricter)
+        bool warning = false;             // clang's, an error in Cove (CWarnings)
+        std::vector<TextRange> ranges{};  // clang's, of a format's finding (Checker::format_findings); else none
     };
 
     /** Every error of the question's own C, in order. */
@@ -610,7 +611,7 @@ struct RoleProbe {
     std::vector<std::string> pieces;
 };
 
-/** The warnings a question wants: none; FALLS_OFF and ENUM_TOO_LARGE; or what is an error in Cove alone, STRICTER. */
+/** The warnings a question wants: none; FALLS_OFF, ENUM_TOO_LARGE and FORMAT_FLAGS; or STRICTER, errors in Cove alone. */
 enum class CWarnings : uint8_t { None, Some, Stricter };
 
 /**
