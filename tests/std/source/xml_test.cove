@@ -5,13 +5,15 @@
 // std::xml's API (docs/std/xml.md): Reader, by its steps and by its helpers, and Writer. The texts are copied into
 // blocks of their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
 import std::error {
-    Error, DUPLICATE_KEY, INVALID_ENCODING, INVALID_SYNTAX, OUT_OF_MEMORY, STD, TOO_DEEP,
+    Error, DUPLICATE_KEY, INVALID_ENCODING, INVALID_ESCAPE, INVALID_SYNTAX, OUT_OF_MEMORY, STD, TOO_DEEP,
     TOO_MANY, UNEXPECTED_END, WRONG_TYPE
 };
 import std::fmt;
+import std::fs;
+import std::io;
 import std::mem;
 import std::mem::arena { Arena };
-import std::string { Str, Builder };
+import std::string { Str, String, Builder, NOT_FOUND };
 import std::test;
 import std::text::ascii;
 import std::text::utf8 { Utf8 };
@@ -20,7 +22,7 @@ import std::xml {
     Kind, Reader, Writer, ATTRIBUTE, COMMENT, DOCTYPE, ELEMENT, ELEMENT_END, END, INSTRUCTION, MAX_ATTRIBUTES,
     MAX_DEPTH, TEXT
 };
-import std::libc::stdlib { free, malloc };
+import std::libc::stdlib { free, getenv, malloc };
 import std::libc::string as cstring { memcpy };    // `as`, since std::string binds `string`
 import xml::cases { Case, Slice };
 
@@ -776,4 +778,148 @@ static void check_reads_back(Str text, int32_t code) {
         Error e = w.finish();
         test::check(size == needed ? !e.failed() : e.is(OUT_OF_MEMORY, STD));
     }
+}
+
+/** What came of the documents of one or more catalogs of the W3C's suite. */
+struct SuiteCounts {
+    size_t accepted;      // well-formed ones that the reader read
+    size_t unreadable;    // well-formed ones it refused: a declared entity, or UTF-16
+    size_t rejected;      // others that it refused
+    size_t unseen;        // others that it read: a mistake in the document type
+    size_t namespaces;    // others that it read: a mistake in the use of prefixes
+    size_t either;        // those a parser may take or refuse
+}
+
+/** Reads a document of the suite, and checks the outcome against what its catalog says. */
+static void check_document(Str path, Str kind, bool namespaces, SuiteCounts *counts) {
+    String text, Error read = fs::read_file(path);
+    defer text.free();
+    test::checkf(!read.failed(), "%.*s: %s", (int)path.len, path.data, read.message());
+
+    Reader r = Reader::over(text.as_str());
+    bool typed = false;
+
+    for (Kind k = r.next(); k != END; k = r.next()) {
+        typed = typed || k == DOCTYPE;
+    }
+
+    Error e = r.finish();
+    bool marked = text.as_str().starts_with("\xFE\xFF") || text.as_str().starts_with("\xFF\xFE");
+    bool utf16 = marked && e.is(INVALID_ENCODING, STD);
+    bool right = true;
+
+    if (kind == "error") {
+        counts->either++;
+    } else if (kind == "not-wf") {
+        right = e.failed() || typed || namespaces;
+        size_t *count = e.failed() ? &counts->rejected : namespaces ? &counts->namespaces : &counts->unseen;
+        *count += 1;
+    } else {
+        right = !e.failed() || (typed && e.is(INVALID_ESCAPE, STD)) || utf16;
+        size_t *count = e.failed() ? &counts->unreadable : &counts->accepted;
+        *count += 1;
+    }
+
+    test::checkf(right, "%.*s, %.*s: %s at %zu", (int)path.len, path.data, (int)kind.len, kind.data, e.message(),
+                 r.offset());
+}
+
+/** Reads one catalog, whose TEST elements each name a document, and checks the documents. */
+static void check_catalog(Str root, Str catalog, SuiteCounts *counts) {
+    Builder path = {};
+    defer path.free();
+    path.append(root);
+    path.append_byte('/');
+    path.append(catalog);
+    String file, Error read = fs::read_file(path.as_str());
+    defer file.free();
+    test::succeeded(read);
+
+    // Some catalogs have several roots, so each is read inside a root of its own, without its declaration.
+    Str content = file.as_str();
+    size_t start = content.starts_with("<?xml") ? content.find("?>") + 2 : 0;    // 2: the bytes of `?>`
+    Builder text = {};
+    defer text.free();
+    text.append("<r>");
+    text.append(content.slice_from(start));
+    text.append("</r>");
+    Reader r = Reader::over(text.as_str());
+
+    for (Kind k = r.next(); k != END; k = r.next()) {
+        if (k != ELEMENT || r.name != "TEST") {
+            continue;
+        }
+
+        Str uri = "";
+        Str kind = "";
+        bool ours = true;    // whether it is about the fifth edition of XML 1.0
+        bool namespaces = false;
+
+        while (r.attribute()) {
+            if (r.name == "URI") {
+                uri = r.raw;
+            } else if (r.name == "TYPE") {
+                kind = r.raw;
+            } else if (r.name == "EDITION") {
+                ours = ours && r.raw.find_byte('5') != NOT_FOUND;
+            } else if (r.name == "VERSION") {
+                ours = ours && r.raw != "1.1";
+            } else if (r.name == "RECOMMENDATION") {
+                ours = ours && r.raw.find("1.1") == NOT_FOUND;
+                namespaces = r.raw.starts_with("NS");
+            }
+        }
+
+        if (ours) {
+            path.clear();
+            path.append(root);
+            path.append_byte('/');
+            path.append(catalog.slice(0, catalog.rfind_byte('/') + 1));
+            path.append(uri);
+            check_document(path.as_str(), kind, namespaces, counts);
+        }
+    }
+
+    test::succeeded(r.finish());
+}
+
+// Checks std::xml against the W3C's conformance suite, https://www.w3.org/XML/Test/xmlts20130923.tar.gz, whose licence
+// forbids passing on changed copies. XML_TEST_SUITE names its directory xmlconf/. The catalogs for XML 1.1 are left out.
+[[bench]] void xml_test_suite() {
+    static const Str CATALOGS[] = {
+        "xmltest/xmltest.xml",
+        "japanese/japanese.xml",
+        "sun/sun-valid.xml",
+        "sun/sun-invalid.xml",
+        "sun/sun-not-wf.xml",
+        "sun/sun-error.xml",
+        "oasis/oasis.xml",
+        "ibm/ibm_oasis_valid.xml",
+        "ibm/ibm_oasis_invalid.xml",
+        "ibm/ibm_oasis_not-wf.xml",
+        "eduni/errata-2e/errata2e.xml",
+        "eduni/errata-3e/errata3e.xml",
+        "eduni/errata-4e/errata4e.xml",
+        "eduni/namespaces/1.0/rmt-ns10.xml",
+        "eduni/namespaces/errata-1e/errata1e.xml",
+        "eduni/misc/ht-bh.xml",
+    };
+
+    const char *root = getenv("XML_TEST_SUITE");
+
+    if (root == nullptr) {
+        io::printf("xml_test_suite: XML_TEST_SUITE names no directory, so nothing is checked\n");
+
+        return;
+    }
+
+    SuiteCounts counts = {};
+
+    for (size_t i = 0; i < sizeof(CATALOGS) / sizeof(CATALOGS[0]); i++) {
+        check_catalog(root.to_str(), CATALOGS[i], &counts);
+    }
+
+    io::printf("xml_test_suite: %zu accepted, %zu refused for an entity or UTF-16; %zu rejected, %zu accepted with a "
+               "mistake in the document type, %zu with one of namespaces; %zu either\n",
+               counts.accepted, counts.unreadable, counts.rejected, counts.unseen, counts.namespaces, counts.either);
 }
