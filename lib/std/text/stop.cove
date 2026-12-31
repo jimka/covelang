@@ -1,0 +1,27 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * `first_stop` finds the first of a few bytes in the next 16 of a text. The parsers of std use it to reach the end of a
+ * run of plain text, through `std::text::scan`, and it is not for programs. On a target without a file of its own, it
+ * is `std::text::stop::portable`, passed on whole.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::text::stop;
+ *
+ * // How many bytes a text of at least 16 has before its first `<` or `&`, at most 16.
+ * size_t plain_start(const char *text) {
+ *     return stop::first_stop(text, '<', '&', '&', '&', false);
+ * }
+ * ```
+ *
+ * See: [std::text::stop](https://covelang.org/api/std/text/stop/).
+ */
+
+// stop.x86_64.cove (SSE2) stands in for this file with the same names and signatures.
+import std::text::stop::portable;
+
+export std::text::stop::portable;

@@ -1,0 +1,51 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * On x86-64, `std::text::stop` searches 16 bytes at a time in SSE2 registers, which every x86-64 processor has, with
+ * the names and signatures of `std::text::stop::portable`.
+ *
+ * See: [std::text::stop](https://covelang.org/api/std/text/stop/).
+ */
+
+import std::libc::stddef { size_t };
+import std::libc::stdint;
+import c "emmintrin.h" { __m128i };
+
+// Importers get size_t, the type of the results.
+export { size_t };
+
+/**
+ * The index of the first byte of 16 that is one of four, or a control character when `controls` is set.
+ *
+ * Parameters:
+ * - `p`: 16 readable bytes.
+ * - `a`: the first byte to look for.
+ * - `b`: the second.
+ * - `c`: the third.
+ * - `d`: the fourth. To look for fewer, repeat one, which costs nothing when they are constants.
+ * - `controls`: whether to look for every byte below 0x20 too; a constant, so that false costs nothing.
+ *
+ * Returns:
+ * - `size_t`: the index of the first such byte, or 16 when there is none.
+ *
+ * Cost:
+ * An unaligned 16-byte load, a compare and an or for each different byte to look for, a `movemask`, an or and a `ctz`;
+ * with `controls` also a minimum, a compare and an or.
+ */
+inline size_t first_stop(const char *p, char a, char b, char c, char d, bool controls) {
+    __m128i v = _mm_loadu_si128((const __m128i *)(const void *)p);
+    __m128i first = _mm_or_si128(_mm_cmpeq_epi8(v, _mm_set1_epi8(a)), _mm_cmpeq_epi8(v, _mm_set1_epi8(b)));
+    __m128i second = _mm_or_si128(_mm_cmpeq_epi8(v, _mm_set1_epi8(c)), _mm_cmpeq_epi8(v, _mm_set1_epi8(d)));
+    __m128i marks = _mm_or_si128(first, second);
+
+    if (controls) {
+        // SSE2 has no unsigned byte compare: a byte is at most 0x1F, the last control character, if it is its minimum
+        // with that.
+        marks = _mm_or_si128(marks, _mm_cmpeq_epi8(_mm_min_epu8(v, _mm_set1_epi8(0x1F)), v));
+    }
+
+    // Bit 16, above the 16 bytes', gives the answer for no match.
+    return (size_t)__builtin_ctz((uint32_t)_mm_movemask_epi8(marks) | 0x10000);
+}
