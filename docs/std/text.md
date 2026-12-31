@@ -129,6 +129,9 @@ if (ok && simdutf::to_utf16_length(text) <= 64) {
 - `from_base64` takes padding or none and skips ASCII whitespace, WHATWG's forgiving-base64 (simdutf's loose last
   chunk); a character outside the alphabet, such as `-` or `_` with `BASE64`, a misplaced `=`, or one character left
   over fails.
+- `Base64` and its values are [`std::encoding`](encoding.md)'s, which this module passes on. `std::encoding` has the
+  same base64 functions, with the same answers, without the library, and [says when to use
+  which](encoding.md#when-to-use-simdutf).
 - `import std::text::simdutf::raw;` reaches simdutf's C names (`raw::simdutf_validate_utf8`, …). It also holds the
   link flags: the package, then the C++ runtime (`-lstdc++`) after it, which a static `libsimdutf.a`, written in C++,
   needs.

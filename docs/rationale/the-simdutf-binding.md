@@ -1,6 +1,6 @@
 # The simdutf binding
 
-**Why.** `std::text::simdutf` is std's first binding, after `std::io`'s style: a facade over simdutf's C API. Its `validate` and `count` keep `std::text::utf8`'s names, signatures and results, and it passes on utf8's other names. So `import std::text::simdutf as utf8;` switches a program to it with one line. Its failures are `std::error`'s codes, not simdutf's kinds.
+**Why.** `std::text::simdutf` is std's first binding, after `std::io`'s style: a facade over simdutf's C API. Its `validate` and `count` keep `std::text::utf8`'s names, signatures and results, and it passes on utf8's other names. So `import std::text::simdutf as utf8;` switches a program to it with one line. Its failures are `std::error`'s codes, not simdutf's kinds. Its base64 functions take the `Base64` of `std::encoding`, std's own base64, so a program switches between those two in the same way.
 
 Its raw C names stay reachable through `std::text::simdutf::raw`, a module that only imports the header. That module also links the C++ runtime, on a second `import c` line naming the same header, so that `-lstdc++` comes after `-lsimdutf`. A static `libsimdutf.a` is C++, and simdutf's pkg-config file does not list the runtime. The binding is opt-in, since it needs a library that Ubuntu 24.04 does not package, and nothing else in std imports it.
 

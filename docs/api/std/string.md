@@ -2059,7 +2059,7 @@ assert(!e.failed());
 assert(html == "<ul><li>tea</li><li>milk</li></ul>");
 ```
 
-Impls: [`impl Builder`](fmt.md#impl-Builder), [`impl Builder`](#impl-Builder).
+Impls: [`impl Builder`](encoding.md#impl-Builder), [`impl Builder`](fmt.md#impl-Builder), [`impl Builder`](#impl-Builder).
 
 [lib/std/string.cove:1956](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1956)
 
