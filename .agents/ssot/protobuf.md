@@ -13,6 +13,12 @@ User decisions (2026-12-22, [research/protobuf.md](../../research/protobuf.md), 
 - Formats: the binary format first, then ProtoJSON over `std::json`; no text format.
 - Order: after `std::json` (ROADMAP.md, Recommended order, item 9).
 
+User decisions (2026-12-31, accepting the recommendations), for the plan `std-protobuf-wire`, the first of four: the wire format, the runtime for generated messages, `protoc-gen-cove`, and `import generate proto`:
+
+- A typed read of a field with another wire type is an error, `WRONG_TYPE`. Generated code treats such a field as unknown, as the protocol says.
+- Damage inside a length-delimited field that the program never opens is not found, and the guide says so. The bytes do not say whether the field is a text, a message or numbers.
+- `make bench-deps` may download protozero and one map tile at pinned commits. Nothing is vendored: no licence was found for the tile's repository.
+
 ## Open
 
 - Tables with tail-called handlers, as upb and protobuf C++ use, or a `switch` per generated message: the report recommends tables, to be confirmed by a benchmark on a large schema.
