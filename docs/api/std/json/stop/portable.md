@@ -4,7 +4,7 @@
 
 The bytes that end a run of plain text in JSON, found eight at a time with integer arithmetic (SWAR), which
 [`std::json::stop`](../stop.md) passes on where no target file replaces it. [`first_stop`](#first_stop) searches 16 bytes for the end of a
-string's plain part, and [`marks`](#marks) finds the quotes, backslashes and brackets of 64. It is not for programs.
+string's plain part. It is not for programs.
 
 Example:
 
@@ -26,81 +26,8 @@ The public declarations of [lib/std/json/stop/portable.cove](https://github.com/
 It passes on:
 
 ```cove
-export { size_t, stdint::uint64_t };
+export { size_t };
 ```
-
-## <a id="Marks"></a>`Marks`
-
-```cove
-struct Marks
-```
-
-Where the bytes that matter to JSON's structure stand in 64 bytes of text: one bit per byte, the first byte's lowest.
-
-Example:
-
-```cove
-import std::libc::assert;
-import std::libc::string { memcpy, memset };
-import std::json::stop::portable { Marks };
-
-char block[64];
-memset(block, ' ', sizeof(block));
-memcpy(block, "{\"a\"}", 5);
-Marks found = portable::marks(block);
-
-assert(found.opens == 1 && found.closes == 1 << 4);
-assert(found.quotes == (1 << 1 | 1 << 3));    // both of the key's quotes
-```
-
-Fields:
-
-- [`uint64_t quotes`](#Marks.quotes): the `"`
-- [`uint64_t slashes`](#Marks.slashes): the `\`
-- [`uint64_t opens`](#Marks.opens): the `{` and `[`
-- [`uint64_t closes`](#Marks.closes): the `}` and `]`
-
-[lib/std/json/stop/portable.cove:57](https://github.com/jimka/covelang/blob/main/lib/std/json/stop/portable.cove#L57)
-
-### <a id="Marks.quotes"></a>`Marks.quotes`
-
-```cove
-uint64_t quotes
-```
-
-the `"`
-
-[lib/std/json/stop/portable.cove:58](https://github.com/jimka/covelang/blob/main/lib/std/json/stop/portable.cove#L58)
-
-### <a id="Marks.slashes"></a>`Marks.slashes`
-
-```cove
-uint64_t slashes
-```
-
-the `\`
-
-[lib/std/json/stop/portable.cove:59](https://github.com/jimka/covelang/blob/main/lib/std/json/stop/portable.cove#L59)
-
-### <a id="Marks.opens"></a>`Marks.opens`
-
-```cove
-uint64_t opens
-```
-
-the `{` and `[`
-
-[lib/std/json/stop/portable.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/json/stop/portable.cove#L60)
-
-### <a id="Marks.closes"></a>`Marks.closes`
-
-```cove
-uint64_t closes
-```
-
-the `}` and `]`
-
-[lib/std/json/stop/portable.cove:61](https://github.com/jimka/covelang/blob/main/lib/std/json/stop/portable.cove#L61)
 
 ## <a id="first_stop"></a>`first_stop`
 
@@ -132,41 +59,4 @@ assert(portable::first_stop("port\": 80, and more") == 4);
 assert(portable::first_stop("sixteen letters.") == 16);
 ```
 
-[lib/std/json/stop/portable.cove:108](https://github.com/jimka/covelang/blob/main/lib/std/json/stop/portable.cove#L108)
-
-## <a id="marks"></a>`marks`
-
-```cove
-inline Marks marks(const char *p)
-```
-
-Finds the quotes, backslashes and brackets of 64 bytes, whether or not they are inside a string.
-
-Parameters:
-
-- `p`: 64 readable bytes.
-
-Returns:
-
-- [`Marks`](#Marks): where they are.
-
-Cost:  
-Four passes over eight 8-byte words, each word about ten operations and a multiply.
-
-Example:
-
-```cove
-import std::libc::assert;
-import std::libc::string { memcpy, memset };
-import std::json::stop::portable;
-
-char block[64];
-memset(block, ' ', sizeof(block));
-memcpy(block, "[1, 2]", 6);
-portable::Marks found = portable::marks(block);
-
-assert(found.opens == 1 && found.closes == 1 << 5);
-assert(found.quotes == 0 && found.slashes == 0);
-```
-
-[lib/std/json/stop/portable.cove:179](https://github.com/jimka/covelang/blob/main/lib/std/json/stop/portable.cove#L179)
+[lib/std/json/stop/portable.cove:83](https://github.com/jimka/covelang/blob/main/lib/std/json/stop/portable.cove#L83)

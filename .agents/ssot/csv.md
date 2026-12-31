@@ -1,0 +1,51 @@
+# CSV
+
+`std::csv`'s `Reader` and `Writer`: written in Cove, from plan `std-csv` (2026-12-31). The convention shared with the other parsers is in [Parsers](parsers.md). The guide is `docs/std/csv.md`, the reasons `docs/rationale/csv.md`.
+
+## Decisions
+
+User decisions, 2026-12-31:
+
+- UTF-8 is not checked, which the documentation says.
+- A row of another length and a stray `"` in an unquoted field are errors by default, each with an option that allows it.
+- The first version reads a file or pipe by row.
+- Spreadsheet formulas are documented, not changed.
+- `make bench-deps` may download zsv and three CSV files at pinned commits, and Cargo the crate `csv`. Nothing is vendored.
+
+## Plan choices
+
+Not the user's, and open to change:
+
+- `next_row()` reads a row into an array of the program's, and `row` is a slice of it. A row with more fields is `NO_ROOM`, and `columns` then says how many it has.
+- The reader keeps the marks of 64 bytes, from `std::text::marks`, which `std::json`'s `skip_unchecked()` uses too. A search for each field was 1.3 to 2 times slower.
+- `_read_row` is one long function, so that the marks and the place stay in registers.
+- `from` reads a cut row again from its start, rather than keep a state to go on from.
+- `from` keeps the line and the column of what has left the buffer, so `line_and_column()` is right also when a line began there. A lone carriage return ends a row and no line, so a row may start in the middle of a line.
+- `DUPLICATE_KEY` is placed at the second column, and the error of a typed read at its field, the opening quote included.
+- The writer keeps no place in the builder, only whether its row is still empty, so a program may clear the builder between rows.
+- `write_str` asserts that the text does not lie in the builder's memory. It may always move, and `spare` gives room before the copy.
+- The writer quotes a first field that starts with a byte order mark of UTF-8 or UTF-16, since the reader would skip or refuse it.
+- `nan` and `inf` are written and read, as `std::fmt` does.
+
+## Measured
+
+`bench/compare`, the CSV works alone, on 2026-12-31, Ryzen 9 7900, clang 20, default flags. The figures are the other side's time divided by std's, so above 1 std is faster. The published tables ([results](../../docs/performance/results.md)) do not have these rows until the next full run.
+
+| Work | nfl | worldcitiespop | gtfs | mixed | quoted |
+| --- | --- | --- | --- | --- | --- |
+| read, against zsv's fast engine (target 1) | 1.38 | 1.22 | 1.21 | 1.22 | 1.12 |
+| read, against the crate `csv` (target 1.5) | 2.65 | 2.54 | 2.08 | 2.61 | 2.56 |
+| write, against `csv` (target 1) | 1.35 | 1.32 | 1.07 | 1.52 | 1.56 |
+| `from` through 64 KiB, against `over` | 0.76 | 0.73 | 0.80 | 0.73 | 0.71 |
+
+Two columns of numbers of worldcitiespop.csv with `double_at`: 1.68 against `csv`. The plan set no target for it.
+
+`skip_unchecked()` of `std::json` went from 7.2 to 7.6 GB/s on canada.json, 7.6 to 8.0 on citm_catalog.json and 7.7 to 8.3 on twitter.json when it moved to `std::text::marks`.
+
+Tried without a gain: AVX2, except on texts of 100 to 400 bytes a field, where it was 1.28 times as fast.
+
+## Known gaps
+
+- Lines are counted at line feeds alone, as `Str::line_and_column` does. A file whose rows end in lone carriage returns is one line, and its errors are found by the column or `offset()`.
+- There is no Neon file, and the portable code is not measured on Arm hardware. It is tested under QEMU. On x86-64 it ran at 0.56 to 0.78 of SSE2's speed, and at 0.31 on long texts.
+- A source that gives a few bytes at a time makes a long row slow, since each read reads it again from its start.

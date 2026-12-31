@@ -16,6 +16,8 @@ Errors (user decisions, 2026-11-22): `std::error` (`lib/std/error.cove`) holds `
 
 Codes 15 to 20 in `STD`, `INVALID_ESCAPE` (shared with `std::encoding`), `INVALID_SYNTAX`, `UNEXPECTED_END`, `TOO_DEEP`, `DUPLICATE_KEY` and `WRONG_TYPE`, from plan `std-json` (2026-12-31), not the user's: named generally, for every parser of tier 3. `INVALID_ENCODING` now covers UTF-8 too. The place of an error is not in the `Error`; a parser gives it as a byte offset, which `Str::line_and_column` turns into a line and a column ([Parsers](parsers.md)).
 
+Codes 21 to 23 in `STD`, `NO_ROOM`, `WRONG_COUNT` and `MISSING_KEY`, from plan `std-csv` (2026-12-31), not the user's: more than the program's array or buffer holds, a row of another length, and a name that a text lacks, named generally for the other parsers ([CSV](csv.md)).
+
 From plan `std-string-builder` (2026-12-06), not the user's: a sink that keeps its first failure, a `string::Builder` or a writer, lets its writes return nothing or a discardable `Error`, and its owner reads the failure once from the sink ([Writers](writers.md)).
 
 From plan `std-thread` (2026-12-23, its audit), not the user's: `error::from_code(code)` makes the `Error` of an error number a C call returned rather than set in `errno`, `{}` for 0, else `ERRNO` and the code; `std::os`'s spawn and every `std::thread` setup call use it, so the rule has one home beside `from_errno` (accepted by the user, 2026-12-23).

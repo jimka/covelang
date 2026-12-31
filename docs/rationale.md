@@ -68,6 +68,7 @@ Each feature's section is a page of its own, listed here by topic. The principle
     - [Strings and text](rationale/strings-and-text.md)
     - [Numbers as text](rationale/numbers-as-text.md)
     - [JSON](rationale/json.md)
+    - [CSV](rationale/csv.md)
     - [Builders and writers](rationale/builders-and-writers.md)
     - [The simdutf binding](rationale/the-simdutf-binding.md)
     - [Files and paths](rationale/files-and-paths.md)

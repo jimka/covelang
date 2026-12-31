@@ -68,6 +68,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   `String`, and back from a `Str`: integers in a base, floats correctly rounded.
 - [`std::json`](json.md), JSON: `Reader`, which steps through a text without memory, `Writer`, and
   `std::json::tree`'s `Document`, a whole document as a tree.
+- [`std::csv`](csv.md), comma-separated values: `Reader`, which reads a row at a time from a text or a descriptor without
+  memory of its own, and `Writer`.
 - [`std::test`](test.md), what unit tests call: checks that `cove test` reports with their file, line and text.
 - [`std::bench`](bench.md), measuring for `[[bench]]` functions, which `cove test --bench` runs: calibration, the median
   of 21 samples and its spread, two variants compared sample by sample, and `keep`.
