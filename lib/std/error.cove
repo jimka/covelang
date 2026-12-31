@@ -78,7 +78,7 @@ enum : int32_t {
     END_OF_FILE = 1,         // a read found no more input
     OUT_OF_MEMORY = 2,       // an allocation failed
     UNKNOWN = 3,             // a failure whose reason is not known, such as one that left errno at 0
-    INVALID_ENCODING = 4,    // malformed UTF-8, UTF-16 or UTF-32; std::json and `std::text::simdutf` give it
+    INVALID_ENCODING = 4,    // malformed UTF-8, UTF-16 or UTF-32; std::json, std::csv and `std::text::simdutf` give it
     INVALID_BASE64 = 5,      // base64 text that does not decode; `std::encoding` and `std::text::simdutf` give it
     INVALID_NUMBER = 6,      // a text that is not a number; `std::fmt`'s parsing gives it
     OUT_OF_RANGE = 7,        // a number the type cannot hold; `std::fmt`'s parsing gives it
@@ -90,11 +90,14 @@ enum : int32_t {
     EARLIER_FAILURE = 13,    // an earlier read or write of a stream failed; std::io's `File` gives it
     INVALID_HEX = 14,        // a text that is not pairs of hexadecimal digits; `std::encoding` gives it
     INVALID_ESCAPE = 15,     // an escape that does not exist or is damaged; std::json and `std::encoding` give it
-    INVALID_SYNTAX = 16,     // a byte that the grammar does not allow in its place; std::json gives it
-    UNEXPECTED_END = 17,     // a text that ends inside a value; std::json gives it
+    INVALID_SYNTAX = 16,     // a byte that the grammar does not allow in its place; std::json and std::csv give it
+    UNEXPECTED_END = 17,     // a text that ends inside a value; std::json and std::csv give it
     TOO_DEEP = 18,           // more levels of nesting than the reader or writer allows; std::json gives it
-    DUPLICATE_KEY = 19,      // an object that has a key twice; std::json gives it
+    DUPLICATE_KEY = 19,      // an object that has a key twice, or a header a name; std::json and std::csv give it
     WRONG_TYPE = 20,         // a value that is not of the type asked for; std::json gives it
+    NO_ROOM = 21,            // more than an array of the caller's holds, such as fields of a row; std::csv gives it
+    WRONG_COUNT = 22,        // more or fewer values than there must be, such as fields of a row; std::csv gives it
+    MISSING_KEY = 23,        // a key or name that is not there, such as a column's; std::csv gives it
 };
 
 /**
@@ -251,6 +254,9 @@ const char *_message(Error e) {
         [TOO_DEEP] = "nested too deeply",
         [DUPLICATE_KEY] = "duplicate key",
         [WRONG_TYPE] = "a value of another type",
+        [NO_ROOM] = "no room for all of it",
+        [WRONG_COUNT] = "a wrong number of values",
+        [MISSING_KEY] = "a missing key",
     };
 
     // The longest text the format below can give, so that snprintf never truncates.
@@ -376,7 +382,8 @@ impl Error {
      * `"invalid encoding"`, `"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"`,
      * `"null byte in path"`, `"text holds a null byte"`, `"invalid network address"`, `"invalid date or time"`,
      * `"an earlier read or write failed"`, `"invalid hexadecimal"`, `"invalid escape"`, `"invalid syntax"`,
-     * `"the text ends too early"`, `"nested too deeply"`, `"duplicate key"` and `"a value of another type"`.
+     * `"the text ends too early"`, `"nested too deeply"`, `"duplicate key"`, `"a value of another type"`,
+     * `"no room for all of it"`, `"a wrong number of values"` and `"a missing key"`.
      *
      * Returns:
      * - `const char *`: `"no error"` for code 0, `strerror`'s for `ERRNO`, std's own for `STD`, `gai_strerror`'s for
