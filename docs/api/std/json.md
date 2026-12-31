@@ -43,7 +43,7 @@ MAX_DEPTH = 512
 The levels of objects and arrays that a text may nest, and that a [`Writer`](#Writer) writes: 512, a bit each. That is far
 more than documents have, and few enough that a program which walks a tree by recursion cannot run out of stack.
 
-[lib/std/json.cove:52](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L52)
+[lib/std/json.cove:51](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L51)
 
 ## <a id="Kind"></a>`Kind`
 
@@ -84,7 +84,7 @@ Values:
 - [`BOOLEAN`](#BOOLEAN) = 8: `true` or `false`
 - [`NULL_VALUE`](#NULL_VALUE) = 9: `null`
 
-[lib/std/json.cove:75](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L75)
+[lib/std/json.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L74)
 
 ## <a id="END"></a>`END`
 
@@ -94,7 +94,7 @@ END
 
 the end of the text, or a failure
 
-[lib/std/json.cove:76](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L76)
+[lib/std/json.cove:75](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L75)
 
 ## <a id="KEY"></a>`KEY`
 
@@ -104,7 +104,7 @@ KEY
 
 a member's key, with the `:` after it
 
-[lib/std/json.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L77)
+[lib/std/json.cove:76](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L76)
 
 ## <a id="OBJECT_END"></a>`OBJECT_END`
 
@@ -114,7 +114,7 @@ OBJECT_END
 
 a `}`
 
-[lib/std/json.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L78)
+[lib/std/json.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L77)
 
 ## <a id="ARRAY_END"></a>`ARRAY_END`
 
@@ -124,7 +124,7 @@ ARRAY_END
 
 a `]`
 
-[lib/std/json.cove:79](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L79)
+[lib/std/json.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L78)
 
 ## <a id="OBJECT"></a>`OBJECT`
 
@@ -134,7 +134,7 @@ OBJECT
 
 a `{`
 
-[lib/std/json.cove:80](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L80)
+[lib/std/json.cove:79](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L79)
 
 ## <a id="ARRAY"></a>`ARRAY`
 
@@ -144,7 +144,7 @@ ARRAY
 
 a `[`
 
-[lib/std/json.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L81)
+[lib/std/json.cove:80](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L80)
 
 ## <a id="STRING"></a>`STRING`
 
@@ -154,7 +154,7 @@ STRING
 
 a string that is a value
 
-[lib/std/json.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L82)
+[lib/std/json.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L81)
 
 ## <a id="NUMBER"></a>`NUMBER`
 
@@ -164,7 +164,7 @@ NUMBER
 
 a number
 
-[lib/std/json.cove:83](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L83)
+[lib/std/json.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L82)
 
 ## <a id="BOOLEAN"></a>`BOOLEAN`
 
@@ -174,7 +174,7 @@ BOOLEAN
 
 `true` or `false`
 
-[lib/std/json.cove:84](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L84)
+[lib/std/json.cove:83](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L83)
 
 ## <a id="NULL_VALUE"></a>`NULL_VALUE`
 
@@ -184,7 +184,7 @@ NULL_VALUE
 
 `null`
 
-[lib/std/json.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L85)
+[lib/std/json.cove:84](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L84)
 
 ## <a id="Reader"></a>`Reader`
 
@@ -238,7 +238,7 @@ Fields:
 
 Impls: [`impl Reader`](#impl-Reader).
 
-[lib/std/json.cove:133](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L133)
+[lib/std/json.cove:132](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L132)
 
 ### <a id="Reader.raw"></a>`Reader.raw`
 
@@ -248,7 +248,7 @@ Str raw
 
 the last key, string, number or word as it stands in the text, no quotes
 
-[lib/std/json.cove:134](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L134)
+[lib/std/json.cove:133](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L133)
 
 ### <a id="Reader.kind"></a>`Reader.kind`
 
@@ -258,7 +258,7 @@ Kind kind
 
 what the last step read
 
-[lib/std/json.cove:135](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L135)
+[lib/std/json.cove:134](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L134)
 
 ### <a id="Reader.escaped"></a>`Reader.escaped`
 
@@ -268,7 +268,7 @@ bool escaped
 
 whether [`raw`](#Reader.raw) holds escapes
 
-[lib/std/json.cove:136](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L136)
+[lib/std/json.cove:135](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L135)
 
 ### <a id="Reader.depth"></a>`Reader.depth`
 
@@ -280,11 +280,11 @@ The number of objects and arrays that are open. Right after a step that gave [`O
 level, which a program that reads with [`next()`](#Reader.next) keeps in a variable for `key(level)` or `item(level)`. Do not
 pass `depth` itself: it always names the innermost one, also when the program has left that one's loop.
 
-[lib/std/json.cove:144](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L144)
+[lib/std/json.cove:143](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L143)
 
 ## <a id="impl-Reader"></a>`impl Reader`
 
-[lib/std/json.cove:154](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L154)
+[lib/std/json.cove:153](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L153)
 
 ### <a id="Reader.over"></a>`Reader::over`
 
@@ -319,7 +319,7 @@ json::Error e = r.finish();
 assert(!e.failed() && ready);
 ```
 
-[lib/std/json.cove:180](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L180)
+[lib/std/json.cove:179](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L179)
 
 ### <a id="Reader.over_utf8"></a>`Reader::over_utf8`
 
@@ -355,7 +355,7 @@ json::Error e = r.finish();
 assert(!e.failed());
 ```
 
-[lib/std/json.cove:217](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L217)
+[lib/std/json.cove:216](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L216)
 
 ### <a id="Reader.next"></a>`Reader::next`
 
@@ -391,7 +391,7 @@ k = r.next();
 assert(k == json::NUMBER && r.raw == "7");
 ```
 
-[lib/std/json.cove:624](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L624)
+[lib/std/json.cove:623](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L623)
 
 ### <a id="Reader.enter_object"></a>`Reader::enter_object`
 
@@ -437,7 +437,7 @@ json::Error e = r.finish();
 assert(!e.failed() && done == 1);
 ```
 
-[lib/std/json.cove:668](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L668)
+[lib/std/json.cove:667](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L667)
 
 ### <a id="Reader.enter_array"></a>`Reader::enter_array`
 
@@ -478,7 +478,7 @@ json::Error e = r.finish();
 assert(e.is(error::WRONG_TYPE, error::STD) && r.offset() == 13);
 ```
 
-[lib/std/json.cove:710](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L710)
+[lib/std/json.cove:709](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L709)
 
 ### <a id="Reader.key"></a>`Reader::key`
 
@@ -524,7 +524,7 @@ json::Error e = r.finish();
 assert(!e.failed() && width == 80);
 ```
 
-[lib/std/json.cove:794](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L794)
+[lib/std/json.cove:793](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L793)
 
 ### <a id="Reader.item"></a>`Reader::item`
 
@@ -568,7 +568,7 @@ json::Error e = r.finish();
 assert(!e.failed() && items == 3);
 ```
 
-[lib/std/json.cove:846](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L846)
+[lib/std/json.cove:845](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L845)
 
 ### <a id="Reader.take_null"></a>`Reader::take_null`
 
@@ -603,7 +603,7 @@ for (int i = 0; i < 2 && r.item(array); i++) {
 assert(scores[0] == 7 && scores[1] == -1);
 ```
 
-[lib/std/json.cove:918](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L918)
+[lib/std/json.cove:917](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L917)
 
 ### <a id="Reader.as_int"></a>`Reader::as_int`
 
@@ -636,7 +636,7 @@ int64_t low, json::Error e = r.as_int();
 assert(k == json::NUMBER && !e.failed() && low == -40);
 ```
 
-[lib/std/json.cove:952](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L952)
+[lib/std/json.cove:951](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L951)
 
 ### <a id="Reader.as_uint"></a>`Reader::as_uint`
 
@@ -669,7 +669,7 @@ uint64_t id, json::Error e = r.as_uint();
 assert(k == json::NUMBER && !e.failed() && id == UINT64_MAX);
 ```
 
-[lib/std/json.cove:991](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L991)
+[lib/std/json.cove:990](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L990)
 
 ### <a id="Reader.as_double"></a>`Reader::as_double`
 
@@ -706,7 +706,7 @@ _, e = r.as_double();
 assert(k == json::NUMBER && e.is(error::OUT_OF_RANGE, error::STD));
 ```
 
-[lib/std/json.cove:1033](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1033)
+[lib/std/json.cove:1032](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1032)
 
 ### <a id="Reader.as_bool"></a>`Reader::as_bool`
 
@@ -737,7 +737,7 @@ bool on, json::Error e = r.as_bool();
 assert(k == json::BOOLEAN && !e.failed() && on);
 ```
 
-[lib/std/json.cove:1065](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1065)
+[lib/std/json.cove:1064](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1064)
 
 ### <a id="Reader.take_int"></a>`Reader::take_int`
 
@@ -771,7 +771,7 @@ assert(e.is(error::WRONG_TYPE, error::STD));    // a string, though it holds dig
 assert(port == 0 && r.offset() == 0);
 ```
 
-[lib/std/json.cove:1113](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1113)
+[lib/std/json.cove:1112](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1112)
 
 ### <a id="Reader.take_uint"></a>`Reader::take_uint`
 
@@ -804,7 +804,7 @@ json::Error e = r.finish();
 assert(count == 0 && e.is(error::OUT_OF_RANGE, error::STD));
 ```
 
-[lib/std/json.cove:1145](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1145)
+[lib/std/json.cove:1144](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1144)
 
 ### <a id="Reader.take_double"></a>`Reader::take_double`
 
@@ -837,7 +837,7 @@ double longitude = r.item(place) ? r.take_double() : 0;    // an integer is a nu
 assert(latitude == 59.33 && longitude == 18.0);
 ```
 
-[lib/std/json.cove:1177](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1177)
+[lib/std/json.cove:1176](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1176)
 
 ### <a id="Reader.take_bool"></a>`Reader::take_bool`
 
@@ -872,7 +872,7 @@ assert(first && !second);
 assert(e.is(error::WRONG_TYPE, error::STD));    // 1 is no boolean
 ```
 
-[lib/std/json.cove:1211](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1211)
+[lib/std/json.cove:1210](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1210)
 
 ### <a id="Reader.take_text"></a>`Reader::take_text`
 
@@ -910,7 +910,7 @@ json::Str lines = r.take_text(&arena);
 assert(lines == "one\ntwo");
 ```
 
-[lib/std/json.cove:1247](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1247)
+[lib/std/json.cove:1246](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1246)
 
 ### <a id="Reader.skip"></a>`Reader::skip`
 
@@ -946,7 +946,7 @@ while (r.key(top)) {
 assert(params == "[1, {\"x\": 2}]");
 ```
 
-[lib/std/json.cove:1296](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1296)
+[lib/std/json.cove:1295](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1295)
 
 ### <a id="Reader.skip_unchecked"></a>`Reader::skip_unchecked`
 
@@ -981,7 +981,7 @@ json::Error e = r.finish();
 assert(!e.failed());
 ```
 
-[lib/std/json.cove:1408](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1408)
+[lib/std/json.cove:1407](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1407)
 
 ### <a id="Reader.is"></a>`Reader::is`
 
@@ -1015,7 +1015,7 @@ assert(k == json::STRING && r.is("café"));
 assert(r.raw != "café");    // `raw` is still escaped
 ```
 
-[lib/std/json.cove:1456](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1456)
+[lib/std/json.cove:1455](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1455)
 
 ### <a id="Reader.text"></a>`Reader::text`
 
@@ -1054,7 +1054,7 @@ size_t top = r.enter_object();
 assert(r.key(top) && r.text(&arena) == "a/b");
 ```
 
-[lib/std/json.cove:1489](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1489)
+[lib/std/json.cove:1488](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1488)
 
 ### <a id="Reader.append_to"></a>`Reader::append_to`
 
@@ -1093,7 +1093,7 @@ while (r.item(array) && r.next() == json::STRING) {
 assert(names.as_str() == "ada;gödel;");
 ```
 
-[lib/std/json.cove:1531](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1531)
+[lib/std/json.cove:1530](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1530)
 
 ### <a id="Reader.error"></a>`Reader::error`
 
@@ -1128,7 +1128,7 @@ json::Error e = r.finish();    // reads on, and finds that the text is cut short
 assert(e.is(error::UNEXPECTED_END, error::STD));
 ```
 
-[lib/std/json.cove:1571](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1571)
+[lib/std/json.cove:1570](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1570)
 
 ### <a id="Reader.offset"></a>`Reader::offset`
 
@@ -1164,7 +1164,7 @@ assert(e.is(error::INVALID_SYNTAX, error::STD));
 assert(line == 3 && column == 1);    // the `}`, after a comma too many
 ```
 
-[lib/std/json.cove:1602](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1602)
+[lib/std/json.cove:1601](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1601)
 
 ### <a id="Reader.finish"></a>`Reader::finish`
 
@@ -1199,7 +1199,7 @@ e = bad.finish();
 assert(e.is(error::INVALID_SYNTAX, error::STD) && bad.offset() == 7);
 ```
 
-[lib/std/json.cove:1632](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1632)
+[lib/std/json.cove:1631](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1631)
 
 ## <a id="Writer"></a>`Writer`
 
@@ -1241,11 +1241,11 @@ assert(text.as_str() == "{\"sizes\":[80,2.5]}");
 
 Impls: [`impl Writer`](#impl-Writer).
 
-[lib/std/json.cove:1835](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1835)
+[lib/std/json.cove:1850](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1850)
 
 ## <a id="impl-Writer"></a>`impl Writer`
 
-[lib/std/json.cove:1844](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1844)
+[lib/std/json.cove:1859](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1859)
 
 ### <a id="Writer.over"></a>`Writer::over`
 
@@ -1286,7 +1286,7 @@ w.end_object();
 assert(text.as_str() == "{\n  \"port\": 80\n}");
 ```
 
-[lib/std/json.cove:1876](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1876)
+[lib/std/json.cove:1891](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L1891)
 
 ### <a id="Writer.begin_object"></a>`Writer::begin_object`
 
@@ -1319,7 +1319,7 @@ w.end_object();
 assert(text.as_str() == "{\"empty\":{}}");
 ```
 
-[lib/std/json.cove:2130](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2130)
+[lib/std/json.cove:2145](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2145)
 
 ### <a id="Writer.end_object"></a>`Writer::end_object`
 
@@ -1348,7 +1348,7 @@ w.end_object();
 assert(text.as_str() == "{}");
 ```
 
-[lib/std/json.cove:2155](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2155)
+[lib/std/json.cove:2170](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2170)
 
 ### <a id="Writer.begin_array"></a>`Writer::begin_array`
 
@@ -1382,7 +1382,7 @@ w.end_array();
 assert(text.as_str() == "[1,4,9]");
 ```
 
-[lib/std/json.cove:2188](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2188)
+[lib/std/json.cove:2203](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2203)
 
 ### <a id="Writer.end_array"></a>`Writer::end_array`
 
@@ -1411,7 +1411,7 @@ w.end_array();
 assert(text.as_str() == "[]");    // on one line, since it is empty
 ```
 
-[lib/std/json.cove:2213](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2213)
+[lib/std/json.cove:2228](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2228)
 
 ### <a id="Writer.key"></a>`Writer::key`
 
@@ -1448,7 +1448,7 @@ w.end_object();
 assert(text.as_str() == "{\"on\":true,\"off\":false}");
 ```
 
-[lib/std/json.cove:2262](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2262)
+[lib/std/json.cove:2277](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2277)
 
 ### <a id="Writer.write_str"></a>`Writer::write_str`
 
@@ -1482,7 +1482,7 @@ w.write_str("a \"café\"\n");
 assert(text.as_str() == "\"a \\\"café\\\"\\n\"");
 ```
 
-[lib/std/json.cove:2309](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2309)
+[lib/std/json.cove:2324](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2324)
 
 ### <a id="Writer.write_int"></a>`Writer::write_int`
 
@@ -1514,7 +1514,7 @@ w.write_int(-40);
 assert(text.as_str() == "-40");
 ```
 
-[lib/std/json.cove:2340](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2340)
+[lib/std/json.cove:2355](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2355)
 
 ### <a id="Writer.write_uint"></a>`Writer::write_uint`
 
@@ -1547,7 +1547,7 @@ w.write_uint(UINT64_MAX);
 assert(text.as_str() == "18446744073709551615");
 ```
 
-[lib/std/json.cove:2369](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2369)
+[lib/std/json.cove:2384](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2384)
 
 ### <a id="Writer.write_double"></a>`Writer::write_double`
 
@@ -1579,7 +1579,7 @@ w.write_double(0.1);
 assert(text.as_str() == "0.1");
 ```
 
-[lib/std/json.cove:2397](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2397)
+[lib/std/json.cove:2412](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2412)
 
 ### <a id="Writer.write_float"></a>`Writer::write_float`
 
@@ -1612,7 +1612,7 @@ w.write_float(0.1f);
 assert(text.as_str() == "0.1");    // write_double would write 0.10000000149011612
 ```
 
-[lib/std/json.cove:2430](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2430)
+[lib/std/json.cove:2445](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2445)
 
 ### <a id="Writer.write_bool"></a>`Writer::write_bool`
 
@@ -1644,7 +1644,7 @@ w.write_bool(1 < 2);
 assert(text.as_str() == "true");
 ```
 
-[lib/std/json.cove:2462](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2462)
+[lib/std/json.cove:2477](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2477)
 
 ### <a id="Writer.write_null"></a>`Writer::write_null`
 
@@ -1672,7 +1672,7 @@ w.write_null();
 assert(text.as_str() == "null");
 ```
 
-[lib/std/json.cove:2487](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2487)
+[lib/std/json.cove:2502](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2502)
 
 ### <a id="Writer.write_raw"></a>`Writer::write_raw`
 
@@ -1707,7 +1707,7 @@ w.end_object();
 assert(text.as_str() == "{\"price\":19.90}");
 ```
 
-[lib/std/json.cove:2518](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2518)
+[lib/std/json.cove:2533](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2533)
 
 ### <a id="Writer.finish"></a>`Writer::finish`
 
@@ -1742,4 +1742,4 @@ json::Error e = w.finish();
 assert(e.is(error::OUT_OF_RANGE, error::STD));
 ```
 
-[lib/std/json.cove:2552](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2552)
+[lib/std/json.cove:2567](https://github.com/jimka/covelang/blob/main/lib/std/json.cove#L2567)

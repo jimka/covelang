@@ -25,20 +25,21 @@ The figures and the notes on them are on these pages. How to run the comparison 
 
 ```console
 $ make simdutf SIMDUTF_REPO=~/cpp/external_repos/simdutf    # once; a local clone needs no network
-$ make bench-deps    # once: cglm, glm, yyjson, zsv, tomlc17 and the JSON, CSV and TOML files, as the Makefile pins them
+$ make bench-deps    # once: cglm, glm, yyjson, zsv, tomlc17, pugixml and the test files, as the Makefile pins them
 $ make PROFILE=release bench-compare ZIG=/opt/zig/build/stage3/bin/zig > results.md    # ZIG: a zig not on PATH
 ```
 
 It needs clang++ 20, cargo with the crates of `bench/compare/rust/Cargo.lock` in its cache (it runs `--offline
 --locked`), the rustup toolchain 1.89 (`rustup toolchain install 1.89`), clang 22 from apt.llvm.org (`llvm.sh 22`, with
 `llvm-22-dev`; `LLVM22_CONFIG` names another `llvm-config`), zlib and libdeflate (`zlib1g-dev`, `libdeflate-dev`),
-Abseil (`libabsl-dev`), {fmt} (`libfmt-dev`, used header-only), cglm 0.9.6 and glm 1.0.1 (`make bench-deps`, which
+Abseil (`libabsl-dev`), {fmt} (`libfmt-dev`, used header-only), expat (`libexpat1-dev`), cglm 0.9.6 and glm 1.0.1 (`make bench-deps`, which
 builds them into `build/bench-deps`; `CGLM_REPO` and `GLM_REPO` may name local clones), yyjson 0.13.0 and the JSON files
 `twitter.json`, `citm_catalog.json` and `canada.json` (`make bench-deps` too; `YYJSON_REPO` may name a local clone and
 `JSON_DATA_URL` a `file://` directory), zsv and the CSV files `nfl.csv`, `worldcitiespop.csv` and
 `gtfs-mbta-stop-times.csv` (`make bench-deps` too, with `ZSV_REPO` and `CSV_DATA_URL`), tomlc17 at a pinned commit and
-the TOML files `uv.lock` and `Cargo.web-sys.toml` (the same, with `TOMLC17_REPO` and `TOML_DATA_URL`), simdutf 9.5 or
-later (`make simdutf`) and Zig 0.17.1, exactly (`ZIG` names its `zig`; another release stops the run, since
+the TOML files `uv.lock` and `Cargo.web-sys.toml` (the same, with `TOMLC17_REPO` and `TOML_DATA_URL`), pugixml
+1.15 and the XML files `vk.xml` and `gl.xml` (the same, with `PUGIXML_REPO` and `XML_DATA_URL`), simdutf 9.5 or later
+(`make simdutf`) and Zig 0.17.1, exactly (`ZIG` names its `zig`; another release stops the run, since
 `zig/compare.zig` follows that release's standard library). It checks each before it builds anything and stops at the
 first one missing, with the fix. It builds a second cove, whose C compiler is clang 22, in `build/compare-clang22`, for
 this benchmark alone. Build steps and cove's output go to standard error, the Markdown alone to standard output. It

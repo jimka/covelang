@@ -70,7 +70,7 @@ Fields:
 
 Impls: [`impl Field`](#impl-Field).
 
-[lib/std/csv.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L68)
+[lib/std/csv.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L66)
 
 ### <a id="Field.raw"></a>`Field.raw`
 
@@ -80,7 +80,7 @@ Str raw
 
 the field as it stands in the text, without the quotes around it
 
-[lib/std/csv.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L69)
+[lib/std/csv.cove:67](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L67)
 
 ### <a id="Field.quoted"></a>`Field.quoted`
 
@@ -90,7 +90,7 @@ bool quoted
 
 whether it stood in quotes, which tells an empty text from a missing one in some files
 
-[lib/std/csv.cove:70](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L70)
+[lib/std/csv.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L68)
 
 ### <a id="Field.escaped"></a>`Field.escaped`
 
@@ -100,11 +100,11 @@ bool escaped
 
 whether [`raw`](#Field.raw) holds `""`, each of which means one `"`
 
-[lib/std/csv.cove:71](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L71)
+[lib/std/csv.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L69)
 
 ## <a id="impl-Field"></a>`impl Field`
 
-[lib/std/csv.cove:103](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L103)
+[lib/std/csv.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L101)
 
 ### <a id="Field.is"></a>`Field::is`
 
@@ -138,7 +138,7 @@ r.next_row();
 assert(r.row[0].is("say \"hi\""));
 ```
 
-[lib/std/csv.cove:128](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L128)
+[lib/std/csv.cove:126](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L126)
 
 ### <a id="Field.text"></a>`Field::text`
 
@@ -179,7 +179,7 @@ csv::Str text = r.row[0].text(&arena);
 assert(text == "12\" record");
 ```
 
-[lib/std/csv.cove:178](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L178)
+[lib/std/csv.cove:176](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L176)
 
 ### <a id="Field.append_to"></a>`Field::append_to`
 
@@ -216,7 +216,7 @@ r.row[0].append_to(&title);
 assert(title.as_str() == "a 12\" record");
 ```
 
-[lib/std/csv.cove:218](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L218)
+[lib/std/csv.cove:216](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L216)
 
 ### <a id="Field.as_int"></a>`Field::as_int`
 
@@ -251,7 +251,7 @@ count, e = r.row[1].as_int();
 assert(e.failed());    // an empty field is no number
 ```
 
-[lib/std/csv.cove:258](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L258)
+[lib/std/csv.cove:256](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L256)
 
 ### <a id="Field.as_uint"></a>`Field::as_uint`
 
@@ -283,7 +283,7 @@ csv::uint64_t most, csv::Error e = r.row[0].as_uint();
 assert(!e.failed() && most == 18446744073709551615u);    // UINT64_MAX
 ```
 
-[lib/std/csv.cove:285](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L285)
+[lib/std/csv.cove:283](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L283)
 
 ### <a id="Field.as_double"></a>`Field::as_double`
 
@@ -315,7 +315,7 @@ double share, csv::Error e = r.row[0].as_double();
 assert(!e.failed() && share == 0.25);
 ```
 
-[lib/std/csv.cove:312](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L312)
+[lib/std/csv.cove:310](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L310)
 
 ## <a id="Reader"></a>`Reader`
 
@@ -365,7 +365,7 @@ Fields:
 
 Impls: [`impl Reader`](#impl-Reader).
 
-[lib/std/csv.cove:439](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L439)
+[lib/std/csv.cove:437](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L437)
 
 ### <a id="Reader.row"></a>`Reader.row`
 
@@ -375,7 +375,7 @@ Slice<const Field> row
 
 the last row's fields; empty before the first and once [`next_row()`](#Reader.next_row) gave false
 
-[lib/std/csv.cove:440](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L440)
+[lib/std/csv.cove:438](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L438)
 
 ### <a id="Reader.columns"></a>`Reader.columns`
 
@@ -385,11 +385,11 @@ size_t columns
 
 the fields that a row must have; with `uneven`, the most that one has had
 
-[lib/std/csv.cove:441](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L441)
+[lib/std/csv.cove:439](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L439)
 
 ## <a id="impl-Reader"></a>`impl Reader`
 
-[lib/std/csv.cove:462](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L462)
+[lib/std/csv.cove:460](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L460)
 
 ### <a id="Reader.over"></a>`Reader::over`
 
@@ -434,7 +434,7 @@ r.next_row();
 assert(r.row[1].raw == "5' 5\"");
 ```
 
-[lib/std/csv.cove:497](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L497)
+[lib/std/csv.cove:495](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L495)
 
 ### <a id="Reader.from"></a>`Reader::from`
 
@@ -506,7 +506,7 @@ csv::Error e = r.finish();
 assert(!e.failed() && sum == 12);
 ```
 
-[lib/std/csv.cove:572](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L572)
+[lib/std/csv.cove:570](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L570)
 
 ### <a id="Reader.next_row"></a>`Reader::next_row`
 
@@ -543,7 +543,7 @@ bool third = r.next_row();
 assert(!third);
 ```
 
-[lib/std/csv.cove:869](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L869)
+[lib/std/csv.cove:867](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L867)
 
 ### <a id="Reader.find_column"></a>`Reader::find_column`
 
@@ -580,7 +580,7 @@ assert(r.find_column("name") == 1);
 assert(r.find_column("email") == NOT_FOUND);
 ```
 
-[lib/std/csv.cove:906](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L906)
+[lib/std/csv.cove:904](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L904)
 
 ### <a id="Reader.column"></a>`Reader::column`
 
@@ -621,7 +621,7 @@ csv::Error e = r.finish();
 assert(email == 0 && e.is(error::MISSING_KEY, error::STD));
 ```
 
-[lib/std/csv.cove:947](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L947)
+[lib/std/csv.cove:945](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L945)
 
 ### <a id="Reader.int_at"></a>`Reader::int_at`
 
@@ -662,7 +662,7 @@ csv::Error e = r.finish();
 assert(none == 0 && e.is(error::INVALID_NUMBER, error::STD));
 ```
 
-[lib/std/csv.cove:1037](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1037)
+[lib/std/csv.cove:1035](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1035)
 
 ### <a id="Reader.uint_at"></a>`Reader::uint_at`
 
@@ -702,7 +702,7 @@ csv::Error e = r.finish();
 assert(port == 0 && e.is(error::INVALID_NUMBER, error::STD));    // no unsigned number has a sign
 ```
 
-[lib/std/csv.cove:1074](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1074)
+[lib/std/csv.cove:1072](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1072)
 
 ### <a id="Reader.double_at"></a>`Reader::double_at`
 
@@ -739,7 +739,7 @@ csv::Error e = r.finish();
 assert(!e.failed() && sum == 3.75);
 ```
 
-[lib/std/csv.cove:1108](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1108)
+[lib/std/csv.cove:1106](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1106)
 
 ### <a id="Reader.text_at"></a>`Reader::text_at`
 
@@ -779,7 +779,7 @@ r.next_row();
 assert(r.text_at(1, &arena) == "a \"b\"");
 ```
 
-[lib/std/csv.cove:1145](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1145)
+[lib/std/csv.cove:1143](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1143)
 
 ### <a id="Reader.error"></a>`Reader::error`
 
@@ -811,7 +811,7 @@ r.next_row();
 assert(r.error().failed());    // the second row is longer
 ```
 
-[lib/std/csv.cove:1172](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1172)
+[lib/std/csv.cove:1170](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1170)
 
 ### <a id="Reader.offset"></a>`Reader::offset`
 
@@ -842,7 +842,7 @@ csv::Error e = r.finish();
 assert(e.failed() && r.offset() == 7);    // the d, since only a delimiter or a line end can follow the quote
 ```
 
-[lib/std/csv.cove:1211](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1211)
+[lib/std/csv.cove:1209](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1209)
 
 ### <a id="Reader.line_and_column"></a>`Reader::line_and_column`
 
@@ -879,7 +879,7 @@ assert(e.failed() && count == 0);
 assert(line == 2 && column == 5);
 ```
 
-[lib/std/csv.cove:1263](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1263)
+[lib/std/csv.cove:1261](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1261)
 
 ### <a id="Reader.finish"></a>`Reader::finish`
 
@@ -913,7 +913,7 @@ assert(e.is(error::UNEXPECTED_END, error::STD));
 assert(r.offset() == 6);    // the quote that nothing closes
 ```
 
-[lib/std/csv.cove:1294](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1294)
+[lib/std/csv.cove:1292](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1292)
 
 ## <a id="Writer"></a>`Writer`
 
@@ -955,11 +955,11 @@ assert(text.as_str() == "\"5\"\" pipe\",3,2.5\n");
 
 Impls: [`impl Writer`](#impl-Writer).
 
-[lib/std/csv.cove:1474](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1474)
+[lib/std/csv.cove:1453](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1453)
 
 ## <a id="impl-Writer"></a>`impl Writer`
 
-[lib/std/csv.cove:1482](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1482)
+[lib/std/csv.cove:1461](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1461)
 
 ### <a id="Writer.over"></a>`Writer::over`
 
@@ -1001,7 +1001,7 @@ w.end_row();
 assert(text.as_str() == "1,5;\"a;b\"\r\n");
 ```
 
-[lib/std/csv.cove:1515](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1515)
+[lib/std/csv.cove:1494](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1494)
 
 ### <a id="Writer.write_str"></a>`Writer::write_str`
 
@@ -1037,7 +1037,7 @@ w.end_row();
 assert(text.as_str() == "plain text,\"red, green\"\n");
 ```
 
-[lib/std/csv.cove:1605](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1605)
+[lib/std/csv.cove:1584](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1584)
 
 ### <a id="Writer.write_int"></a>`Writer::write_int`
 
@@ -1073,7 +1073,7 @@ w.end_row();
 assert(text.as_str() == "-1,0,1\n");
 ```
 
-[lib/std/csv.cove:1659](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1659)
+[lib/std/csv.cove:1638](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1638)
 
 ### <a id="Writer.write_uint"></a>`Writer::write_uint`
 
@@ -1107,7 +1107,7 @@ w.end_row();
 assert(text.as_str() == "18446744073709551615\n");
 ```
 
-[lib/std/csv.cove:1689](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1689)
+[lib/std/csv.cove:1668](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1668)
 
 ### <a id="Writer.write_double"></a>`Writer::write_double`
 
@@ -1143,7 +1143,7 @@ w.end_row();
 assert(text.as_str() == "0.1,1e+100\n");
 ```
 
-[lib/std/csv.cove:1721](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1721)
+[lib/std/csv.cove:1700](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1700)
 
 ### <a id="Writer.end_row"></a>`Writer::end_row`
 
@@ -1174,7 +1174,7 @@ w.end_row();
 assert(text.as_str() == "\"\"\n2\n");    // without the quotes, the first line would be no row
 ```
 
-[lib/std/csv.cove:1749](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1749)
+[lib/std/csv.cove:1728](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1728)
 
 ### <a id="Writer.write_row"></a>`Writer::write_row`
 
@@ -1207,7 +1207,7 @@ w.write_row(header);
 assert(text.as_str() == "id,name\n");
 ```
 
-[lib/std/csv.cove:1784](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1784)
+[lib/std/csv.cove:1763](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1763)
 
 ### <a id="Writer.finish"></a>`Writer::finish`
 
@@ -1243,4 +1243,4 @@ csv::Error e = w.finish();
 assert(e.failed());
 ```
 
-[lib/std/csv.cove:1819](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1819)
+[lib/std/csv.cove:1798](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1798)

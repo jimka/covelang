@@ -267,7 +267,7 @@ a text that is not pairs of hexadecimal digits; [`std::encoding`](encoding.md) g
 INVALID_ESCAPE = 15
 ```
 
-an unknown or damaged escape; std::json, std::toml and [`std::encoding`](encoding.md) give it
+an unknown or damaged escape; std::encoding, std::json, std::toml and std::xml give it
 
 [lib/std/error.cove:92](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L92)
 
@@ -277,7 +277,7 @@ an unknown or damaged escape; std::json, std::toml and [`std::encoding`](encodin
 INVALID_SYNTAX = 16
 ```
 
-a byte the grammar does not allow there; std::json, std::csv and std::toml give it
+a byte the grammar does not allow there; std's parsers give it
 
 [lib/std/error.cove:93](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L93)
 
@@ -287,7 +287,7 @@ a byte the grammar does not allow there; std::json, std::csv and std::toml give 
 UNEXPECTED_END = 17
 ```
 
-a text that ends inside a value; std::json, std::csv and std::toml give it
+a text that ends inside a value; std's parsers give it
 
 [lib/std/error.cove:94](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L94)
 
@@ -297,7 +297,7 @@ a text that ends inside a value; std::json, std::csv and std::toml give it
 TOO_DEEP = 18
 ```
 
-more levels of nesting than the reader or writer allows; std::json and std::toml give it
+more nesting than the reader or writer allows; std::json, std::toml and std::xml give it
 
 [lib/std/error.cove:95](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L95)
 
@@ -307,7 +307,7 @@ more levels of nesting than the reader or writer allows; std::json and std::toml
 DUPLICATE_KEY = 19
 ```
 
-a key, table or column that is there twice; std::json, std::csv and std::toml give it
+a key, table, column or attribute that is there twice; std's parsers give it
 
 [lib/std/error.cove:96](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L96)
 
@@ -317,7 +317,7 @@ a key, table or column that is there twice; std::json, std::csv and std::toml gi
 WRONG_TYPE = 20
 ```
 
-a value that is not of the type asked for; std::json and std::toml give it
+a value that is not of the type asked for; std::json, std::toml and std::xml give it
 
 [lib/std/error.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L97)
 
@@ -350,6 +350,26 @@ MISSING_KEY = 23
 a key or name that is not there, such as a column's; std::csv gives it
 
 [lib/std/error.cove:100](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L100)
+
+## <a id="MISMATCHED_TAG"></a>`MISMATCHED_TAG`
+
+```cove
+MISMATCHED_TAG = 24
+```
+
+an end tag that is not its start tag's; std::xml gives it
+
+[lib/std/error.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L101)
+
+## <a id="TOO_MANY"></a>`TOO_MANY`
+
+```cove
+TOO_MANY = 25
+```
+
+more items in one place than a reader allows; std::xml gives it
+
+[lib/std/error.cove:102](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L102)
 
 ## <a id="from_errno"></a>`from_errno`
 
@@ -386,7 +406,7 @@ if (file != nullptr) {
 assert(e.is(ENOENT, error::ERRNO));
 ```
 
-[lib/std/error.cove:148](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L148)
+[lib/std/error.cove:150](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L150)
 
 ## <a id="from_code"></a>`from_code`
 
@@ -425,7 +445,7 @@ e = error::from_code(clock_nanosleep(CLOCK_MONOTONIC, 0, &pause, nullptr));
 assert(!e.failed());
 ```
 
-[lib/std/error.cove:183](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L183)
+[lib/std/error.cove:185](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L185)
 
 ## <a id="from_std"></a>`from_std`
 
@@ -466,11 +486,11 @@ int main() {
 }
 ```
 
-[lib/std/error.cove:218](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L218)
+[lib/std/error.cove:220](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L220)
 
 ## <a id="impl-Error"></a>`impl Error`
 
-[lib/std/error.cove:286](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L286)
+[lib/std/error.cove:290](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L290)
 
 ### <a id="Error.failed"></a>`Error::failed`
 
@@ -504,7 +524,7 @@ if (e.failed()) {
 assert(port == 8080);
 ```
 
-[lib/std/error.cove:312](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L312)
+[lib/std/error.cove:316](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L316)
 
 ### <a id="Error.is"></a>`Error::is`
 
@@ -543,7 +563,7 @@ if (e.is(error::OUT_OF_RANGE, error::STD)) {
 assert(limit == UINT64_MAX);
 ```
 
-[lib/std/error.cove:345](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L345)
+[lib/std/error.cove:349](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L349)
 
 ### <a id="Error.is_not_found"></a>`Error::is_not_found`
 
@@ -579,7 +599,7 @@ assert(!e.failed());
 assert(settings == "theme=dark");
 ```
 
-[lib/std/error.cove:376](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L376)
+[lib/std/error.cove:380](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L380)
 
 ### <a id="Error.message"></a>`Error::message`
 
@@ -592,7 +612,8 @@ The text of the error. std's texts are `"end of file"`, `"out of memory"`, `"unk
 `"null byte in path"`, `"text holds a null byte"`, `"invalid network address"`, `"invalid date or time"`,
 `"an earlier read or write failed"`, `"invalid hexadecimal"`, `"invalid escape"`, `"invalid syntax"`,
 `"the text ends too early"`, `"nested too deeply"`, `"duplicate key"`, `"a value of another type"`,
-`"no room for all of it"`, `"a wrong number of values"` and `"a missing key"`.
+`"no room for all of it"`, `"a wrong number of values"`, `"a missing key"`,
+`"an end tag that does not match its start tag"` and `"too many items"`.
 
 Returns:
 
@@ -622,4 +643,4 @@ if (e.failed()) {
 assert(port == 8080 && strcmp(e.message(), "invalid number") == 0);
 ```
 
-[lib/std/error.cove:414](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L414)
+[lib/std/error.cove:419](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L419)
