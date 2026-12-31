@@ -25,6 +25,7 @@ Not the user's, and open to change:
 - `find` splits at every point and knows no quotes.
 - `MAX_DEPTH` is 512, the root included. `[[a]]` is two levels.
 - A table with up to 32 keys is walked for a repeated key. A larger one goes into an index with SipHash-1-3 and a random secret.
+- One function reads the items of arrays and of inline tables, so the rule for commas stands in one place.
 - No vectors and no jump tables.
 - The nodes start with room for one per 8 bytes of text, not 16 (measured below). An allocator gets asked for 3 bytes per byte of text, not 1.5.
 

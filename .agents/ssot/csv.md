@@ -26,6 +26,7 @@ Not the user's, and open to change:
 - `write_str` asserts that the text does not lie in the builder's memory. It may always move, and `spare` gives room before the copy.
 - The writer quotes a first field that starts with a byte order mark of UTF-8 or UTF-16, since the reader would skip or refuse it.
 - `nan` and `inf` are written and read, as `std::fmt` does.
+- The writer tests eight bytes of a field at a time with `std::text::stop::portable`, which it shares with `std::json` (plan `std-xml`, 2026-12-31).
 
 ## Measured
 

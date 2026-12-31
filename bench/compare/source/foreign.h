@@ -599,6 +599,21 @@ void tomlc17_sums(Inputs *in, size_t n);
 void rust_toml_parse(Inputs *in, size_t n);
 void rust_toml_sums(Inputs *in, size_t n);
 
+// The XML works, on the document at in's text. The read loops go over the whole document n times, and write in result
+// the last count of elements times XML_ELEMENT plus attributes; pugixml's, which builds a tree, the length of the
+// root's name. The sums loops do so once, and write in out_len the bytes of the attributes' values and of the text,
+// decoded. The events loop steps over the attributes and counts the elements alone. expat_accepts says whether expat
+// finds a text of len bytes well-formed.
+#define XML_ELEMENT ((uint64_t)1 << 32)
+void expat_xml_read(Inputs *in, size_t n);
+void expat_xml_sums(Inputs *in, size_t n);
+bool expat_accepts(const char *text, size_t len);
+void pugi_xml_read(Inputs *in, size_t n);
+void pugi_xml_sums(Inputs *in, size_t n);
+void rust_xml_read(Inputs *in, size_t n);
+void rust_xml_events(Inputs *in, size_t n);
+void rust_xml_sums(Inputs *in, size_t n);
+
 // Each side's sizeof(Inputs), which the same-answer tests compare.
 size_t cxx_inputs_size(void);
 size_t rust_inputs_size(void);

@@ -1,0 +1,312 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::xml's reader against expat, pugixml and Rust's quick-xml, on the registries of Vulkan and OpenGL and a generated
+// document (docs/performance.md).
+import harness;
+import foreign;
+import std::bench;
+import std::error { Error };
+import std::fmt;
+import std::fs;
+import std::random { Rng };
+import std::string { Str, String, Builder };
+import std::test;
+import std::types;
+import std::xml { Kind, Reader };
+import std::libc::stdlib { free, getenv, malloc };
+import std::libc::string as cstring { memcpy };    // `as`, since std::string binds `string`
+
+enum : size_t {
+    MADE_SIZE = 4000000,    // the bytes of `records`: far more branches than the processor learns
+    WIDEST = 256,           // more than the longest text of SAMPLES and one byte
+};
+
+/** The documents, by their place in documents. */
+enum { VK, GL, RECORDS, DOCUMENT_COUNT };
+
+static const char *const DOCUMENT_NAMES[DOCUMENT_COUNT] = { "vk.xml", "gl.xml", "records" };
+
+/** The words of `records`. */
+static const Str WORDS[] = { "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa",
+                             "data", "value", "café", "naïve", "Straße", "東京" };
+
+/** The documents' texts, which use_document reads or makes once per process, and which live as long as it. */
+static Str documents[DOCUMENT_COUNT];
+static String files[RECORDS];
+
+/** Appends 1 to `most` random words, a reference between some of them. */
+static void append_words(Builder *out, Rng *rng, uint64_t most) {
+    uint64_t count = rng.below(most) + 1;
+
+    for (uint64_t i = 0; i < count; i++) {
+        if (i > 0) {
+            out.append(rng.below(20) == 0 ? " &amp; " : " ");    // 20: one in as many
+        }
+
+        out.append(WORDS[rng.below(sizeof(WORDS) / sizeof(WORDS[0]))]);
+    }
+}
+
+/** Makes MADE_SIZE bytes of records, with one to four attributes, prose, and up to five empty elements each. */
+static Str make_records() {
+    static const Str ATTRIBUTES[] = { "kind", "owner", "path" };
+    static Builder out;
+    Rng rng = Rng::make(2026);
+    out.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<records xmlns=\"urn:r\">\n");
+
+    while (out.len() < MADE_SIZE) {
+        out.append("  <record id=\"");
+        out.append_uint(rng.below(10000000) >> rng.below(24));    // 24: numbers of one to seven digits
+        out.append_byte('"');
+
+        for (size_t i = 0; i < sizeof(ATTRIBUTES) / sizeof(ATTRIBUTES[0]); i++) {
+            if (rng.below(3) != 0) {
+                out.append_byte(' ');
+                out.append(ATTRIBUTES[i]);
+                out.append("=\"");
+                append_words(&out, &rng, 3);
+                out.append_byte('"');
+            }
+        }
+
+        out.append(">\n    <title>");
+        append_words(&out, &rng, 6);
+        out.append("</title>\n    <body>");
+        append_words(&out, &rng, 40);
+        out.append("</body>\n");
+
+        for (uint64_t tags = rng.below(6); tags > 0; tags--) {
+            out.append("    <tag n=\"");
+            out.append_uint(rng.below(10000));
+            out.append("\"/>\n");
+        }
+
+        out.append("  </record>\n");
+    }
+
+    out.append("</records>\n");
+
+    return out.as_str();
+}
+
+/** Reads and makes the documents, once per process, and points inputs' text at one of them. */
+static void use_document(int k) {
+    if (documents[RECORDS].len == 0) {
+        const char *dir = getenv("XML_DIR");
+
+        if (dir == nullptr) {
+            test::skip("XML_DIR is not set; make bench-compare sets it to what make bench-deps fetched");
+        }
+
+        for (int i = 0; i < RECORDS; i++) {
+            Builder path = {};
+            defer path.free();
+            path.append(dir.to_str());
+            path.append_byte('/');
+            path.append(DOCUMENT_NAMES[i].to_str());
+            String text, Error e = fs::read_file(path.as_str());    // kept for the process's life
+            test::succeeded(e);
+            files[i] = text;
+            documents[i] = files[i].as_str();
+        }
+
+        documents[RECORDS] = make_records();
+        keep_freed_memory();
+    }
+
+    harness::inputs.text = documents[k].data;
+    harness::inputs.text_len = documents[k].len;
+}
+
+/** next() and attribute() to the end of in's text, n times; the last counts. */
+static void std_read(Inputs *in, size_t n) {
+    uint64_t items = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        Reader r = Reader::over((Str){ in.text, in.text_len });
+        items = 0;
+
+        for (Kind k = r.next(); k != xml::END; k = r.next()) {
+            if (k == xml::ELEMENT) {
+                items += XML_ELEMENT;
+
+                while (r.attribute()) {
+                    items++;
+                }
+            }
+        }
+
+        items = r.finish().failed() ? 0 : items;
+        bench::keep(&items);
+    }
+
+    in.result = items;
+}
+
+/** next() to the end of in's text, n times; the last count of elements. */
+static void std_events(Inputs *in, size_t n) {
+    uint64_t elements = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        Reader r = Reader::over((Str){ in.text, in.text_len });
+        elements = 0;
+
+        for (Kind k = r.next(); k != xml::END; k = r.next()) {
+            elements += k == xml::ELEMENT;
+        }
+
+        elements = r.finish().failed() ? 0 : elements;
+        bench::keep(&elements);
+    }
+
+    in.result = elements;
+}
+
+/** The sums of what the reader gives, decoded. */
+static void std_sums(Inputs *in, size_t n) {
+    (void)n;
+    Reader r = Reader::over((Str){ in.text, in.text_len });
+    Builder decoded = {};
+    defer decoded.free();
+    in.result = 0;
+
+    for (Kind k = r.next(); k != xml::END; k = r.next()) {
+        if (k == xml::TEXT) {
+            r.append_to(&decoded);
+        }
+
+        in.result += k == xml::ELEMENT ? XML_ELEMENT : 0;
+
+        while (r.attribute()) {
+            in.result++;
+            r.append_to(&decoded);
+        }
+    }
+
+    test::succeeded(r.finish());
+    test::succeeded(decoded.error());
+    in.out_len = decoded.len();
+}
+
+[[bench]] void reads_xml() {
+    harness::prepare();
+
+    for (int k = 0; k < DOCUMENT_COUNT; k++) {
+        use_document(k);
+        Builder name = {};
+        defer name.free();
+        name.append("xml read, ");
+        name.append(DOCUMENT_NAMES[k].to_str());
+        name.append_byte('\0');
+        const char *work = name.as_str().data;
+        harness::measure(work, std_read, "expat (C)", expat_xml_read);
+        harness::measure(work, std_read, "pugixml, a tree (C++)", pugi_xml_read);
+        harness::measure(work, std_read, "quick-xml (Rust)", rust_xml_read);
+        Builder events = {};
+        defer events.free();
+        events.append("xml elements only, ");
+        events.append(DOCUMENT_NAMES[k].to_str());
+        events.append_byte('\0');
+        harness::measure(events.as_str().data, std_events, "quick-xml (Rust)", rust_xml_events);
+    }
+}
+
+[[test]] void reads_xml_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+
+    for (int k = 0; k < DOCUMENT_COUNT; k++) {
+        use_document(k);
+        harness::run(std_sums, 1);
+        uint64_t items = in.result;
+        size_t bytes = in.out_len;
+        test::check(items > XML_ELEMENT && bytes > 0);
+        harness::run(expat_xml_sums, 1);
+        test::check(in.result == items && in.out_len == bytes);
+        harness::run(pugi_xml_sums, 1);
+        test::check(in.result == items && in.out_len == bytes);
+        harness::run(rust_xml_sums, 1);
+        test::check(in.result == items && in.out_len == bytes);
+    }
+}
+
+[[test]] void timed_xml_loops_do_the_same_work() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+
+    for (int k = 0; k < DOCUMENT_COUNT; k++) {
+        use_document(k);
+        harness::run(std_read, 2);
+        uint64_t items = in.result;
+        test::check(items > XML_ELEMENT);
+        harness::run(expat_xml_read, 2);
+        test::equal<uint64_t>(in.result, items);
+        harness::run(rust_xml_read, 2);
+        test::equal<uint64_t>(in.result, items);
+        harness::run(std_events, 2);
+        test::equal<uint64_t>(in.result, items / XML_ELEMENT);
+        harness::run(rust_xml_events, 2);
+        test::equal<uint64_t>(in.result, items / XML_ELEMENT);
+        harness::run(pugi_xml_read, 2);
+        test::check(in.result == (k == RECORDS ? sizeof("records") : sizeof("registry")) - 1);
+    }
+}
+
+/** Fails unless the reader and expat agree on whether a text, copied into a block of its size, is well-formed. */
+static void check_agreement(const char *text, size_t len) {
+    char *block = malloc(len);
+    defer free(block);
+    memcpy(block, text, len);
+    Reader r = Reader::over((Str){ block, len });
+
+    for (Kind k = r.next(); k != xml::END; k = r.next()) {
+        while (r.attribute()) {
+        }
+    }
+
+    Error e = r.finish();
+    test::checkf(expat_accepts(block, len) == !e.failed(), "%s at %zu, but expat does not agree: %.*s", e.message(),
+                 r.offset(), (int)len, block);
+}
+
+[[test]] void expat_agrees_on_what_is_well_formed() {
+    // The first `start` bytes stay as they are: in a declaration, expat takes `version="1a0"`. Nor is there a document
+    // type, whose declarations std::xml does not check.
+    static const struct {
+        Str text;
+        size_t start;
+    } SAMPLES[] = {
+        { "<?xml version=\"1.0\" encoding='utf-8' standalone=\"no\"?>\n<!-- a -->\n<?go x y?><a b=\"1\" c = '2'>"
+          "t&amp;&#x41;&#65;<b/>]]<!--c--><![CDATA[x<]]><d e='&lt;' >u</d ></a>\n<!--e-->",
+          55 },
+        { "<a b=\"1\" c=\"2\"/>", 0 },
+        { "<a><b cc=\"\" dd=\"\" longer-name1=\"\" longer-name2=\"\"/></a>", 0 },
+        { "<x:a xmlns:x=\"u\" x:b=\"v\" b='w'><x:a/>\r\n<?p?>\t]&gt; &quot;&apos;</x:a><?q r?>", 0 },
+        { "<é ü='ö'>東京<é/>&#x6771;</é>", 0 },
+    };
+    static const Str CHANGES = "<>&;'\"=/!?-[]# \t\r\n:.0aAbcxX%\x01\x80";
+
+    for (size_t s = 0; s < sizeof(SAMPLES) / sizeof(SAMPLES[0]); s++) {
+        Str text = SAMPLES[s].text;
+        char changed[WIDEST];
+        check_agreement(text.data, text.len);
+
+        for (size_t at = SAMPLES[s].start; at < text.len; at++) {
+            Str rest = text.slice_from(at);
+            memcpy(changed, text.data, at);
+            check_agreement(changed, at);    // cut short
+            memcpy(changed + at, rest.data + 1, rest.len - 1);
+            check_agreement(changed, text.len - 1);    // a byte removed
+
+            for (size_t i = 0; i < CHANGES.len; i++) {
+                changed[at] = CHANGES.data[i];
+                memcpy(changed + at + 1, rest.data + 1, rest.len - 1);
+                check_agreement(changed, text.len);    // a byte replaced
+                memcpy(changed + at + 1, rest.data, rest.len);
+                check_agreement(changed, text.len + 1);    // a byte put in
+            }
+        }
+    }
+}

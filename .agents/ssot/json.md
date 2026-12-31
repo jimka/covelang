@@ -13,6 +13,7 @@ User decisions, 2026-12-30 and 2026-12-31:
 - Invalid UTF-8 and lone surrogate escapes are rejected.
 - Performance first, memory second. Below 0.7 of yyjson's speed on any file, the user decides about binding yyjson. The tree stayed above, so std binds nothing.
 - `key(level)` and `item(level)` require the level. With an optional one, a program that forgot it would still get a wrong value without an error.
+- The tree's first estimate of nodes stays at one per 16 bytes of text (figures under Measured).
 - `make bench-deps` may download yyjson and three JSON files at pinned commits. Nothing is vendored.
 - `lib/` grows by at most 1,850 code lines and 5,400 lines in all for this module. The plan's estimate of 1,250 was too low for an API of many small functions. `skip_unchecked()`, the writer's copy of a text's last bytes by words, and the stack table for duplicate keys stay.
 
@@ -33,7 +34,7 @@ Not the user's, and open to change:
 - A failed call of the writer writes nothing of its value, though its comma may stand.
 - Duplicate keys: up to 8 keys are compared with each other, up to 64 go into a table on the stack by a quick hash, and more into an allocated table by SipHash with a random key.
 - A text that is given to the writer may lie in its builder's memory only while the builder need not grow. An `assert` checks it, since the length is measured before the bytes are written. `append_to` follows `Builder::append`'s rule.
-- `std::json::stop` has an SSE2 file for x86-64 and portable code for the rest. AVX2 gained nothing. It finds only the end of plain text in a string; the marks of 64 bytes that `skip_unchecked()` uses are `std::text::marks`, shared with `std::csv` (plan `std-csv`, 2026-12-31).
+- The search for the end of plain text in a string is `std::text::stop` and `std::text::scan`, shared with `std::xml` (plan `std-xml`, 2026-12-31): an SSE2 file for x86-64 and portable code for the rest. AVX2 gained nothing. The marks of 64 bytes that `skip_unchecked()` uses are `std::text::marks`, shared with `std::csv` (plan `std-csv`, 2026-12-31).
 
 ## Measured
 
@@ -46,6 +47,26 @@ Not the user's, and open to change:
 | write, compact (goal 0.5) | 0.61 | 0.50 | 0.81 | 0.74 |
 | four fields of each status, `skip()` | 0.65 | | | |
 | the same, `skip_unchecked()` | 0.84 | | | |
+
+The search for a string's end moved to `std::text::scan` with plan `std-xml`. By their best times, none of 16 works became more than 2% slower, with the default placement of code or with functions aligned to 64 bytes, and some became up to 4% faster.
+
+The first estimate of nodes, one per 16 bytes of text, was measured against one per 12 and 8 on the same day, at `-O2` with aligned functions, since `std::toml` gained by 8 ([TOML](toml.md)). The figures are the time with 16 divided by the time. Two copies of 16 differed by up to 2% on most files, 4% at the worst.
+
+| Document | First parse, 12 | First parse, 8 | Repeated, 12 | Repeated, 8 |
+| --- | --- | --- | --- | --- |
+| canada.json | 1.00 | 1.00 | 1.10 | 1.09 |
+| citm_catalog.json | 1.00 | 1.01 | 1.84 | 1.84 |
+| twitter.json | 0.99 | 0.99 | 1.54 | 1.57 |
+| records, 4 MB | 0.99 | 0.99 | 0.98 | 1.03 |
+| small objects, 24 KB | 0.73 | 1.00 | 1.05 | 1.01 |
+| small numbers, 31 KB | 1.01 | 1.00 | 0.62 | 1.00 |
+| a configuration, 17 KB | 1.06 | 1.03 | 1.03 | 1.01 |
+| prose, 80 KB | 1.00 | 0.86 | 1.01 | 0.65 |
+
+- It stays at 16. The parser itself gains nothing: when freed memory stays in the process, the three are within 5%. The large differences come from when `malloc` gives memory back between parses.
+- So their sign depends on the size. Over four kinds of generated documents of 8 KB to 4 MB, repeated parses with 8 ran at 0.4 to 2.7 times the speed of 16. Prose gained from 192 KB and lost from 48 to 128 KB. First parses gained up to 1.5 for dense documents of 48 to 96 KB, and were otherwise mostly within 5%.
+- 8 would ask the allocator for 3 bytes per byte of text, not 1.5. The peak of resident memory was the same within 4% for the four large documents, since the array is trimmed after the parse.
+- A program that parses many documents avoids the effect by raising `M_TRIM_THRESHOLD` and `M_MMAP_THRESHOLD` with `mallopt`, as the runs with kept memory did.
 
 Tried without a gain: AVX2, Clinger's fast path, inlining `eisel_lemire` into `decimal_to_double`, and reading an integer's digits eight at a time.
 

@@ -27,6 +27,7 @@ use bit_set::BitSet;
 use bumpalo::Bump;
 use foldhash::fast::FixedState;
 use percent_encoding::{percent_decode, percent_encode, AsciiSet, NON_ALPHANUMERIC};
+use quick_xml::{escape::resolve_predefined_entity, events::Event, XmlVersion};
 use rand::rngs::SmallRng;
 use rand::seq::SliceRandom;
 use rand::{Rng, RngExt, SeedableRng};
@@ -2390,6 +2391,106 @@ pub unsafe extern "C" fn rust_toml_sums(inp: *mut Inputs, _n: usize) {
     inp.result = 0;
     inp.out_len = 0;
     add_toml_table(inp, &root);
+}
+
+/// foreign.h's XML_ELEMENT.
+const XML_ELEMENT: u64 = 1 << 32;
+
+/// The document at in.text.
+unsafe fn xml_text(inp: &Inputs) -> &'static str {
+    str::from_utf8(slice::from_raw_parts(inp.text, inp.text_len)).unwrap()
+}
+
+/// quick-xml's events of in.text, and each start tag's attributes, n times; the last counts.
+#[no_mangle]
+pub unsafe extern "C" fn rust_xml_read(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut items = 0;
+
+    for _ in 0..n {
+        let mut reader = quick_xml::Reader::from_str(xml_text(inp));
+        items = 0;
+
+        loop {
+            match reader.read_event().unwrap() {
+                Event::Start(tag) | Event::Empty(tag) => {
+                    items += XML_ELEMENT;
+
+                    for attribute in tag.attributes().with_checks(false) {
+                        keep(&attribute.unwrap());
+                        items += 1;
+                    }
+                }
+                Event::Eof => break,
+                _ => {}
+            }
+        }
+
+        keep(&items);
+    }
+
+    inp.result = items;
+}
+
+/// quick-xml's events of in.text alone, n times; the last count of elements.
+#[no_mangle]
+pub unsafe extern "C" fn rust_xml_events(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut elements = 0;
+
+    for _ in 0..n {
+        let mut reader = quick_xml::Reader::from_str(xml_text(inp));
+        elements = 0;
+
+        loop {
+            match reader.read_event().unwrap() {
+                Event::Start(_) | Event::Empty(_) => elements += 1,
+                Event::Eof => break,
+                _ => {}
+            }
+        }
+
+        keep(&elements);
+    }
+
+    inp.result = elements;
+}
+
+/// The sums of the document that quick-xml reads (foreign.h).
+#[no_mangle]
+pub unsafe extern "C" fn rust_xml_sums(inp: *mut Inputs, _n: usize) {
+    let inp = &mut *inp;
+    let mut reader = quick_xml::Reader::from_str(xml_text(inp));
+    let mut depth = 0;
+    inp.result = 0;
+    inp.out_len = 0;
+
+    loop {
+        let event = reader.read_event().unwrap();
+
+        match &event {
+            Event::Start(tag) | Event::Empty(tag) => {
+                depth += matches!(event, Event::Start(_)) as usize;
+                inp.result += XML_ELEMENT;
+
+                for attribute in tag.attributes() {
+                    inp.result += 1;
+                    inp.out_len += attribute.unwrap().normalized_value(XmlVersion::Explicit1_0).unwrap().len();
+                }
+            }
+            Event::End(_) => depth -= 1,
+            Event::Text(text) if depth > 0 => inp.out_len += text.xml10_content().unwrap().len(),
+            Event::CData(text) => inp.out_len += text.xml10_content().unwrap().len(),
+            Event::GeneralRef(name) => {
+                inp.out_len += match name.resolve_char_ref().unwrap() {
+                    Some(c) => c.len_utf8(),
+                    None => resolve_predefined_entity(&name.decode().unwrap()).unwrap().len(),
+                };
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
 }
 
 /// The size of Inputs, which must be foreign.h's.

@@ -11,7 +11,7 @@ import std::error {
     Error, ERRNO, STD, END_OF_FILE, OUT_OF_MEMORY, UNKNOWN, INVALID_ENCODING, INVALID_BASE64, INVALID_NUMBER,
     OUT_OF_RANGE, INVALID_RADIX, INVALID_PATH, NULL_BYTE, INVALID_ADDRESS, INVALID_TIME,
     EARLIER_FAILURE, INVALID_HEX, INVALID_ESCAPE, INVALID_SYNTAX, UNEXPECTED_END, TOO_DEEP, DUPLICATE_KEY, WRONG_TYPE,
-    NO_ROOM, WRONG_COUNT, MISSING_KEY, RESOLVE
+    NO_ROOM, WRONG_COUNT, MISSING_KEY, MISMATCHED_TAG, TOO_MANY, RESOLVE
 };
 import std::types;
 import std::test;
@@ -130,6 +130,8 @@ static (int32_t, Error) parse(const char *text) {
     test::equal_c_text((Error){ NO_ROOM, STD }.message(), "no room for all of it");
     test::equal_c_text((Error){ WRONG_COUNT, STD }.message(), "a wrong number of values");
     test::equal_c_text((Error){ MISSING_KEY, STD }.message(), "a missing key");
+    test::equal_c_text((Error){ MISMATCHED_TAG, STD }.message(), "an end tag that does not match its start tag");
+    test::equal_c_text((Error){ TOO_MANY, STD }.message(), "too many items");
 }
 
 [[test]] void resolve_codes_get_gai_strerrors_text() {
@@ -140,7 +142,7 @@ static (int32_t, Error) parse(const char *text) {
 [[test]] void codes_outside_the_table_get_the_generic_text() {
     test::equal_c_text((Error){ 99, STD }.message(), "error 99 in domain 2");
     // Just past the end of std's table, and below its start, give the generic text too.
-    test::equal_c_text((Error){ 24, STD }.message(), "error 24 in domain 2");
+    test::equal_c_text((Error){ 26, STD }.message(), "error 26 in domain 2");
     test::equal_c_text((Error){ -1, STD }.message(), "error -1 in domain 2");
     test::equal_c_text((Error){ INT32_MIN, UINT32_MAX }.message(), "error -2147483648 in domain 4294967295");
 }

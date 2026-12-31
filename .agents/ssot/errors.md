@@ -18,6 +18,8 @@ Codes 15 to 20 in `STD`, `INVALID_ESCAPE` (shared with `std::encoding`), `INVALI
 
 Codes 21 to 23 in `STD`, `NO_ROOM`, `WRONG_COUNT` and `MISSING_KEY`, from plan `std-csv` (2026-12-31), not the user's: more than the program's array or buffer holds, a row of another length, and a name that a text lacks, named generally for the other parsers ([CSV](csv.md)).
 
+Codes 24 and 25 in `STD`, `MISMATCHED_TAG` and `TOO_MANY`, from plan `std-xml` (2026-12-31), not the user's: an end tag with another name than its start tag, the commonest mistake in XML, for which `INVALID_SYNTAX` would not say what is wrong; and more items in one place than a reader allows, the attributes of a tag ([XML](xml.md)). A repeated attribute is `DUPLICATE_KEY`.
+
 From plan `std-string-builder` (2026-12-06), not the user's: a sink that keeps its first failure, a `string::Builder` or a writer, lets its writes return nothing or a discardable `Error`, and its owner reads the failure once from the sink ([Writers](writers.md)).
 
 From plan `std-thread` (2026-12-23, its audit), not the user's: `error::from_code(code)` makes the `Error` of an error number a C call returned rather than set in `errno`, `{}` for 0, else `ERRNO` and the code; `std::os`'s spawn and every `std::thread` setup call use it, so the rule has one home beside `from_errno` (accepted by the user, 2026-12-23).

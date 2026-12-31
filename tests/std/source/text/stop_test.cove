@@ -1,0 +1,117 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::text::stop: first_stop as this build uses it, a target file's or the portable one, and the portable one, each
+// against a loop over the bytes; and std::text::scan's find_stop against the same loop.
+import std::text::scan;
+import std::text::stop;
+import std::text::stop::portable;
+import std::types;
+import std::test;
+
+enum : size_t {
+    BLOCK = 16,       // the bytes first_stop reads
+    CASES = 20000,    // random blocks: each byte below stands at each place about 200 times
+    TEXT = 50,        // the longest text for find_stop: three blocks and a rest
+};
+
+/** The bytes that the parsers look for, their neighbours, and others that a wrong mask could take for them. */
+static const unsigned char BYTES[] = {
+    '"', '!', '#', '\\', '[', ']', '{', '}', '|', 'Z', '^', '<', '=', ';', '>', '?', '&', '%', '\'', '(', '\r', '\n',
+    '\f', ',', '-', 0, 1, 0x1F, 0x20, 0x7F, 0x80, 0x8D, 0xA2, 0xA6, 0xA7, 0xBC, 0xBE, 0xDB, 0xDC, 0xFF,
+};
+
+/** The xorshift64 generator's state; any value but 0. */
+static uint64_t state = 88172645463325252u;
+
+/** The next value of Marsaglia's xorshift64, whose shifts 13, 7 and 17 give it the full period. */
+static uint64_t next() {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+
+    return state;
+}
+
+/** The index of the first of len bytes that is one of the four, or a control character; len for none. */
+static size_t first_of(const char *text, size_t len, char a, char b, char c, char d, bool controls) {
+    size_t i = 0;
+
+    while (i < len && text[i] != a && text[i] != b && text[i] != c && text[i] != d &&
+           !(controls && (unsigned char)text[i] < 0x20)) {
+        i++;
+    }
+
+    return i;
+}
+
+/** Checks both first_stops and find_stop on one block, for the bytes a to d. */
+static void check_bytes(const char *block, char a, char b, char c, char d, bool controls) {
+    size_t first = first_of(block, BLOCK, a, b, c, d, controls);
+
+    test::equal<size_t>(stop::first_stop(block, a, b, c, d, controls), first);
+    test::equal<size_t>(portable::first_stop(block, a, b, c, d, controls), first);
+    test::equal<size_t>((size_t)(scan::find_stop(block, block + BLOCK, a, b, c, d, controls) - block), first);
+}
+
+/** Checks a block for what each parser looks for: JSON's strings, XML's texts and values, and CSV's fields. */
+static void check_block(const char *block) {
+    check_bytes(block, '"', '\\', '"', '"', true);
+    check_bytes(block, '<', '&', '>', '\r', false);
+    check_bytes(block, '<', '&', '"', '"', true);
+    check_bytes(block, '<', '&', '\'', '\'', true);
+    check_bytes(block, '"', '\n', '\r', ',', false);
+}
+
+/** Fills a text with random bytes: only those looked for, or seven plain ones for each of them. */
+static void fill(char *text, size_t len, bool rare) {
+    for (size_t i = 0; i < len; i++) {
+        uint64_t r = next() >> 8;    // the generator's low bits are its weakest
+        uint64_t one_in = rare ? 8 : 1;
+        text[i] = r % one_in == 0 ? (char)BYTES[r / one_in % sizeof(BYTES)] : 'a';
+    }
+}
+
+[[test]] void each_byte_at_each_place() {
+    char block[BLOCK];
+
+    for (size_t at = 0; at < BLOCK; at++) {
+        for (int c = 0; c <= UINT8_MAX; c++) {
+            for (size_t i = 0; i < BLOCK; i++) {
+                block[i] = 'a';
+            }
+
+            block[at] = (char)c;
+            check_block(block);
+        }
+    }
+}
+
+[[test]] void random_blocks() {
+    char block[BLOCK];
+
+    for (size_t n = 0; n < CASES; n++) {
+        fill(block, BLOCK, n % 2 != 0);
+        check_block(block);
+    }
+}
+
+[[test]] void find_stop_over_every_length_and_start() {
+    char text[TEXT];
+
+    for (size_t n = 0; n < 40; n++) {    // 40 texts, the later ones with fewer bytes that end a run
+        fill(text, TEXT, n % 4 != 0);
+
+        for (size_t from = 0; from <= TEXT; from++) {
+            for (size_t to = from; to <= TEXT; to++) {
+                size_t first = from + first_of(text + from, to - from, '<', '&', '>', '\r', false);
+                const char *q = scan::find_stop(text + from, text + to, '<', '&', '>', '\r', false);
+                test::equal<size_t>((size_t)(q - text), first);
+                first = from + first_of(text + from, to - from, '<', '&', '"', '"', true);
+                q = scan::find_stop(text + from, text + to, '<', '&', '"', '"', true);
+                test::equal<size_t>((size_t)(q - text), first);
+            }
+        }
+    }
+}

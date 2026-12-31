@@ -1,6 +1,6 @@
 # Parsers
 
-The convention that std's format readers share (`std::json`, `std::csv`, `std::toml`, `std::xml`, `std::ini`, the schema-free reader of `std::protobuf`): shared rules, not a shared trait or token type. **Provisional**: a suggestion from a study, not a law, to be settled after the phase with CSV, TOML and XML. `std::json` ([JSON](json.md)), `std::csv` ([CSV](csv.md)) and `std::toml` ([TOML](toml.md)) are implemented. The study, with its measurements, is [research/parser-conventions.md](../../research/parser-conventions.md), kept as written; this file is the one to change.
+The convention that std's format readers share (`std::json`, `std::csv`, `std::toml`, `std::xml`, `std::ini`, the schema-free reader of `std::protobuf`): shared rules, not a shared trait or token type. Its core is **settled** (user decision, 2026-12-31), and the rest is what the four parsers made of it, open to change. `std::json` ([JSON](json.md)), `std::csv` ([CSV](csv.md)), `std::toml` ([TOML](toml.md)) and `std::xml` ([XML](xml.md)) are implemented. The study, with its measurements, is [research/parser-conventions.md](../../research/parser-conventions.md), kept as written; this file is the one to change.
 
 ## Decisions
 
@@ -34,92 +34,115 @@ Phase 2 (user decisions, 2026-12-31, accepting the recommendations), for the pla
 - `make bench-deps` may download the comparison libraries and test files of all three at pinned versions, and Cargo the crate `csv`; nothing is vendored.
 - The order: `json-loop-levels`, then CSV and TOML at the same time, then XML.
 
-## Suggested convention
+The core of the convention, settled after four parsers (user decisions, 2026-12-31, accepting the recommendations). A new parser follows it, and its plan asks the user before departing from it:
 
-From the study, not the user's decisions one by one and open to change:
+- A reader works on a text in memory and allocates nothing. A reader of a file or a pipe, as in `std::csv`, needs a buffer and is the exception.
+- The first error is kept, and `finish()` reads and checks the rest.
+- Loops over nested values require the level.
+- Error codes are shared, and places are byte offsets.
+- A writer appends to a `Builder`.
+- What a hostile text can cost has a limit.
+
+What the study suggested and the parsers changed, decided with it:
+
+- A tree is built over the shared scanning code, not over the reader.
+- A format may offer only a tree, as TOML does.
+- Each format decides whether it checks UTF-8.
+- `enter(kind)` and `position()` are not part of the convention.
+
+## The convention, after four parsers
+
+What the plans `std-json`, `std-csv`, `std-toml` and `std-xml` (2026-12-31) made of the study's suggestion. Beyond the settled core above, these are not the user's decisions unless marked, and are open to change.
+
+These points hold for all four:
+
+- The program calls a value or a tree; nothing calls the program back.
+- The whole text is checked against the format's grammar. What is not checked, the guide says.
+- The first error ends the reading, and its place is a byte offset. `Str::line_and_column` turns it into a line and a column, except for a `csv::Reader` over a descriptor, which has its own.
+- The codes are shared ([Errors](errors.md)): `INVALID_SYNTAX`, `INVALID_ESCAPE`, `UNEXPECTED_END`, `TOO_DEEP`, `DUPLICATE_KEY`, `WRONG_TYPE`. A format adds one only where a shared code would not say what is wrong.
+- A typed read says that a value is of another type; it never converts silently.
+- What a hostile text can cost has a limit: nesting, keys or attributes, and the time to find a repeated one.
+
+These hold for the three readers of steps, `std::json`, `std::csv` and `std::xml`:
 
 - A reader is a value made over a `Str` (`json::Reader::over(text)`). It allocates nothing and needs no `free`; the input outlives it and its views.
-- `next()` returns only the kind of what it read. `END` is 0: the end of the input or a failure.
-- What was read is in the reader's fields, valid until the next step: `raw`, the bytes in the input; `escaped`, whether they need decoding; a number's value.
-- After the first error every step gives `END` and every typed read a zero value. The helpers are `[[discardable]]`.
-- `finish()` also checks that nothing is left. `error()` gives the error earlier, `offset()` the byte, and `position()` the line and column, counted only when asked for.
-- Escapes are checked by the step and decoded on request: `r.is("name")`, `r.append_to(&builder)`, `r.text(&arena)`.
-- Helpers sit on top of `next()`: `enter(kind)`, `key()`, `item()`, typed reads such as `take_int()`, and `skip()`.
-- Nesting has a fixed limit held in the reader, and passing it is an error of its own.
-- The reader checks syntax, and the tree checks what needs memory, such as duplicate keys. Each reader's documentation says what it doesn't check.
-- A tree takes a `const Allocator *`, null or left out meaning the heap, and is built over the reader unless a plan measures that building it directly is worth a second parser.
+- What was read is in the reader's fields, valid until the next step: `raw`, the bytes in the input, and `escaped`, whether decoding changes them. `is(text)`, `text(&arena)` and `append_to(&builder)` decode on request.
+- After the first error every step gives `END` or false, and every typed read a zero value. The helpers are `[[discardable]]`, and `finish()` returns the error (user decision). `error()` gives it earlier.
+- `finish()` reads and checks the rest of the text.
+- What the program does not read is passed over and checked. A program never has to skip by hand.
+- A writer appends to a `Builder` of the program's, whose calls return nothing and whose errors the builder keeps. `finish()` returns the first.
 
-TOML fits least: only a tree can tell whether a document is valid, so the tree is its main interface.
+Where they differ:
 
-## What std::json found
+| Point | `std::json` | `std::csv` | `std::toml` | `std::xml` |
+| --- | --- | --- | --- | --- |
+| Interface | reader, writer, tree | reader, writer | tree | reader, writer |
+| A step | `next()` gives a `Kind`, `END` is 0 | `next_row()` gives a `bool`: a row is the only kind | none | as JSON |
+| What a step read | the fields | `row`, a slice of the program's array | – | the fields, with `name` |
+| Nested values | `key(level)`, `item(level)`, level required (user decision), from `enter_object()` and `enter_array()` | none | – | `child(level)` alone: an element is open once it is read |
+| UTF-8 | checked | not checked (user decision): files in other encodings are common | checked | checked, and each character |
+| Repeated names | the tree finds them; the reader would need memory | `column()` finds a repeated heading | always found | always found, by 256 bits per tag |
+| Input | in memory | also by row from a descriptor (user decision) | in memory | in memory |
+| Places | `offset()` | `offset()`, `line_and_column()` | `doc.offset`, `doc.earlier`, and each `Value.offset`, since people write the file | `offset()` |
+| Numbers | `as_int()` and `take_int()` with their like | `int_at(i)` and its like | `as_int()` and its like | none: XML has no numbers |
+| Deepest nesting | 512 levels, a bit each | – | 512 | 256, 8 bytes each |
 
-Departures from the convention in plan `std-json` (2026-12-31), not the user's and open to change:
+A tree:
 
-| The convention | `std::json` | Why |
-| --- | --- | --- |
-| The tree is built over the reader | Built directly, over shared scanning code | Measured 1.2 to 1.7 times as fast |
-| `enter(kind)` | `enter_object()` and `enter_array()` | Only two kinds can be entered |
-| The program skips what it does not want | `key()` and `item()` skip it | A forgotten `skip()` would misread the document |
-| `key()` and `item()` | `key(level)` and `item(level)`, with the level that `enter_object()` or `enter_array()` gave | A loop that is left early would else go on inside the nested value (plan `json-loop-levels`; that the level is required is the user's decision) |
-| `finish()` checks that nothing is left | It reads the rest | Unread values are not an error of the document |
-| A number's value is a field | `as_int()`, `as_uint()`, `as_double()` convert on request | Up to 1.27 times as fast on canada.json |
-| `position()` on the reader | `Str::line_and_column(offset)`, for every parser | A tree and the other parsers need the same |
-
-Speed rules that hold for the other parsers:
-
-- Jump to the end of a run of plain bytes with a `switch` on its length, rather than add the length to the pointer. The processor then guesses a branch and need not wait for the compare. The comment must say why, since the addition looks simpler.
-- Skip spaces by a compare and a branch, for the same reason.
-- Read a run of digits by its length, eight at a time, then the rest in one step.
-- Keep the place in a local variable during a step, and write `[[inline]]` at the calls of the shared scanning functions.
-- For texts below 16 bytes, two overlapping words of 8 or 4 bytes beat a loop over bytes.
-- Check and decode a tree's text in one pass over its own copy. Checking first and decoding after was slower.
-- A tree that converts everything can be faster than stepping through the same document with the reader.
-- When a vector step fails, take a fixed amount one byte at a time before the next vector, or back off, so that a text full of special characters is not slower than a plain loop (`std::encoding`).
-- Send the end of a text through the same vector code over a filled-up block, rather than keep a second loop for it. It measured faster for most short texts, though not for the shortest (`std::encoding`).
-- Portable vectors are slow on RISC-V without its vector extension.
-
-Other findings:
-
-- A program that leaves the loop of a nested value early would go on inside it. So a reader of nested values takes the level in a loop's call, and reads the rest of the deeper values first (plan `json-loop-levels`). Mark the function that reads the rest `gnu::cold`, and keep its test to one compare.
-- A writer that measures a text and then writes it must say what holds when the text lies in its output's memory.
-- Error codes for the grammar are shared: `INVALID_SYNTAX`, `INVALID_ESCAPE`, `UNEXPECTED_END`, `TOO_DEEP`, `DUPLICATE_KEY`, `WRONG_TYPE` ([Errors](errors.md)).
+- It is the only interface when only a tree can say whether a document is valid, as for TOML. It is an extra module when it only needs memory to be convenient, as for JSON. XML has none yet.
+- JSON's is built directly over the shared scanning code, not over the reader, which measured 1.2 to 1.7 times as fast.
+- It takes a `const Allocator *`, holds one array of nodes and one copy of the text, and decodes in that copy.
 - A chain of `?.` cannot end in a method with several results, so a tree's typed reads need a test for null before them.
 
-## What std::csv found
+## Shared code
 
-Departures from the convention in plan `std-csv` (2026-12-31), not the user's unless said so, and open to change:
+- `std::text::stop`: the first of 16 bytes that is one of four, or a control character. An SSE2 file and a portable one. Its test of a word, `_stops`, also serves the writers of `std::json` and `std::csv`.
+- `std::text::scan`: `find_stop`, the loop over it, for the strings of JSON and the texts and values of XML.
+- `std::text::marks`: marks of 64 bytes, for `std::csv` and `std::json`'s `skip_unchecked()`.
+- `std::json::scan`: digits to numbers, for `std::toml` too.
 
-| The convention | `std::csv` | Why |
-| --- | --- | --- |
-| `next()` returns a kind | `next_row()` returns a `bool` | A row is the only kind |
-| What was read is in the reader's fields | `row`, a slice of the program's array | A row has many fields |
-| `over()` checks UTF-8 | It does not (user decision) | Files in other encodings are common |
-| `Str::line_and_column(offset)` | `line_and_column()` on the reader | The text before may have left the buffer |
-| The whole input is in memory | `from()` reads a descriptor by row (user decision) | Large files and pipes are common |
+## What makes them fast
 
-For the other parsers:
+For running through text:
 
-- Marks of 64 bytes beat a search per piece when the pieces are short. `std::text::marks` finds one byte or any of three.
-- A reader of a descriptor must carry the line and also the column of what left its buffer.
-- A writer that keeps no place in its builder lets a program clear the builder between two pieces.
-- Test every split of the input with a `SOCK_SEQPACKET` socket pair: each packet of one byte is one read, without a thread.
-- An error that a typed read keeps should leave the current piece readable, since the program is still in its loop's body.
+- Jump to the end of a run of plain bytes with a `switch` on its length, rather than add the length to the pointer. The processor then guesses a branch and need not wait for the compare. The comment must say why, since the addition looks simpler.
+- Leave the function from the `switch`, with `return q;`, not by a `break` into a loop over the last bytes. That gained 4 to 9% for XML. JSON needs a `__builtin_expect` after it to keep its speed.
+- Skip spaces by a compare and a branch, for the same reason.
+- Read a run of digits by its length, eight at a time, then the rest in one step.
+- For texts below 16 bytes, two overlapping words of 8 or 4 bytes beat a loop over bytes.
+- Marks of 64 bytes beat a search per piece when the pieces are short and end at one of a few bytes, as in CSV.
+- When a vector step fails, take a fixed amount one byte at a time before the next vector, or back off, so that a text full of special characters is not slower than a plain loop (`std::encoding`).
+- Send the end of a text through the same vector code over a filled-up block, rather than keep a second loop for it. It measured faster for most short texts, though not for the shortest (`std::encoding`).
+- AVX2 gained nothing over SSE2 in any parser but on long plain fields. Portable vectors are slow on RISC-V without its vector extension.
+- Vectors do not help for names: a search for the end of a name gained nothing in XML, and TOML's parser has none at all.
 
-## What std::toml found
+For the parser around it:
 
-Departures from the convention in plan `std-toml` (2026-12-31), not the user's and open to change:
-
-| The convention | `std::toml` | Why |
-| --- | --- | --- |
-| A reader is the base, and a tree sits on top | Only a tree | Only a tree can find an invalid document |
-| The first error is kept until `finish()` | `parse` returns it | There are no steps between which it could be kept |
-| `position()` | `doc.offset`, with `doc.earlier` for a repeated key, and `Str::line_and_column` | As `std::json::tree` |
-| The tree gives no places | Every `Value` has a public `offset` | People write the file, so a wrong type must be shown at its line |
-
-Findings for the other parsers:
-
-- A conformance suite misses common texts. toml-test has no float such as `1.5e-3`, which the plan's rule for dates misread. Test ordinary values of every kind beside the suite.
+- Keep the place in a local variable during a step, and write `[[inline]]` at the calls of the shared scanning functions.
 - Pass the parts of a place by value on the hot path. A pointer to a struct of them cost about 10%, since the values then lie in memory.
-- Few allocations matter more than vectors for short texts: a copy of the text, one array of nodes and decoding in place made the tree 3 to 6 times as fast as tomlc17 with a byte-by-byte parser.
-- One function that reads the items of arrays and inline tables keeps the rule for commas in one place.
+- Move what is rare out of the hot function and mark it `gnu::cold` or `gnu::noinline`: errors, references, the reading of what a loop left behind.
+- Check in one pass at the start what no step then needs to check. For XML's characters and UTF-8 that is 8 to 20% of the time.
+- Few allocations matter more than vectors for short texts: a copy of the text, one array of nodes and decoding in place made TOML's tree 3 to 6 times as fast as tomlc17 with a byte-by-byte parser.
+- Check and decode a tree's text in one pass over its own copy. Checking first and decoding after was slower.
+- A tree that converts everything can be faster than stepping through the same document with the reader.
+- Two builds of the same code differ by 2 to 4% from where the code lies in memory. Compare builds with `-falign-functions=64` before acting on such a difference.
+
+## What goes wrong
+
+- A program that leaves the loop of a nested value early would go on inside it. So a reader of nested values takes the level in a loop's call, and reads the rest of the deeper values first.
+- An error that a typed read keeps should leave the current piece readable, since the program is still in its loop's body.
+- A writer that measures a text and then writes it must say what holds when the text lies in its output's memory. One that keeps no place in its builder lets a program clear the builder between two pieces.
+- `Builder::clear` forgets a failure with the text. A program that empties a writer's builder between two pieces must test `error()` first, or `finish()` reports no loss. `std::json::Writer`'s comment does not say so yet.
+- Two checks that run one after the other keep the first error found, not the first in the text. XML's prototype read the declaration before it checked the bytes, and gave the wrong error for a wrong byte in it. Read only what is checked.
 - A sender may choose the keys, so a walk to find a repeated key needs a limit, and an index above it a secret.
+- Code that looks at a name's bytes takes another path near the text's end. XML's prototype missed a repeated attribute there. Test at each distance from the end, in a block of the text's exact size under ASan.
+- A fast path accepts what the slow one would refuse. XML's prototype compared an end tag with all of the start tag, and took `</a b='1'>` for the end of `<a b='1'>`. Compare only the bytes that the rule is about.
+- A reader of a descriptor must carry the line and also the column of what left its buffer.
+
+## How to test one
+
+- A table of texts with their code and offset, each run through every way of reading: by steps, by helpers, by skipping, and by `finish()` alone.
+- Every truncation of a few samples that hold every construct.
+- Another parser as judge, on every change of one byte of the samples: JSON's tree against its reader, expat against `std::xml`. The two must agree on what is valid. One-byte changes do not find a fault that needs two, such as the end tag above.
+- A conformance suite, opt-in, since none is vendored. It misses common texts: toml-test has no float such as `1.5e-3`, which the plan's rule for dates misread. Test ordinary values of every kind beside it.
+- Every split of the input, for a reader of a descriptor, with a `SOCK_SEQPACKET` socket pair: each packet of one byte is one read, without a thread.

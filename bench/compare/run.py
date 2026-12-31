@@ -60,6 +60,9 @@ ZSV_FLAGS: list[str] = ["-O3", "-DNDEBUG", '-DZSV_VERSION="x"']  # -O3 as its ow
 # The same for tomlc17, whose directory's name ends in its commit, and for toml_test.cove's documents.
 TOMLC17_DIR: pathlib.Path = pathlib.Path(os.environ.get("TOMLC17_DIR", ""))
 TOML_DIR: pathlib.Path = pathlib.Path(os.environ.get("TOML_DIR", ""))
+# The same for pugixml and xml_test.cove's documents.
+PUGIXML_DIR: pathlib.Path = pathlib.Path(os.environ.get("PUGIXML_DIR", ""))
+XML_DIR: pathlib.Path = pathlib.Path(os.environ.get("XML_DIR", ""))
 DIRECTXMATH_TAG: str = "oct2024"  # the release of the headers in cxx/third_party/DirectXMath
 GLM_VERSION: re.Pattern[str] = re.compile(r"#define GLM_VERSION_(MAJOR|MINOR|PATCH|REVISION) (\d+)")
 
@@ -125,6 +128,7 @@ def check_dependencies(cxx: str) -> None:
         (["pkg-config", "--version"], "pkg-config not found; install pkg-config"),
         (["pkg-config", "--exists", "zlib", "libdeflate"],
          "zlib or libdeflate not found by pkg-config; install zlib1g-dev and libdeflate-dev"),
+        (["pkg-config", "--exists", "expat"], "expat not found by pkg-config; install libexpat1-dev"),
         (["pkg-config", "--exists", "absl_flat_hash_map", "absl_btree"],
          "Abseil not found by pkg-config (absl_flat_hash_map, absl_btree); install libabsl-dev"),
         (["pkg-config", "--exists", "fmt", "absl_strings"],
@@ -143,7 +147,8 @@ def check_dependencies(cxx: str) -> None:
 
     for name, directory in (("yyjson", YYJSON_DIR), ("the JSON documents", JSON_DIR), ("zsv", ZSV_DIR),
                             ("the CSV files", CSV_DIR), ("tomlc17", TOMLC17_DIR),
-                            ("the TOML documents", TOML_DIR)):
+                            ("the TOML documents", TOML_DIR), ("pugixml", PUGIXML_DIR),
+                            ("the XML documents", XML_DIR)):
         if not (directory / "fetched").is_file():  # the stamp make bench-deps leaves once it has checked them
             stop(f"{name} not found in '{directory}'; run make bench-deps")
 
@@ -224,7 +229,8 @@ def build_foreign(flag_set: FlagSet, cxx: str, toolchain: str = "") -> None:
     packages = output_of(["pkg-config", "--cflags", "absl_flat_hash_map", "absl_btree", "absl_strings", "fmt"]).split()
     math = [*CXX_FLAGS, *flag_set.cflags, "-DNDEBUG"]  # no asserts in the math libraries, as in Cove's release build
     objects = [str(foreign / name) for name in ("compare_cxx.o", "math_glm.o", "math_glm_simd.o", "math_dxm.o",
-                                                "json.o", "yyjson.o", "csv.o", "zsv.o", "toml.o", "tomlc17.o")]
+                                                "json.o", "yyjson.o", "csv.o", "zsv.o", "toml.o", "tomlc17.o",
+                                                "xml.o", "pugixml.o")]
     run([cxx, *CXX_FLAGS, *packages, *flag_set.cflags, "-c", "cxx/compare.cpp", "-o", objects[0]])
     run([cxx, *math, "-c", "cxx/math_glm.cpp", "-o", objects[1]])
     run([cxx, *math, *GLM_SIMD_FLAGS, "-c", "cxx/math_glm.cpp", "-o", objects[2]])
@@ -241,6 +247,10 @@ def build_foreign(flag_set: FlagSet, cxx: str, toolchain: str = "") -> None:
     run([cxx, *CXX_FLAGS, include, *flag_set.cflags, "-c", "cxx/toml.cpp", "-o", objects[8]])
     run([clang, "-std=c17", "-O2", "-DNDEBUG", include, *flag_set.cflags, "-c", str(TOMLC17_DIR / "src/tomlc17.c"),
          "-o", objects[9]])
+    include = f"-I{PUGIXML_DIR / 'src'}"
+    run([cxx, *CXX_FLAGS, include, *flag_set.cflags, "-c", "cxx/xml.cpp", "-o", objects[10]])
+    run([cxx, "-std=c++20", "-O2", "-DNDEBUG", include, *flag_set.cflags, "-c", str(PUGIXML_DIR / "src/pugixml.cpp"),
+         "-o", objects[11]])
     (foreign / "libcompare_cxx.a").unlink(missing_ok=True)
     run(["ar", "rcs", str(foreign / "libcompare_cxx.a"), *objects])
     target = HERE / "build" / (f"rust-{flag_set.name}" + ("-llvm20" if toolchain else ""))
@@ -383,7 +393,7 @@ def describe_setup(cxx: str, v3_line: str) -> str:
     libstdcxx = pathlib.Path(selected[1]).name if selected else "of no GCC installation clang++ names"
     clang22 = pathlib.Path(output_of([os.environ.get("LLVM22_CONFIG", "llvm-config-22"), "--bindir"]).strip()) / "clang"
     versions = output_of(["pkg-config", "--modversion", "zlib", "libdeflate", "simdutf", "absl_flat_hash_map",
-                          "fmt", "cglm"]).split()
+                          "fmt", "cglm", "expat"]).split()
     zig_llvm = re.search(r"clang version (\d+\.\d+\.\d+)", output_of([ZIG, "cc", "--version"]).splitlines()[0])
 
     if not zig_llvm:
@@ -395,6 +405,8 @@ def describe_setup(cxx: str, v3_line: str) -> str:
     crates = sorted(set(re.findall(r"^(\S+) v(\S+)$", tree, re.M)))
     header = (YYJSON_DIR / "src/yyjson.h").read_text()
     yyjson = re.search(r'#define YYJSON_VERSION_STRING "(.+)"', header)
+    pugixml = re.search(r"define PUGIXML_VERSION (\d+)", (PUGIXML_DIR / "src/pugixml.hpp").read_text())
+    pugixml_version = f"{int(pugixml[1]) // 1000}.{int(pugixml[1]) % 1000 // 10}" if pugixml else "of no known version"
     bullets = [
         f"Measured {datetime.date.today()} at commit {commit} on {cpu.split(': ', 1)[1]}, Linux "
         f"{platform.release()}.",
@@ -406,8 +418,9 @@ def describe_setup(cxx: str, v3_line: str) -> str:
         "checks), its standard library compiled from source with the loops, std.heap.c_allocator.",
         f"Libraries: {os.confstr('CS_GNU_LIBC_VERSION')}, zlib {versions[0]}, libdeflate {versions[1]}, simdutf "
         f"{versions[2]}, Abseil {versions[3]}, {{fmt}} {versions[4]} (header-only), rapidhash.h at "
-        f"{RAPIDHASH_COMMIT[:8]}, yyjson {yyjson[1] if yyjson else 'of no known version'} and tomlc17 at "
-        f"{TOMLC17_DIR.name.removeprefix('tomlc17-')[:8]} (both compiled by clang at -O2 with the run's flags), zsv at "
+        f"{RAPIDHASH_COMMIT[:8]}, yyjson {yyjson[1] if yyjson else 'of no known version'}, pugixml {pugixml_version} "
+        f"and tomlc17 at {TOMLC17_DIR.name.removeprefix('tomlc17-')[:8]} (all three compiled by clang at -O2 with the "
+        f"run's flags), expat {versions[6]} (Ubuntu's library), zsv at "
         f"{ZSV_DIR.name.removeprefix('zsv-')[:8]} (compiled by clang at -O3 with the run's flags); crates "
         + ", ".join(f"{name} {version}" for name, version in crates if name not in ("compare_rust", "cfg-if"))
         + ".",

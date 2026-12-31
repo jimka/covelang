@@ -76,6 +76,23 @@ const Value *port = doc.root()?.find("server.port");    // null when it is missi
 
 `port.as_int()` gives the number, then an `Error` when it is of another type ([std::toml](../std/toml.md)).
 
+- **XML:** `import std::xml;` gives `xml::Reader`, which steps through a text without memory, and `xml::Writer`. `child(level)` finds the next element inside the open element at that level:
+
+```cove
+xml::Reader r = xml::Reader::over(text);
+r.child(0);    // the root
+
+while (r.child(1)) {
+    if (r.name == "title") {
+        title = r.take_text(&arena);
+    }
+}
+
+xml::Error e = r.finish();
+```
+
+[The guide](../std/xml.md) shows attributes, every step of a document and namespaces.
+
 - **Command-line arguments:** `import std::cli { Args, Arg };` gives `Args`, a walk over `main`'s arguments: `Args args = Args::make(argc, argv); Arg arg; while (args.next(&arg))` gives each one, `arg.is_option` tells `-v` or `--release` from a file name, and `Str value, bool given = args.value();` takes an option's value. `std::cli::parser` reads a command line you declare instead: an array of items, such as `Item::option("-n --times", &times)`. Its `Parser` stores the values, words the messages and prints the help. [The reference](../std/cli.md) has the details.
 
 Next: [Memory, containers and algorithms](memory-containers-and-algorithms.md)

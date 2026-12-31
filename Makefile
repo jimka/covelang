@@ -66,6 +66,8 @@ SIMDUTF_STAMP   := $(SIMDUTF_WORK)/installed-$(SIMDUTF_COMMIT)
 # tomlc17, which std::toml is measured against, comes by its commit, since no tag names it; TOMLC17_REPO may
 # name a local clone. The TOML documents are a lock file and a manifest, of two projects at a commit each, checked by
 # TOML_SUMS.
+# pugixml, which std::xml is measured against, comes as yyjson does; expat, the other C parser, is the system's. The XML
+# documents are the registries of Vulkan and OpenGL, of two projects at a commit each, checked by XML_SUMS.
 CGLM_VERSION := v0.9.6
 CGLM_COMMIT  := 144d1e7c29b3b0c6dede7917a0476cc95248559c
 CGLM_REPO    ?= https://github.com/recp/cglm.git
@@ -93,6 +95,15 @@ TOML_DATA_URL  ?= https://raw.githubusercontent.com
 TOML_FILES     := pydantic/jiter/$(JITER_COMMIT)/uv.lock \
                   toml-rs/toml/$(TOML_RS_COMMIT)/crates/benchmarks/src/Cargo.web-sys.toml
 TOML_SUMS      := bench/compare/toml.sha256
+PUGIXML_VERSION := v1.15
+PUGIXML_COMMIT  := ee86beb30e4973f5feffe3ce63bfa4fbadf72f38
+PUGIXML_REPO    ?= https://github.com/zeux/pugixml.git
+VULKAN_COMMIT   := 952f776f6573aafbb62ea717d871cd1d6816c387
+OPENGL_COMMIT   := 6af574a14089ccfee87efe230ebcdd8742859813
+XML_DATA_URL    ?= https://raw.githubusercontent.com
+XML_FILES       := KhronosGroup/Vulkan-Headers/$(VULKAN_COMMIT)/registry/vk.xml \
+                   KhronosGroup/OpenGL-Registry/$(OPENGL_COMMIT)/xml/gl.xml
+XML_SUMS        := bench/compare/xml.sha256
 BENCH_DEPS   ?= $(abspath $(ROOT_BUILDDIR)/bench-deps)
 CGLM_STAMP   := $(BENCH_DEPS)/cglm-installed-$(CGLM_COMMIT)
 GLM_STAMP    := $(BENCH_DEPS)/glm-fetched-$(GLM_COMMIT)
@@ -108,6 +119,10 @@ TOMLC17_DIR   := $(BENCH_DEPS)/tomlc17-$(TOMLC17_COMMIT)
 TOMLC17_STAMP := $(TOMLC17_DIR)/fetched
 TOML_DIR      := $(BENCH_DEPS)/toml-$(JITER_COMMIT)-$(TOML_RS_COMMIT)
 TOML_STAMP    := $(TOML_DIR)/fetched
+PUGIXML_DIR   := $(BENCH_DEPS)/pugixml-$(PUGIXML_COMMIT)
+PUGIXML_STAMP := $(PUGIXML_DIR)/fetched
+XML_DIR       := $(BENCH_DEPS)/xml-$(VULKAN_COMMIT)-$(OPENGL_COMMIT)
+XML_STAMP     := $(XML_DIR)/fetched
 
 # libclang reads the headers that `import c` names (architecture/6-c-headers.md). Set LLVM_CONFIG for another version.
 LLVM_CONFIG   ?= llvm-config-20
@@ -269,11 +284,11 @@ $(SIMDUTF_STAMP):
 simdutf: $(SIMDUTF_STAMP)
 
 # Compares std with C, C++, Rust and Zig (docs/performance.md); needs clang++, cargo with its crates cached, the rustup
-# toolchain 1.89 (LLVM 20), clang 22 (LLVM22_CONFIG), Zig 0.17.1 (ZIG), zlib, libdeflate, Abseil (libabsl-dev) and
-# simdutf (make simdutf), which run.py --check checks before the second cove is built. std is also measured as compiled
-# by clang 22, through a second cove built in build/compare-clang22 from the same sources with only its C compiler
-# changed (LLVM_BINDIR sets COVE_CLANG alone). The Markdown alone goes to standard output, everything else to standard
-# error. Never part of make test.
+# toolchain 1.89 (LLVM 20), clang 22 (LLVM22_CONFIG), Zig 0.17.1 (ZIG), zlib, libdeflate, expat (libexpat1-dev),
+# Abseil (libabsl-dev) and simdutf (make simdutf), which run.py --check checks before the second cove is built. std is
+# also measured as compiled by clang 22, through a second cove built in build/compare-clang22 from the same sources with
+# only its C compiler changed (LLVM_BINDIR sets COVE_CLANG alone). The Markdown alone goes to standard output,
+# everything else to standard error. Never part of make test.
 LLVM22_CONFIG ?= llvm-config-22
 ZIG ?= zig
 # The builds of make simdutf and make bench-deps come first on the search paths once they have run; an empty element
@@ -282,6 +297,7 @@ BENCH_PKG_DIRS = $(if $(wildcard $(SIMDUTF_STAMP)),$(SIMDUTF_PREFIX)/lib/pkgconf
 BENCH_ENV = LLVM22_CONFIG=$(LLVM22_CONFIG) ZIG=$(ZIG) YYJSON_DIR=$(YYJSON_DIR) JSON_DIR=$(JSON_DIR) \
 	ZSV_DIR=$(ZSV_DIR) CSV_DIR=$(CSV_DIR) \
 	TOMLC17_DIR=$(TOMLC17_DIR) TOML_DIR=$(TOML_DIR) \
+	PUGIXML_DIR=$(PUGIXML_DIR) XML_DIR=$(XML_DIR) \
 	PKG_CONFIG_PATH=$(if $(BENCH_PKG_DIRS),$(patsubst %:,%,$(BENCH_PKG_DIRS))$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH) \
 	CPLUS_INCLUDE_PATH=$(if $(wildcard $(GLM_STAMP)),$(BENCH_DEPS)/glm$${CPLUS_INCLUDE_PATH:+:$$CPLUS_INCLUDE_PATH},$$CPLUS_INCLUDE_PATH)
 
@@ -350,7 +366,22 @@ $(TOML_STAMP):
 	cd $(TOML_DIR) && sha256sum --check --quiet $(abspath $(TOML_SUMS))
 	touch $@
 
-bench-deps: $(CGLM_STAMP) $(GLM_STAMP) $(YYJSON_STAMP) $(JSON_STAMP) $(ZSV_STAMP) $(CSV_STAMP) $(TOMLC17_STAMP) $(TOML_STAMP)
+# pugixml is one C++ file with its headers.
+$(PUGIXML_STAMP):
+	git -c advice.detachedHead=false clone --quiet --depth 1 --branch $(PUGIXML_VERSION) $(PUGIXML_REPO) $(PUGIXML_DIR)
+	test "$$(git -C $(PUGIXML_DIR) rev-parse HEAD)" = $(PUGIXML_COMMIT)
+	touch $@
+
+$(XML_STAMP):
+	mkdir -p $(XML_DIR)
+	for file in $(XML_FILES); do \
+		curl --fail --silent --show-error --location -o $(XML_DIR)/$${file##*/} $(XML_DATA_URL)/$$file || exit 1; \
+	done
+	cd $(XML_DIR) && sha256sum --check --quiet $(abspath $(XML_SUMS))
+	touch $@
+
+bench-deps: $(CGLM_STAMP) $(GLM_STAMP) $(YYJSON_STAMP) $(JSON_STAMP) $(ZSV_STAMP) $(CSV_STAMP) $(TOMLC17_STAMP) $(TOML_STAMP) \
+            $(PUGIXML_STAMP) $(XML_STAMP)
 
 bench-compare: $(TARGET)
 	$(Q)command -v $(LLVM22_CONFIG) >/dev/null || { echo "bench-compare: $(LLVM22_CONFIG) not found; install clang 22 (apt.llvm.org's llvm.sh 22)" >&2; exit 1; }

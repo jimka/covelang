@@ -38,3 +38,10 @@ Plan choices of plan `std-csv` (2026-12-31), open to change ([CSV](csv.md)):
 - `make bench-deps` fetches zsv and three files of rust-csv's benchmarks at pinned commits. It checks the files against `bench/compare/csv.sha256`.
 - zsv is compiled at `-O3`, as its own release build is, with the run's flags. It reads through its `read` callback into a buffer of 256 KiB, its default.
 - The test file makes the two other texts, 4 MB each. zsv's byte counts are not compared, since its fast engine keeps quotes and `""` in place.
+
+Plan choices of plan `std-xml` (2026-12-31), open to change ([XML](xml.md)):
+
+- `bench/compare/source/xml_test.cove` compares reading everything with expat, pugixml 1.15 and quick-xml 0.41.0, and stepping over the elements alone with quick-xml. pugixml builds a tree, so its row says so.
+- `make bench-deps` fetches pugixml, `vk.xml` and `gl.xml` at pinned commits, and checks the files against `bench/compare/xml.sha256`. expat is the system's library, as zlib is.
+- quick-xml runs without its check for repeated attributes, which it makes by comparing every pair of a tag's names.
+- A test compares the reader with expat on some 20,000 changed texts. It leaves out declarations and document types, where the two differ on purpose: expat takes `version="1a0"` and reads the declarations.

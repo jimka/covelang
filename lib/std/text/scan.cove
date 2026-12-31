@@ -1,0 +1,125 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * `find_stop` steps over a run of plain text, 16 bytes at a time, to the first of a few bytes that end it. The parsers
+ * of std share it, and it is not for programs, which use `Str::find_byte` and its like.
+ *
+ * Example:
+ * ```cove
+ * import std::string { Str };
+ * import std::text::scan;
+ *
+ * // A line's text before its comment, which starts with `#` or `;`.
+ * Str without_comment(Str line) {
+ *     const char *end = line.data + line.len;
+ *     const char *q = scan::find_stop(line.data, end, '#', ';', ';', ';', false);
+ *
+ *     return line.slice(0, (scan::size_t)(q - line.data));
+ * }
+ * ```
+ *
+ * See: [std::text::scan](https://covelang.org/api/std/text/scan/).
+ */
+
+import std::libc::stddef { size_t };
+import std::text::stop;
+
+// Importers get size_t, for the lengths they take from the places.
+export { size_t };
+
+/**
+ * The first byte of a text that is one of four, or a control character when `controls` is set.
+ *
+ * Parameters:
+ * - `q`: where to start.
+ * - `end`: the text's end.
+ * - `a`: the first byte to look for.
+ * - `b`: the second.
+ * - `c`: the third.
+ * - `d`: the fourth. To look for fewer, repeat one, which costs nothing when they are constants.
+ * - `controls`: whether to look for every byte below 0x20 too; a constant, so that false costs nothing.
+ *
+ * Returns:
+ * - `const char *`: the first such byte, or `end` when there is none.
+ *
+ * Cost:
+ * O(n) in the bytes up to it: a `stop::first_stop` and an indirect jump per 16; the last 15 of the text singly.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::text::scan;
+ *
+ * const char text[] = "a &lt; b";
+ *
+ * assert(scan::find_stop(text, text + 8, '<', '&', '>', '\r', false) == text + 2);
+ * assert(scan::find_stop(text, text + 2, '<', '&', '>', '\r', false) == text + 2);    // none, so the end
+ * ```
+ */
+inline const char *find_stop(const char *q, const char *end, char a, char b, char c, char d, bool controls) {
+    while (end - q >= 16) {    // 16: the bytes first_stop reads
+        // One case per count, not `q += k`: the next load then depends on a predicted branch, not on this count.
+        switch (stop::first_stop(q, a, b, c, d, controls)) {
+        case 0:
+            break;
+        case 1:
+            q += 1;
+            break;
+        case 2:
+            q += 2;
+            break;
+        case 3:
+            q += 3;
+            break;
+        case 4:
+            q += 4;
+            break;
+        case 5:
+            q += 5;
+            break;
+        case 6:
+            q += 6;
+            break;
+        case 7:
+            q += 7;
+            break;
+        case 8:
+            q += 8;
+            break;
+        case 9:
+            q += 9;
+            break;
+        case 10:
+            q += 10;
+            break;
+        case 11:
+            q += 11;
+            break;
+        case 12:
+            q += 12;
+            break;
+        case 13:
+            q += 13;
+            break;
+        case 14:
+            q += 14;
+            break;
+        case 15:
+            q += 15;
+            break;
+        default:    // none of the 16 bytes ends the run
+            q += 16;
+            continue;
+        }
+
+        return q;    // not a `break` into the loop below, which made std::xml 4 to 9% slower
+    }
+
+    while (q < end && *q != a && *q != b && *q != c && *q != d && !(controls && (unsigned char)*q < ' ')) {
+        q++;
+    }
+
+    return q;
+}

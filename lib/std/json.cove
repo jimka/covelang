@@ -30,14 +30,13 @@
 import std::error { Error };
 import std::fmt;
 import std::json::scan;
-import std::json::stop;
-import std::json::stop::portable;
 import std::libc::assert;
 import std::libc::math { isfinite, isinf };
 import std::libc::string as cstring { memcpy, memset };    // `as`, since std::string binds `string`
 import std::mem::arena { Arena };
 import std::string { Str, Builder };
 import std::text::marks;
+import std::text::stop::portable;
 import std::text::utf8 { Utf8 };
 import std::types { size_t, int32_t, int64_t, uint32_t, uint64_t, uintptr_t, INT64_MAX };
 
@@ -1695,6 +1694,22 @@ static size_t escaped_length(Str text) {
 }
 
 /**
+ * Whether one of eight bytes must be escaped in a JSON string.
+ *
+ * Parameters:
+ * - `v`: the bytes.
+ *
+ * Returns:
+ * - `uint64_t`: 0 when none must, else some other value.
+ *
+ * Cost:
+ * A `portable::_stops`.
+ */
+static inline uint64_t quoted_stops(uint64_t v) {
+    return portable::_stops(v, '"', '\\', '"', '"', true);
+}
+
+/**
  * Writes a text as a JSON string, with its quotes.
  *
  * Parameters:
@@ -1705,18 +1720,18 @@ static size_t escaped_length(Str text) {
  * - `char *`: the byte after the closing quote.
  *
  * Cost:
- * O(n) in `text`'s bytes: a load, a store and a `stop::first_stop` per 16; for the last 15, two of each with a
- * `portable::_stops`, or with an escape or at most 3 bytes, a compare and a store each; per escape, a `write_escape`.
+ * O(n) in `text`'s bytes: a load, a store and a `scan::_first_stop` per 16; for the last 15, two of each with a
+ * `quoted_stops`, or with an escape or at most 3 bytes, a compare and a store each; per escape, a `write_escape`.
  */
 static inline char *write_quoted(char *out, Str text) {
     const char *p = text.data;
     size_t left = text.len;
     *out++ = '"';
 
-    while (left >= 16) {    // 16: the bytes first_stop reads
+    while (left >= 16) {    // 16: the bytes _first_stop reads
         // The whole block, though only its plain start counts: the bytes left take at least as much room again.
         memcpy(out, p, 16);
-        size_t plain = stop::first_stop(p);
+        size_t plain = scan::_first_stop(p);
         out += plain;
         p += plain;
         left -= plain;
@@ -1732,7 +1747,7 @@ static inline char *write_quoted(char *out, Str text) {
         uint64_t first = fmt::_read_eight(p);
         uint64_t last = fmt::_read_eight(p + left - 8);
 
-        if ((portable::_stops(first) | portable::_stops(last)) == 0) {
+        if ((quoted_stops(first) | quoted_stops(last)) == 0) {
             memcpy(out, &first, 8);
             memcpy(out + left - 8, &last, 8);
             out += left;
@@ -1744,7 +1759,7 @@ static inline char *write_quoted(char *out, Str text) {
         memcpy(&first, p, 4);
         memcpy(&last, p + left - 4, 4);
 
-        if (portable::_stops((uint64_t)first << 32 | last) == 0) {
+        if (quoted_stops((uint64_t)first << 32 | last) == 0) {
             memcpy(out, &first, 4);
             memcpy(out + left - 4, &last, 4);
             out += left;

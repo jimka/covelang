@@ -1,0 +1,630 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * The smallest parts of XML (names, characters, references and what a text decodes to), which std::xml's reader and
+ * writer share. It is not for programs.
+ *
+ * Example:
+ * ```cove
+ * import std::string { Str };
+ * import std::xml::scan;
+ *
+ * // Whether a text could be the name of an element.
+ * bool is_name(Str text) {
+ *     const char *end = text.data + text.len;
+ *
+ *     return text.len > 0 && scan::name_end(text.data, end) == end;
+ * }
+ * ```
+ *
+ * See: [the std::xml guide](https://covelang.org/std/xml/), [std::xml::scan](https://covelang.org/api/std/xml/scan/).
+ */
+
+// Every text here is what the reader or writer has checked to be UTF-8.
+import std::libc::string as cstring { memchr, memcpy };    // `as`, since std::string binds `string`
+import std::slice { Slice };
+import std::string { Str };
+import std::text::ascii;
+import std::text::scan as text_scan;    // `as`, since this module is a `scan` too
+import std::text::utf8;
+import std::types { size_t, int8_t, uint8_t, uint32_t };
+import std::types::vector { Vec16u8 };
+
+// Importers get Str and the number types of the API.
+export { Str, size_t, uint32_t };
+
+/**
+ * What an ASCII byte may do in a name: 3 for one that may start it, 1 for one that may only follow, 0 for neither.
+ * The bytes from 0x80 on are 0 too, since `_wide_name_end` judges the characters they belong to.
+ */
+static constexpr uint8_t NAME_CLASS[256] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0,    // - .
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 0, 0, 0, 0, 0,    // 0 to 9, :
+    0, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,    // A to O
+    3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 3,    // P to Z, _
+    0, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,    // a to o
+    3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0,    // p to z
+    0,                                                 // and the bytes from 0x80 on
+};
+
+/**
+ * Whether a character may start a name: XML 1.0, fifth edition, `NameStartChar`.
+ *
+ * Parameters:
+ * - `c`: the character's code point.
+ *
+ * Returns:
+ * - `bool`: whether it may.
+ *
+ * Cost:
+ * Two compares for each of at most 16 ranges.
+ */
+static bool is_name_start(uint32_t c) {
+    static const uint32_t RANGES[][2] = {
+        { 'a', 'z' }, { 'A', 'Z' }, { ':', ':' }, { '_', '_' },
+        { 0xC0, 0xD6 }, { 0xD8, 0xF6 }, { 0xF8, 0x2FF }, { 0x370, 0x37D },
+        { 0x37F, 0x1FFF }, { 0x200C, 0x200D }, { 0x2070, 0x218F }, { 0x2C00, 0x2FEF },
+        { 0x3001, 0xD7FF }, { 0xF900, 0xFDCF }, { 0xFDF0, 0xFFFD }, { 0x10000, 0xEFFFF },
+    };
+
+    for (size_t i = 0; i < sizeof(RANGES) / sizeof(RANGES[0]); i++) {
+        if (c >= RANGES[i][0] && c <= RANGES[i][1]) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * Whether a character may stand in a name after its first: XML 1.0, fifth edition, `NameChar`.
+ *
+ * Parameters:
+ * - `c`: the character's code point.
+ *
+ * Returns:
+ * - `bool`: whether it may.
+ *
+ * Cost:
+ * An `is_name_start` and at most nine compares.
+ */
+static bool is_name_part(uint32_t c) {
+    return is_name_start(c) || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == 0xB7 ||
+           (c >= 0x300 && c <= 0x36F) || c == 0x203F || c == 0x2040;
+}
+
+/**
+ * `name_end` from the first byte of a name that is not ASCII.
+ *
+ * Parameters:
+ * - `start`: where the name starts.
+ * - `p`: that byte.
+ * - `end`: the text's end.
+ *
+ * Returns:
+ * - `const char *`: the byte after the name, or `start` when no name starts there.
+ *
+ * Cost:
+ * O(n) in the bytes from `p` on: a `utf8::decode` and a search of the ranges for each character.
+ */
+[[gnu::noinline]] const char *_wide_name_end(const char *start, const char *p, const char *end) {
+    while (p < end) {
+        uint32_t c, size_t n = utf8::decode((Str){ p, (size_t)(end - p) });
+
+        if (!(p == start ? is_name_start(c) : is_name_part(c))) {
+            break;
+        }
+
+        p += n;
+    }
+
+    return p;
+}
+
+/**
+ * Whether an ASCII byte may stand in a name.
+ *
+ * Parameters:
+ * - `c`: the byte.
+ *
+ * Returns:
+ * - `bool`: whether it may; false for a byte of a character outside ASCII.
+ *
+ * Cost:
+ * A load and a compare.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::xml::scan;
+ *
+ * assert(scan::in_name('-') && scan::in_name('7'));    // though neither may start one
+ * assert(!scan::in_name('>'));
+ * ```
+ */
+inline bool in_name(char c) {
+    return NAME_CLASS[(unsigned char)c] != 0;
+}
+
+/**
+ * Where a name ends.
+ *
+ * Parameters:
+ * - `start`: where it starts.
+ * - `end`: the text's end.
+ *
+ * Returns:
+ * - `const char *`: the byte after the name, or `start` when no name starts there.
+ *
+ * Cost:
+ * O(n) in the name's bytes: a load and two compares each; for a character outside ASCII a call, which decodes it and
+ * looks it up in the ranges of the standard.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::xml::scan;
+ *
+ * const char text[] = "svg:rect width";
+ *
+ * assert(scan::name_end(text, text + 14) == text + 8);
+ * assert(scan::name_end(text + 8, text + 14) == text + 8);    // a space starts no name
+ * ```
+ */
+inline const char *name_end(const char *start, const char *end) {
+    const char *p = start;
+
+    if (p < end && NAME_CLASS[(unsigned char)*p] == 3) {
+        do {
+            p++;
+        } while (p < end && in_name(*p));
+    }
+
+    return p < end && (unsigned char)*p >= 0x80 ? _wide_name_end(start, p, end) : p;
+}
+
+/**
+ * Steps over spaces. It takes a vertical tab and a form feed for spaces too, which XML allows nowhere, so
+ * `legal_prefix` finds them.
+ *
+ * Parameters:
+ * - `p`: where to start.
+ * - `end`: the text's end.
+ *
+ * Returns:
+ * - `const char *`: the first byte that is no space, or `end`.
+ *
+ * Cost:
+ * O(n) in the spaces, a few compares each.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::xml::scan;
+ *
+ * const char text[] = " \n =";
+ *
+ * assert(*scan::skip_space(text, text + 4) == '=');
+ * ```
+ */
+inline const char *skip_space(const char *p, const char *end) {
+    while (p < end && ascii::is_space(*p)) {
+        p++;
+    }
+
+    return p;
+}
+
+/**
+ * Where a text's plain part ends: at a `<`, which ends the text; at a `&` or a carriage return, which decoding changes;
+ * or at a `>`, which may not follow `]]`.
+ *
+ * Parameters:
+ * - `q`: where to start.
+ * - `end`: the document's end.
+ *
+ * Returns:
+ * - `const char *`: the first such byte, or `end`.
+ *
+ * Cost:
+ * What `std::text::scan::find_stop` costs.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::xml::scan;
+ *
+ * const char text[] = "salt &amp; pepper";
+ *
+ * assert(scan::text_end(text, text + 17) == text + 5);
+ * ```
+ */
+inline const char *text_end(const char *q, const char *end) {
+    [[inline]] q = text_scan::find_stop(q, end, '<', '&', '>', '\r', false);
+
+    return q;
+}
+
+/**
+ * Where the plain part of an attribute's value ends: at its quote, at a `<`, which no value may hold, or at a `&`, a
+ * tab or a line ending, which decoding changes.
+ *
+ * Parameters:
+ * - `q`: where to start.
+ * - `end`: the document's end.
+ * - `quote`: the quote that ends the value.
+ *
+ * Returns:
+ * - `const char *`: the first such byte, or `end`.
+ *
+ * Cost:
+ * What `std::text::scan::find_stop` costs.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::xml::scan;
+ *
+ * const char text[] = "it's\" b=\"\"";
+ *
+ * assert(scan::value_end(text, text + 10, '"') == text + 4);
+ * ```
+ */
+inline const char *value_end(const char *q, const char *end, char quote) {
+    [[inline]] q = text_scan::find_stop(q, end, '<', '&', quote, quote, true);
+
+    return q;
+}
+
+/**
+ * Whether XML allows a character: XML 1.0, `Char`.
+ *
+ * Parameters:
+ * - `c`: a number, which need not be a character.
+ *
+ * Returns:
+ * - `bool`: whether it does.
+ *
+ * Cost:
+ * At most six compares.
+ */
+static bool is_character(uint32_t c) {
+    return c >= ' ' ? (c < 0xD800 || c > 0xDFFF) && c != 0xFFFE && c != 0xFFFF && c <= 0x10FFFF    // no surrogate
+                    : c == '\t' || c == '\n' || c == '\r';
+}
+
+/**
+ * Loads 16 bytes.
+ *
+ * Parameters:
+ * - `p`: the bytes.
+ *
+ * Returns:
+ * - `Vec16u8`: them.
+ *
+ * Cost:
+ * An unaligned load.
+ */
+static inline Vec16u8 load(const char *p) {
+    Vec16u8 v;
+    memcpy(&v, p, sizeof(v));
+
+    return v;
+}
+
+/**
+ * How much of a text has only characters that XML allows. It allows no control character but the tab, the line feed and
+ * the carriage return, and neither U+FFFE nor U+FFFF.
+ *
+ * Parameters:
+ * - `text`: the text, valid UTF-8.
+ *
+ * Returns:
+ * - `size_t`: the bytes before the first forbidden character, or `text.len`.
+ *
+ * Cost:
+ * O(n) in `text`'s bytes: a load and nine operations per 16, and about as many again for each 64 with a byte 0xEF, with
+ * which U+F000 to U+FFFF start; the last 66 bytes and those up to a forbidden character singly.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::xml::scan;
+ *
+ * assert(scan::legal_prefix("a\tb") == 3);
+ * assert(scan::legal_prefix("a\x1B[1m") == 1);    // an escape character has no place in XML
+ * ```
+ */
+size_t legal_prefix(Str text) {
+    const char *p = text.data;
+    size_t i = 0;
+
+    for (; text.len - i >= 66; i += 64) {    // 64 bytes, and the 2 after them that a load at p + 2 reads
+        int8_t<16> bad = {};
+        int8_t<16> wide = {};
+
+        for (size_t k = i; k < i + 64; k += 16) {
+            Vec16u8 v = load(p + k);
+            int8_t<16> space = (v - '\t' < 2) | ((v ^ '\r') < 1);    // a tab, a line feed or a carriage return
+            bad |= (v < ' ') & ~space;
+            wide |= (v ^ 0xEF) < 1;
+        }
+
+        for (size_t k = i; k < i + 64 && wide != 0; k += 16) {    // U+FFFE and U+FFFF: EF BF BE and EF BF BF
+            bad |= ((load(p + k) ^ 0xEF) < 1) & ((load(p + k + 1) ^ 0xBF) < 1) & (load(p + k + 2) >= 0xBE);
+        }
+
+        if (bad != 0) {
+            break;
+        }
+    }
+
+    for (; i < text.len; i++) {
+        unsigned char c = (unsigned char)p[i];
+
+        if (c == 0xEF && text.len - i >= 3 && (unsigned char)p[i + 1] == 0xBF && (unsigned char)p[i + 2] >= 0xBE) {
+            break;
+        }
+
+        if (c < ' ' && !is_character(c)) {
+            break;
+        }
+    }
+
+    return i;
+}
+
+/**
+ * Reads a reference: `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&apos;`, or a character's number, `&#65;` or `&#x41;`.
+ *
+ * Parameters:
+ * - `p`: its `&`.
+ * - `end`: the text's end.
+ *
+ * Returns:
+ * - `uint32_t`: the character, meaningless when the reference is not whole and right.
+ * - `size_t`: the reference's bytes, at least 4; 1 for a wrong reference; 0 for one that the text's end cuts short.
+ *
+ * Cost:
+ * At most five compares of a name, or a few operations for each digit.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::xml::scan;
+ *
+ * const char text[] = "&#xE9;&nbsp;";
+ * scan::uint32_t c, scan::size_t len = scan::read_reference(text, text + 12);
+ * assert(c == 0xE9 && len == 6);
+ *
+ * _, len = scan::read_reference(text + 6, text + 12);
+ * assert(len == 1);    // XML knows only five names
+ * ```
+ */
+(uint32_t, size_t) read_reference(const char *p, const char *end) {
+    static const struct {
+        Str name;    // with its `;`
+        char c;      // what it stands for
+    } NAMES[] = { { "lt;", '<' }, { "gt;", '>' }, { "amp;", '&' }, { "quot;", '"' }, { "apos;", '\'' } };
+
+    Str rest = { p + 1, (size_t)(end - p) - 1 };
+
+    if (rest.starts_with("#")) {
+        bool hex = rest.starts_with("#x");
+        size_t first = hex ? 2 : 1;    // the first digit
+        size_t i = first;
+        uint32_t c = 0;
+
+        for (; i < rest.len && (hex ? ascii::is_hex_digit(rest.data[i]) : ascii::is_digit(rest.data[i])); i++) {
+            char d = rest.data[i];
+            // A letter's low four bits are 1 to 6, for 10 to 15, and a digit's are its value.
+            c = c * (hex ? 16 : 10) + ((uint32_t)d & 0xF) + (d > '9' ? 9 : 0);
+            c = c > 0x10FFFF ? 0x110000 : c;    // held just above the last character, so that it cannot overflow
+        }
+
+        if (i >= rest.len) {
+            return 0, 0;
+        }
+
+        return c, i > first && rest.data[i] == ';' && is_character(c) ? i + 2 : 1;    // 2: the `&` and the `;`
+    }
+
+    for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
+        if (rest.starts_with(NAMES[i].name)) {
+            return (uint32_t)NAMES[i].c, NAMES[i].name.len + 1;
+        }
+
+        if (NAMES[i].name.starts_with(rest)) {
+            return 0, 0;
+        }
+    }
+
+    return 0, 1;
+}
+
+/**
+ * Decodes the start of a text: a reference, a line ending, or one byte. Only here is it said what each stands for.
+ *
+ * Parameters:
+ * - `p`: the text, not empty.
+ * - `end`: its end.
+ * - `value`: whether it is an attribute's value, where each space character and line ending stands for a space.
+ * - `verbatim`: whether a `&` stands for itself, as in a CDATA section, a comment and an instruction.
+ * - `out`: where the decoded bytes go.
+ *
+ * Returns:
+ * - `size_t`: the bytes read, at least 1; a `&` that starts no right reference is one byte.
+ * - `size_t`: the bytes written, at most as many as were read.
+ *
+ * Cost:
+ * A few compares; for a reference, a `read_reference` and a `utf8::encode`.
+ */
+static (size_t, size_t) decode_unit(const char *p, const char *end, bool value, bool verbatim, char out[4]) {
+    if (*p == '&' && !verbatim) {
+        uint32_t c, size_t n = read_reference(p, end);
+
+        if (n > 1) {
+            return n, utf8::encode(c, (Slice<char>){ out, 4 });    // 4: the most bytes of a character
+        }
+    }
+
+    bool line_end = *p == '\r' || *p == '\n';
+    out[0] = value && (line_end || *p == '\t') ? ' ' : line_end ? '\n' : *p;
+
+    return *p == '\r' && end - p >= 2 && p[1] == '\n' ? 2 : 1, 1;
+}
+
+/**
+ * Decodes a text that the reader has checked: references become their characters, and line endings `\n`.
+ *
+ * Parameters:
+ * - `raw`: the text as it stands in the document.
+ * - `value`: whether it is an attribute's value, where a tab or a line ending becomes a space.
+ * - `verbatim`: whether a `&` stands for itself, as in a CDATA section, a comment and an instruction.
+ * - `out`: where the decoded text goes, with room for `raw.len` bytes; not in `raw`.
+ *
+ * Returns:
+ * - `size_t`: its bytes, at most `raw.len`.
+ *
+ * Cost:
+ * O(n) in `raw`'s bytes: plain runs 16 bytes a step and a `memcpy` each; for each byte that ends one, a few compares,
+ * and for a reference a `read_reference` and a `utf8::encode`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string { memcmp };
+ * import std::xml::scan;
+ *
+ * char out[16];
+ * scan::size_t len = scan::decode("a &lt; b\r\n", false, false, out);
+ *
+ * assert(len == 6 && memcmp(out, "a < b\n", len) == 0);
+ * ```
+ */
+size_t decode(Str raw, bool value, bool verbatim, char *out) {
+    const char *p = raw.data;
+    const char *end = p + raw.len;
+    char *q = out;
+
+    while (p < end) {
+        const char *stop = value ? value_end(p, end, '&') : text_end(p, end);
+        size_t plain = (size_t)(stop - p);
+        memcpy(q, p, plain);
+        q += plain;
+        p = stop;
+
+        if (p < end) {
+            char unit[4];    // 4: the most bytes of a character
+            size_t taken, size_t n = decode_unit(p, end, value, verbatim, unit);
+            memcpy(q, unit, n);
+            q += n;
+            p += taken;
+        }
+    }
+
+    return (size_t)(q - out);
+}
+
+/**
+ * Whether a text decodes to another one, without decoding it into memory.
+ *
+ * Parameters:
+ * - `raw`: the text as it stands in the document. A `&` that starts no right reference stands for itself.
+ * - `value`: whether it is an attribute's value, as for `decode`.
+ * - `verbatim`: whether a `&` stands for itself, as for `decode`.
+ * - `text`: the decoded text to compare with.
+ *
+ * Returns:
+ * - `bool`: whether `raw` decodes to `text`.
+ *
+ * Cost:
+ * O(n) in `raw`'s bytes up to the first difference, one at a time.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::xml::scan;
+ *
+ * assert(scan::decodes_to("R&amp;D", true, false, "R&D"));
+ * assert(!scan::decodes_to("R&amp;D", true, true, "R&D"));    // as in a CDATA section
+ * ```
+ */
+bool decodes_to(Str raw, bool value, bool verbatim, Str text) {
+    const char *p = raw.data;
+    const char *end = p + raw.len;
+
+    while (p < end) {
+        char unit[4];    // 4: the most bytes of a character
+        size_t taken, size_t n = decode_unit(p, end, value, verbatim, unit);
+
+        if (!text.starts_with((Str){ unit, n })) {
+            return false;
+        }
+
+        text = text.slice_from(n);
+        p += taken;
+    }
+
+    return text.len == 0;
+}
+
+/**
+ * Finds an attribute in a start tag, whose rest need not be checked yet: it stops at anything that is no attribute.
+ *
+ * Parameters:
+ * - `tag`: the element's name in its start tag.
+ * - `end`: where to stop: the document's end, or an attribute's name to look only before it.
+ * - `prefix`: the start of the attribute's name; may be empty.
+ * - `name`: the rest of it.
+ *
+ * Returns:
+ * - `Str`: the attribute's value as it stands in the document; empty when there is none.
+ * - `bool`: whether there is one.
+ *
+ * Cost:
+ * O(n) in the tag's bytes: the names a byte at a time, and C's `memchr` over each value.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::xml::scan;
+ *
+ * const char text[] = "a xmlns:s='http://www.w3.org/2000/svg' x='1'>";
+ * scan::Str uri, bool found = scan::find_attribute(text, text + 45, "xmlns:", "s");
+ *
+ * assert(found && uri == "http://www.w3.org/2000/svg");
+ * ```
+ */
+(Str, bool) find_attribute(const char *tag, const char *end, Str prefix, Str name) {
+    const char *p = name_end(tag, end);
+
+    while (true) {
+        const char *start = skip_space(p, end);
+        const char *stop = name_end(start, end);
+        const char *open = skip_space(stop, end);    // the `=`, then the value's quote
+        open = open < end && *open == '=' ? skip_space(open + 1, end) : end;
+
+        if (stop == start || open >= end || (*open != '"' && *open != '\'')) {
+            return "", false;
+        }
+
+        const char *close = memchr(open + 1, *open, (size_t)(end - open) - 1);
+
+        if (close == nullptr) {
+            return "", false;
+        }
+
+        Str found = { start, (size_t)(stop - start) };
+
+        if (found.len == prefix.len + name.len && found.starts_with(prefix) && found.ends_with(name)) {
+            return (Str){ open + 1, (size_t)(close - open) - 1 }, true;
+        }
+
+        p = close + 1;
+    }
+}

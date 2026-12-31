@@ -768,3 +768,35 @@ Write all prose by [WRITING.md](../WRITING.md).
     If they still exist, the prototype and its tests are in `/tmp/claude-1000/s/748794610763/scratchpad/plan-std-xml/p`: `xml.cove`, `x/scan.cove`, `x/stop.cove`. The plan does not depend on them.
 
 [^expat]: 34,550 texts from six samples. The differences were 83 in the version number of the declaration, where expat accepts `version="1a0"`; 186 in the characters of a public identifier; and 2,142 inside the `[ … ]` of a DOCTYPE. The first two and the last are why the test leaves out declarations and DOCTYPEs.
+
+
+---
+
+## Implementation Notes
+
+- **The target against expat holds, the one against quick-xml does not.** Reading everything, `std::xml` is 5.5, 5.1 and 4.5 times as fast as expat on `vk.xml`, `gl.xml` and `records`, and 1.6 to 1.7 times as fast as quick-xml, where 2 was wanted. It is no slower than the prototype on the same files. quick-xml is 1.4 times as fast as in the plan's figures, in `bench/compare`'s release build with whole-program optimization. As the plan says for this case, the figures are in `.agents/ssot/xml.md`.
+- **`docs/performance/results.md` is unchanged.** The full `make bench-compare` and the full `make test` are the coordinator's, as this run's rules say. The rationale page and `.agents/ssot/xml.md` hold the XML rows, measured by the XML benchmarks of `bench/compare` alone, with the default flags.
+- **`std::json` after the move:** by best times, none of 16 works is more than 2% slower, with the default placement of code or aligned functions, and some are up to 4% faster.
+- **The W3C suite** gave the prototype's counts, less the catalogs for XML 1.1: 867 accepted and 90 refused of `valid` and `invalid`, 611 rejected and 384 accepted of `not-wf`, 22 of namespaces, 27 of `error`. No file was wrong.
+- **The size.** `lib/` grows by 1,073 lines of code net, of 1,260 allowed, and 2,985 in all, of 4,050 allowed.
+- **`std::csv` uses the shared test of a word too,** in a commit of its own. Its `specials` was the same trick as `_stops`, so XML would have made a third copy.
+- **`std::json::tree`'s first estimate of nodes** was measured with one node per 16, 12 and 8 bytes of text, as the coordinator asked. It stays at 16. When freed memory stays in the process, the three are within 5%. With `malloc`'s defaults the others gain or lose up to a factor of 2.7, by the size of the text. The figures are in `.agents/ssot/json.md`.
+- **Steps 5 and 6 are one commit.** The table of cases runs through `next()`, `attribute()`, `child()` and `skip()`, so half a reader could not pass it.
+- **Two faults of the prototype are fixed.**
+    - The fast path of the end tag compared all bytes up to the `>` with the start tag. So `<a b='1'></a b='1'>` was well-formed. It now compares only bytes of names, and `xml/cases.cove` has the row.
+    - `is`, `text` and `append_to` decoded a `&` in a comment, an instruction and a DOCTYPE. The test `comments_and_instructions_hold_no_references` covers it.
+- **Small choices that the plan left open:**
+    - `</a>` after the root is `INVALID_SYNTAX` at the `/`, as before it.
+    - A `<?xml` that the text's end cuts off is `UNEXPECTED_END`.
+    - The value of `encoding` must be a name of the declaration's grammar, so `encoding="1a"` is `INVALID_SYNTAX` and not `INVALID_ENCODING`.
+    - `take_text()` with no element open is `WRONG_TYPE` at the place of the reader.
+    - `raw` of a DOCTYPE and of an instruction has `escaped` set for a carriage return, as a comment has.
+    - `write_text("")` writes nothing, so the element is still written as `<a/>`.
+    - An element inside one with text gets no line breaks either, at any depth. The bit of the element around it is copied.
+    - `end_element()` with none open does nothing without asserts, and `finish()` then has nothing to report.
+- **What the audit found,** both in the XML declaration, with rows in `xml/cases.cove` that failed before:
+    - `<?xmlé?>` was taken for a declaration and refused. The target is now read by `scan::name_end`, which every other name goes through.
+    - An error in a declaration could hide an earlier wrong byte. The rule is that the first error in the text is kept. `_start` now finds the first wrong byte before it reads the declaration, and gives `_declaration` only the text before it. So nothing reads a byte that is not checked, and a forbidden character in the version is reported at its own place, as anywhere else.
+- **The benchmark's judge.** `expat_accepts` in `cxx/xml.cpp` serves the test that compares the reader with expat. It adds a sample with names and text outside ASCII to the plan's.
+- **The tests found two faults in themselves,** none in the reader: a trigraph in a case, and a buffer without room for the terminator.
+- **Not done by hand:** the hover on `Reader` in VS Code. The API reference, which shows the same text, was read instead.

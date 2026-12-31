@@ -43,7 +43,7 @@ PADDING = 32
 
 the zero bytes after a padded text: more than any load here reads past the end, 16
 
-[lib/std/json/scan.cove:54](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L54)
+[lib/std/json/scan.cove:55](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L55)
 
 ## <a id="Number"></a>`Number`
 
@@ -72,7 +72,7 @@ Fields:
 - [`bool integer`](#Number.integer): it has neither a point nor an exponent
 - [`bool many`](#Number.many): it has more than 19 digits, except an integer of 20 that fits a `uint64_t`
 
-[lib/std/json/scan.cove:76](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L76)
+[lib/std/json/scan.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L77)
 
 ### <a id="Number.digits"></a>`Number.digits`
 
@@ -82,7 +82,7 @@ uint64_t digits
 
 the digits as one number, while [`many`](#Number.many) is false
 
-[lib/std/json/scan.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L77)
+[lib/std/json/scan.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L78)
 
 ### <a id="Number.exponent"></a>`Number.exponent`
 
@@ -92,7 +92,7 @@ int64_t exponent
 
 the power of ten of the last digit
 
-[lib/std/json/scan.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L78)
+[lib/std/json/scan.cove:79](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L79)
 
 ### <a id="Number.negative"></a>`Number.negative`
 
@@ -102,7 +102,7 @@ bool negative
 
 the number starts with `-`
 
-[lib/std/json/scan.cove:79](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L79)
+[lib/std/json/scan.cove:80](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L80)
 
 ### <a id="Number.integer"></a>`Number.integer`
 
@@ -112,7 +112,7 @@ bool integer
 
 it has neither a point nor an exponent
 
-[lib/std/json/scan.cove:80](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L80)
+[lib/std/json/scan.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L81)
 
 ### <a id="Number.many"></a>`Number.many`
 
@@ -122,7 +122,7 @@ bool many
 
 it has more than 19 digits, except an integer of 20 that fits a `uint64_t`
 
-[lib/std/json/scan.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L81)
+[lib/std/json/scan.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L82)
 
 ## <a id="is_space"></a>`is_space`
 
@@ -153,7 +153,7 @@ assert(scan::is_space('\n'));
 assert(!scan::is_space('\f'));    // a form feed is no space in JSON
 ```
 
-[lib/std/json/scan.cove:105](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L105)
+[lib/std/json/scan.cove:106](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L106)
 
 ## <a id="skip_space"></a>`skip_space`
 
@@ -187,7 +187,7 @@ const char text[] = " \n  1";
 assert(*scan::skip_space(text, text + 5, false) == '1');
 ```
 
-[lib/std/json/scan.cove:133](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L133)
+[lib/std/json/scan.cove:134](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L134)
 
 ## <a id="is_word"></a>`is_word`
 
@@ -223,7 +223,7 @@ assert(scan::is_word(text, text + 5, false, "true"));
 assert(!scan::is_word(text, text + 3, false, "true"));    // the text ends inside the word
 ```
 
-[lib/std/json/scan.cove:178](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L178)
+[lib/std/json/scan.cove:179](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L179)
 
 ## <a id="read_unit"></a>`read_unit`
 
@@ -258,7 +258,7 @@ scan::uint32_t unit, scan::int32_t code = scan::read_unit(text, text + 5);
 assert(code == 0 && unit == 0xE9);
 ```
 
-[lib/std/json/scan.cove:207](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L207)
+[lib/std/json/scan.cove:208](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L208)
 
 ## <a id="check_escape"></a>`check_escape`
 
@@ -297,7 +297,7 @@ p, code = scan::check_escape(p, text + 4);
 assert(code == error::INVALID_ESCAPE && p == text + 2);
 ```
 
-[lib/std/json/scan.cove:255](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L255)
+[lib/std/json/scan.cove:256](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L256)
 
 ## <a id="check_escapes"></a>`check_escapes`
 
@@ -318,7 +318,8 @@ Returns:
 - `int32_t`: 0; `UNEXPECTED_END` without a closing quote; `INVALID_ESCAPE`; or `INVALID_SYNTAX` below 0x20.
 
 Cost:  
-O(n) in the bytes up to the quote: a [`check_escape`](#check_escape) per escape, and a `first_stop` per 16 plain bytes.
+O(n) in the bytes up to the quote: a [`check_escape`](#check_escape) per escape, and a `std::text::stop::first_stop` per 16 plain
+bytes.
 
 Example:
 
@@ -332,7 +333,7 @@ const char *quote, scan::int32_t code = scan::check_escapes(text, text + 15);
 assert(code == 0 && quote == text + 5);    // the escaped quotes do not end the string
 ```
 
-[lib/std/json/scan.cove:335](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L335)
+[lib/std/json/scan.cove:353](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L353)
 
 ## <a id="end_of_string"></a>`end_of_string`
 
@@ -356,7 +357,7 @@ on failure, the error's place.
 - `bool`: whether the place is a backslash.
 
 Cost:  
-O(n) in the string's bytes: a `first_stop` and an indirect jump per 16; without padding, the last 15 singly.
+O(n) in the string's bytes, as `std::text::scan::find_stop`, which finds the place.
 
 Example:
 
@@ -370,7 +371,7 @@ const char *quote, scan::int32_t code, bool escaped = scan::end_of_string(text, 
 assert(code == 0 && quote == text + 4 && !escaped);
 ```
 
-[lib/std/json/scan.cove:385](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L385)
+[lib/std/json/scan.cove:403](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L403)
 
 ## <a id="decode_escape"></a>`decode_escape`
 
@@ -405,7 +406,7 @@ scan::size_t read, scan::size_t wrote = scan::decode_escape("\\u00e9", out);
 assert(read == 6 && wrote == 2);    // é in UTF-8
 ```
 
-[lib/std/json/scan.cove:484](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L484)
+[lib/std/json/scan.cove:444](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L444)
 
 ## <a id="decode"></a>`decode`
 
@@ -442,7 +443,7 @@ Str decoded = { text, len };
 assert(decoded == "a\tb");
 ```
 
-[lib/std/json/scan.cove:548](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L548)
+[lib/std/json/scan.cove:508](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L508)
 
 ## <a id="decode_in_place"></a>`decode_in_place`
 
@@ -481,7 +482,7 @@ Str decoded = { text, (scan::size_t)(out - text) };
 assert(code == 0 && *quote == '"' && decoded == "\tab");
 ```
 
-[lib/std/json/scan.cove:599](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L599)
+[lib/std/json/scan.cove:559](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L559)
 
 ## <a id="decodes_to"></a>`decodes_to`
 
@@ -513,7 +514,7 @@ assert(scan::decodes_to("caf\\u00e9", "café"));
 assert(!scan::decodes_to("caf\\u00e9", "cafés"));
 ```
 
-[lib/std/json/scan.cove:662](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L662)
+[lib/std/json/scan.cove:622](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L622)
 
 ## <a id="read_number"></a>`read_number`
 
@@ -552,7 +553,7 @@ assert(code == 0 && *p == ',');
 assert(n.digits == 125 && n.exponent == 2 && n.negative && !n.integer);
 ```
 
-[lib/std/json/scan.cove:844](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L844)
+[lib/std/json/scan.cove:804](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L804)
 
 ## <a id="value_of"></a>`value_of`
 
@@ -586,4 +587,4 @@ Number n = { .digits = 299792, .exponent = -3, .negative = true };
 assert(scan::value_of(&n, "-299.792") == -299.792);
 ```
 
-[lib/std/json/scan.cove:923](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L923)
+[lib/std/json/scan.cove:883](https://github.com/jimka/covelang/blob/main/lib/std/json/scan.cove#L883)

@@ -1,0 +1,126 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * The first of a few bytes in 16, found eight at a time with integer arithmetic (SWAR), which `std::text::stop` passes
+ * on where no target file replaces it. It is not for programs.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::text::stop::portable;
+ *
+ * // How many bytes a text of at least 16 has before its first `<` or `&`, at most 16.
+ * size_t plain_start(const char *text) {
+ *     return portable::first_stop(text, '<', '&', '&', '&', false);
+ * }
+ * ```
+ *
+ * See: [std::text::stop::portable](https://covelang.org/api/std/text/stop/portable/).
+ */
+
+import std::libc::stddef { size_t };
+import std::libc::stdint;
+import std::libc::string;
+
+// Importers get size_t, the type of the results.
+export { size_t };
+
+static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "the first byte of a word must be its lowest");
+
+// Bit 0 of each byte; the portable file's own, not part of the leaf's API.
+static constexpr uint64_t LOW_BITS = 0x0101010101010101;
+// Bit 7 of each byte; the portable file's own, not part of the leaf's API.
+static constexpr uint64_t HIGH_BITS = 0x8080808080808080;
+
+/**
+ * Marks the bytes of a word that equal one byte.
+ *
+ * Parameters:
+ * - `v`: eight bytes, the first lowest.
+ * - `wanted`: the byte.
+ *
+ * Returns:
+ * - `uint64_t`: bit 7 of the first byte that equals `wanted` is set, and none below it; the bits above it, and those
+ *   that are not a byte's bit 7, mean nothing.
+ *
+ * Cost:
+ * Four operations of one cycle each, and a multiply that a constant `wanted` leaves out.
+ */
+inline uint64_t _equal(uint64_t v, char wanted) {
+    uint64_t x = v ^ LOW_BITS * (unsigned char)wanted;
+
+    // A zero byte borrows into its bit 7, and `~x` drops the bytes that had it set. A borrow can mark a byte above a
+    // true match too, never one below it.
+    return (x - LOW_BITS) & ~x;
+}
+
+/**
+ * Marks the bytes of a word that `first_stop` looks for. `std::json` and `std::csv` test short texts with it.
+ *
+ * Parameters:
+ * - `v`: eight bytes, the first lowest.
+ * - `a`: the first byte to look for.
+ * - `b`: the second.
+ * - `c`: the third.
+ * - `d`: the fourth. To look for fewer, repeat one.
+ * - `controls`: whether to look for every byte below 0x20 too.
+ *
+ * Returns:
+ * - `uint64_t`: 0 without such a byte; else its lowest bit is bit 7 of the first one, and the bits above it mean
+ *   nothing.
+ *
+ * Cost:
+ * An `_equal` and an or for each different byte to look for, an and, and with `controls` four operations more.
+ */
+inline uint64_t _stops(uint64_t v, char a, char b, char c, char d, bool controls) {
+    uint64_t found = _equal(v, a) | _equal(v, b) | _equal(v, c) | _equal(v, d);
+
+    if (controls) {
+        found |= (v - LOW_BITS * ' ') & ~v;    // by a borrow too, from the bytes below a space
+    }
+
+    return found & HIGH_BITS;
+}
+
+/**
+ * The index of the first byte of 16 that is one of four, or a control character when `controls` is set.
+ *
+ * Parameters:
+ * - `p`: 16 readable bytes.
+ * - `a`: the first byte to look for.
+ * - `b`: the second.
+ * - `c`: the third.
+ * - `d`: the fourth. To look for fewer, repeat one, which costs nothing when they are constants.
+ * - `controls`: whether to look for every byte below 0x20 too; a constant, so that false costs nothing.
+ *
+ * Returns:
+ * - `size_t`: the index of the first such byte, or 16 when there is none.
+ *
+ * Cost:
+ * For each of two 8-byte words, the second only when the first holds no such byte: a load, about five operations for
+ * each different byte to look for, four more with `controls`, and a branch; then a `ctz` and a shift.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::text::stop::portable;
+ *
+ * assert(portable::first_stop("a text &amp; more", '<', '&', '>', '\r', false) == 7);
+ * assert(portable::first_stop("sixteen letters.", '<', '&', '>', '\r', false) == 16);
+ * ```
+ */
+inline size_t first_stop(const char *p, char a, char b, char c, char d, bool controls) {
+    for (size_t i = 0; i < 16; i += 8) {
+        uint64_t v;
+        memcpy(&v, p + i, sizeof(v));
+        uint64_t found = _stops(v, a, b, c, d, controls);
+
+        if (found != 0) {
+            return i + (size_t)__builtin_ctzll(found) / 8;    // 8: the bits of a byte
+        }
+    }
+
+    return 16;    // none
+}

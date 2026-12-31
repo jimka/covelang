@@ -89,15 +89,17 @@ enum : int32_t {
     INVALID_TIME = 12,       // a damaged date or time, or one that does not exist; std::time and std::toml give it
     EARLIER_FAILURE = 13,    // an earlier read or write of a stream failed; std::io's `File` gives it
     INVALID_HEX = 14,        // a text that is not pairs of hexadecimal digits; `std::encoding` gives it
-    INVALID_ESCAPE = 15,     // an unknown or damaged escape; std::json, std::toml and `std::encoding` give it
-    INVALID_SYNTAX = 16,     // a byte the grammar does not allow there; std::json, std::csv and std::toml give it
-    UNEXPECTED_END = 17,     // a text that ends inside a value; std::json, std::csv and std::toml give it
-    TOO_DEEP = 18,           // more levels of nesting than the reader or writer allows; std::json and std::toml give it
-    DUPLICATE_KEY = 19,      // a key, table or column that is there twice; std::json, std::csv and std::toml give it
-    WRONG_TYPE = 20,         // a value that is not of the type asked for; std::json and std::toml give it
+    INVALID_ESCAPE = 15,     // an unknown or damaged escape; std::encoding, std::json, std::toml and std::xml give it
+    INVALID_SYNTAX = 16,     // a byte the grammar does not allow there; std's parsers give it
+    UNEXPECTED_END = 17,     // a text that ends inside a value; std's parsers give it
+    TOO_DEEP = 18,           // more nesting than the reader or writer allows; std::json, std::toml and std::xml give it
+    DUPLICATE_KEY = 19,      // a key, table, column or attribute that is there twice; std's parsers give it
+    WRONG_TYPE = 20,         // a value that is not of the type asked for; std::json, std::toml and std::xml give it
     NO_ROOM = 21,            // more than an array of the caller's holds, such as fields of a row; std::csv gives it
     WRONG_COUNT = 22,        // more or fewer values than there must be, such as fields of a row; std::csv gives it
     MISSING_KEY = 23,        // a key or name that is not there, such as a column's; std::csv gives it
+    MISMATCHED_TAG = 24,     // an end tag that is not its start tag's; std::xml gives it
+    TOO_MANY = 25,           // more items in one place than a reader allows; std::xml gives it
 };
 
 /**
@@ -257,6 +259,8 @@ const char *_message(Error e) {
         [NO_ROOM] = "no room for all of it",
         [WRONG_COUNT] = "a wrong number of values",
         [MISSING_KEY] = "a missing key",
+        [MISMATCHED_TAG] = "an end tag that does not match its start tag",
+        [TOO_MANY] = "too many items",
     };
 
     // The longest text the format below can give, so that snprintf never truncates.
@@ -383,7 +387,8 @@ impl Error {
      * `"null byte in path"`, `"text holds a null byte"`, `"invalid network address"`, `"invalid date or time"`,
      * `"an earlier read or write failed"`, `"invalid hexadecimal"`, `"invalid escape"`, `"invalid syntax"`,
      * `"the text ends too early"`, `"nested too deeply"`, `"duplicate key"`, `"a value of another type"`,
-     * `"no room for all of it"`, `"a wrong number of values"` and `"a missing key"`.
+     * `"no room for all of it"`, `"a wrong number of values"`, `"a missing key"`,
+     * `"an end tag that does not match its start tag"` and `"too many items"`.
      *
      * Returns:
      * - `const char *`: `"no error"` for code 0, `strerror`'s for `ERRNO`, std's own for `STD`, `gai_strerror`'s for
