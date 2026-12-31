@@ -2,22 +2,26 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::json's API (docs/std/json.md): Reader, by its steps and by its helpers, and Writer. The texts
-// are copied into blocks of their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
+// std::json's API (docs/std/json.md): Reader, by its steps and by its helpers, and Writer. json::tree_test compares the
+// reader with the tree. The texts are copied into blocks of their exact size, so that a run with
+// `--cflag -fsanitize=address` finds a read past them.
 import std::error {
     Error, INVALID_ENCODING, INVALID_SYNTAX, OUT_OF_MEMORY, OUT_OF_RANGE, STD, TOO_DEEP, UNEXPECTED_END, WRONG_TYPE
 };
 import std::json {
     Kind, Reader, Writer, END, KEY, OBJECT, OBJECT_END, ARRAY, ARRAY_END, STRING, NUMBER, BOOLEAN, NULL_VALUE
 };
+import std::fs;
+import std::io;
+import std::json::tree { Document };
 import std::mem;
 import std::mem::arena { Arena };
-import std::string { Str, Builder };
+import std::string { Str, String, Builder };
 import std::test;
 import std::text::utf8;
 import std::types;
 import std::libc::math { signbit, NAN, INFINITY };
-import std::libc::stdlib { free, malloc, strtod };
+import std::libc::stdlib { free, getenv, malloc, strtod };
 import std::libc::string as cstring { memcpy };    // `as`, since std::string binds `string`
 import json::cases { Case, Slice };
 
@@ -1006,4 +1010,53 @@ static Writer writer_with_asserts(Builder *out) {
     Writer w = writer_with_asserts(&out);
     test::expect_abort("the text lies in the builder's memory, which this write changes");
     w.write_str((Str){ buf + 8, 10 });
+}
+
+// Checks std::json against a clone of JSONTestSuite, whose files' first letters say what a parser must do: `y`, accept;
+// `n`, reject; `i`, either. JSON_TEST_SUITE names the directory, such as test_parsing/ of the clone.
+[[bench]] void json_test_suite() {
+    const char *path = getenv("JSON_TEST_SUITE");
+
+    if (path == nullptr) {
+        io::printf("json_test_suite: JSON_TEST_SUITE names no directory, so nothing is checked\n");
+
+        return;
+    }
+
+    fs::Dir dir, Error e = fs::open_dir(path.to_str());
+    test::succeeded(e);
+    fs::Entry entry = {};
+    size_t counts[3] = {};    // the files that must be accepted, must be rejected and may be either
+
+    while (dir.next(&entry)) {
+        Str name = entry.name;
+
+        if (!name.ends_with(".json")) {
+            continue;
+        }
+
+        Builder file = {};
+        defer file.free();
+        file.append(path.to_str());
+        file.append_byte('/');
+        file.append(name);
+        String text, Error read = fs::read_file(file.as_str());
+        defer text.free();
+        test::succeeded(read);
+
+        Reader r = Reader::over(text.as_str());
+        Error by_reader = r.finish();
+        Document doc, Error by_tree = Document::parse(text.as_str(), .keep_duplicates = true);
+        defer doc.free();
+        char kind = name[0];
+        counts[kind == 'y' ? 0 : kind == 'n' ? 1 : 2]++;
+
+        bool right = kind == 'y' ? !by_reader.failed() && !by_tree.failed()
+                                 : kind != 'n' || (by_reader.failed() && by_tree.failed());
+
+        test::checkf(right, "%.*s: %s; the tree: %s", (int)name.len, name.data, by_reader.message(), by_tree.message());
+    }
+
+    test::succeeded(dir.close());
+    io::printf("json_test_suite: %zu accepted, %zu rejected, %zu either\n", counts[0], counts[1], counts[2]);
 }
