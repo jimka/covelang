@@ -4,8 +4,9 @@
 
 // std::encoding on 4 KiB, random bytes for hex and base64 and words for URL text, each written, and then read back:
 // to_hex against Abseil's BytesToHexString and Rust's hex, from_hex against Rust's hex and Zig's fmt.hexToBytes, base64
-// against simdutf, Abseil's Base64Escape and Base64Unescape, Rust's base64 and Zig's base64.standard, and URL text
-// against Rust's percent-encoding, reading it against Zig's Uri.percentDecodeBackwards too (docs/performance.md).
+// against simdutf, Abseil's Base64Escape and Base64Unescape, Rust's base64 and Zig's base64.standard, in lines against
+// the first two, and URL text against Rust's percent-encoding, reading it against Zig's Uri.percentDecodeBackwards too
+// (docs/performance.md).
 import harness;
 import foreign;
 import std::bench;
@@ -19,6 +20,7 @@ import std::types;
 // The inputs of the reading works, one buffer each, written by std.
 static char hex_text[2 * harness::BYTE_COUNT];
 static char base64_text[2 * harness::BYTE_COUNT];
+static char base64_lines[2 * harness::BYTE_COUNT];
 static char url_text[3 * harness::BYTE_COUNT];
 
 /** Where a loop writes, all of in.encoded. */
@@ -154,6 +156,23 @@ static Str some_words() {
     return (Str){ harness::words, harness::BYTE_COUNT };
 }
 
+/** The random bytes as base64, in base64_lines, with CR and LF after every 76 digits: the longest line of MIME. */
+static Str random_base64_lines() {
+    size_t digits = encoding::to_base64(random_bytes(), base64_text, BASE64);
+    size_t len = 0;
+
+    for (size_t i = 0; i < digits; i++) {
+        base64_lines[len++] = base64_text[i];
+
+        if (i % 76 == 75) {    // after a line's last digit
+            base64_lines[len++] = '\r';
+            base64_lines[len++] = '\n';
+        }
+    }
+
+    return (Str){ base64_lines, len };
+}
+
 [[bench]] void writes_hex() {
     harness::prepare();
     read(random_bytes());
@@ -184,6 +203,14 @@ static Str some_words() {
     harness::measure("from_base64 to 4 KiB", std_from_base64, "absl::Base64Unescape (C++)", cxx_from_base64);
     harness::measure("from_base64 to 4 KiB", std_from_base64, "base64 (Rust)", rust_from_base64);
     harness::measure("from_base64 to 4 KiB", std_from_base64, "base64.standard.Decoder (Zig)", zig_from_base64);
+}
+
+// Rust's and Zig's decoders, as called here, refuse whitespace.
+[[bench]] void reads_base64_in_lines() {
+    harness::prepare();
+    read(random_base64_lines());
+    harness::measure("from_base64 to 4 KiB, in lines", std_from_base64, "simdutf (C++)", simdutf_from_base64);
+    harness::measure("from_base64 to 4 KiB, in lines", std_from_base64, "absl::Base64Unescape (C++)", cxx_from_base64);
 }
 
 [[bench]] void writes_url_text() {
@@ -231,6 +258,13 @@ static void check_alike(Str text, Str expected, Slice<const char *const> names, 
     const Loop reads[] = { std_from_base64, simdutf_from_base64, cxx_from_base64, rust_from_base64, zig_from_base64 };
     check_alike(random_bytes(), text, names, writes);
     check_alike(text, random_bytes(), names, reads);
+}
+
+[[test]] void reads_base64_in_lines_alike() {
+    harness::prepare();
+    const char *const names[] = { "std::encoding", "simdutf", "Abseil" };
+    const Loop reads[] = { std_from_base64, simdutf_from_base64, cxx_from_base64 };
+    check_alike(random_base64_lines(), random_bytes(), names, reads);
 }
 
 [[test]] void writes_and_reads_url_text_alike() {
