@@ -1008,7 +1008,7 @@ Two loads.
 
 From [`AsSlice::as_slice`](../slice.md#AsSlice.as_slice):
 
-The elements, read-only. An argument for a slice parameter needs no call of it.
+The elements, read-only. An argument for a slice parameter and `x[a:b]` need no call of it.
 
 Returns:
 
@@ -1056,7 +1056,7 @@ Two loads.
 
 From [`AsSliceMut::as_slice_mut`](../slice.md#AsSliceMut.as_slice_mut):
 
-The elements, writable. An argument for a slice parameter needs no call of it.
+The elements, writable. An argument for a slice parameter and `x[a:b]` need no call of it.
 
 Returns:
 

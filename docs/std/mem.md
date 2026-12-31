@@ -131,6 +131,7 @@ has no asserts.
 - An `Arena` has one owner: pass an `Arena *`. A copy of the struct is a second top over the same memory.
 - Pointers into the arena are invalid after a `reset` to an earlier mark, or `release`, and nothing checks it. A
   builder's elements stay valid until a `reset` to a mark from before its `start`.
+- `builder[a:b]` is a part of a `Builder` as a [`Slice`](slice.md), valid as long as its elements are.
 - One thread at a time uses an arena; one arena per thread is the pattern.
 - `MAP_NORESERVE` makes a large reservation free until it is touched, except with `vm.overcommit_memory = 2`, where
   the kernel counts it and a large `reserve` can fail with `ENOMEM`.

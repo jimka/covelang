@@ -1232,7 +1232,7 @@ As much as [`data()`](#List.data) and a read of the length.
 
 From [`AsSlice::as_slice`](slice.md#AsSlice.as_slice):
 
-The elements, read-only. An argument for a slice parameter needs no call of it.
+The elements, read-only. An argument for a slice parameter and `x[a:b]` need no call of it.
 
 Returns:
 
@@ -1280,7 +1280,7 @@ As much as `as_slice()`.
 
 From [`AsSliceMut::as_slice_mut`](slice.md#AsSliceMut.as_slice_mut):
 
-The elements, writable. An argument for a slice parameter needs no call of it.
+The elements, writable. An argument for a slice parameter and `x[a:b]` need no call of it.
 
 Returns:
 
@@ -2318,7 +2318,7 @@ As much as [`data()`](#SmallList.data) and a read of the length.
 
 From [`AsSlice::as_slice`](slice.md#AsSlice.as_slice):
 
-The elements, read-only. An argument for a slice parameter needs no call of it.
+The elements, read-only. An argument for a slice parameter and `x[a:b]` need no call of it.
 
 Returns:
 
@@ -2366,7 +2366,7 @@ As much as `as_slice()`.
 
 From [`AsSliceMut::as_slice_mut`](slice.md#AsSliceMut.as_slice_mut):
 
-The elements, writable. An argument for a slice parameter needs no call of it.
+The elements, writable. An argument for a slice parameter and `x[a:b]` need no call of it.
 
 Returns:
 
