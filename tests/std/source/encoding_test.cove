@@ -1,0 +1,620 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::encoding (docs/std/encoding.md): hexadecimal, URL and base64 text, each written and read back: the texts of the
+// RFCs, what each decoder accepts and refuses, every length and position around the 16-byte and 8-character steps, the
+// room each function needs and never leaves, and the builder's methods. tests/simdutf compares base64 with simdutf's.
+import std::encoding {
+    Base64, UrlPart, BASE64, BASE64_URL, BASE64_NO_PADDING, BASE64_URL_PADDED, URL_COMPONENT, URL_PATH, URL_FORM
+};
+import std::error { Error, STD, INVALID_BASE64, INVALID_ESCAPE, INVALID_HEX, OUT_OF_MEMORY };
+import std::libc::string as cstring;    // memcpy and memset; `as`, since std::string binds `string`
+import std::mem;
+import std::random { Rng };
+import std::slice { Slice };
+import std::string { Builder, Str };
+import std::test;
+import std::text::ascii;
+import std::types { size_t };
+
+enum : size_t {
+    DATA_MAX = 100,             // the round trips' lengths: past six 16-byte steps, with every tail
+    TEXT_MAX = 3 * DATA_MAX,    // the longest text of that data: each byte a URL escape
+    BEYOND = 32,                // the bytes after the least room that no function may touch: two vectors
+    FILL = 0x5A,                // what those bytes hold
+};
+
+static const Base64 alphabets[] = { BASE64, BASE64_URL, BASE64_NO_PADDING, BASE64_URL_PADDED };
+static const UrlPart parts[] = { URL_COMPONENT, URL_PATH, URL_FORM };
+
+// The first n bytes of a buffer, as text.
+static Str text_of(Slice<char> bytes, size_t n) {
+    return (Str){ bytes.data, n };
+}
+
+// Checks a decoder's results: the bytes expected, or, for an expected code other than 0, that failure and no bytes.
+static void check_decoded(Str text, Str got, Error e, Str expected, int code) {
+    if (code != 0) {
+        test::checkf(got.len == 0 && e.is(code, STD), "'%.*s': %zu bytes, code %d, not code %d", (int)text.len,
+                     text.data, got.len, (int)e.code, code);
+
+        return;
+    }
+
+    test::checkf(!e.failed(), "'%.*s': %s", (int)text.len, text.data, e.message());
+    test::equal_text(got, expected);
+}
+
+// Checks that the BEYOND bytes after the least room of a filled buffer are as they were.
+static void check_untouched(Slice<char> buffer, size_t least, const char *what, size_t len) {
+    for (size_t i = least; i < least + BEYOND; i++) {
+        test::checkf(buffer[i] == (char)FILL, "%s of %zu bytes wrote byte %zu past its room", what, len, i - least);
+    }
+}
+
+[[test]] void to_hex_writes_both_cases() {
+    struct Row { Str data; Str lower; Str upper; }
+    const Row rows[] = {
+        // RFC 4648 section 10.
+        { "", "", "" },
+        { "f", "66", "66" },
+        { "fo", "666f", "666F" },
+        { "foo", "666f6f", "666F6F" },
+        { "foob", "666f6f62", "666F6F62" },
+        { "fooba", "666f6f6261", "666F6F6261" },
+        { "foobar", "666f6f626172", "666F6F626172" },
+        // Both sides of 9 and of 0x7F, in a vector's 16 bytes and one byte after them.
+        { "\x00\x09\x0A\x0F\x90\x99\x9A\xA9\xAA\xAF\xF0\xF9\xFA\xFF\x7F\x80\xC3",
+          "00090a0f90999aa9aaaff0f9faff7f80c3", "00090A0F90999AA9AAAFF0F9FAFF7F80C3" },
+    };
+
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        char out[64];
+        test::equal_text(text_of(out, encoding::to_hex(rows[i].data, out)), rows[i].lower);
+        test::equal_text(text_of(out, encoding::to_hex(rows[i].data, out, .upper = true)), rows[i].upper);
+
+        size_t n, Error e = encoding::from_hex(rows[i].lower, out);
+        check_decoded(rows[i].lower, text_of(out, n), e, rows[i].data, 0);
+        n, e = encoding::from_hex(rows[i].upper, out);
+        check_decoded(rows[i].upper, text_of(out, n), e, rows[i].data, 0);
+    }
+}
+
+[[test]] void from_hex_skips_nothing() {
+    struct Row { Str text; Str bytes; int code; }
+    const Row rows[] = {
+        { "c0FE", "\xC0\xFE", 0 },
+        { "", "", 0 },
+        { "abc", "", INVALID_HEX },
+        { "0x12", "", INVALID_HEX },
+        { "12 34", "", INVALID_HEX },
+        { "12 3", "", INVALID_HEX },
+        { "12\n3", "", INVALID_HEX },
+    };
+
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        char out[8];
+        size_t n, Error e = encoding::from_hex(rows[i].text, out);
+        check_decoded(rows[i].text, text_of(out, n), e, rows[i].bytes, rows[i].code);
+    }
+}
+
+[[test]] void from_hex_finds_a_bad_digit_anywhere() {
+    char text[34];    // 32 digits, which one vector step reads, and a pair after them
+    char out[17];
+
+    for (size_t at = 0; at < sizeof(text); at++) {
+        memset(text, '7', sizeof(text));
+
+        for (int byte = 0; byte < 256; byte++) {    // every value of a byte
+            text[at] = (char)byte;
+            size_t n, Error e = encoding::from_hex(text_of(text, sizeof(text)), out);
+            bool valid = ascii::is_hex_digit((char)byte);
+            test::checkf(e.is(valid ? 0 : INVALID_HEX, valid ? 0 : STD) && n == (valid ? sizeof(out) : 0),
+                         "byte %02X at %zu: %zu bytes, code %d", (unsigned)byte, at, n, (int)e.code);
+        }
+    }
+}
+
+[[test]] void to_url_escapes_by_part() {
+    struct Row { Str text; Str component; Str path; Str form; }
+    const Row rows[] = {
+        { "", "", "", "" },
+        { "a b/c", "a%20b%2Fc", "a%20b/c", "a+b%2Fc" },
+        { "1+1=2", "1%2B1%3D2", "1%2B1%3D2", "1%2B1%3D2" },
+        { "~\xC3\xA9*", "~%C3%A9%2A", "~%C3%A9%2A", "~%C3%A9%2A" },
+        { "../a.b", "..%2Fa.b", "../a.b", "..%2Fa.b" },
+        // The same in a vector's 16 bytes, after 16 that stay as they are.
+        { "abcdefghijklmnopABCDEFGH a/b+c~.", "abcdefghijklmnopABCDEFGH%20a%2Fb%2Bc~.",
+          "abcdefghijklmnopABCDEFGH%20a/b%2Bc~.", "abcdefghijklmnopABCDEFGH+a%2Fb%2Bc~." },
+    };
+
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        const Str expected[] = { rows[i].component, rows[i].path, rows[i].form };
+
+        for (size_t k = 0; k < sizeof(parts) / sizeof(parts[0]); k++) {
+            char out[3 * 32];    // three times the longest text
+            test::equal<size_t>(encoding::to_url_length(rows[i].text, parts[k]), expected[k].len);
+            test::equal_text(text_of(out, encoding::to_url(rows[i].text, out, parts[k])), expected[k]);
+
+            size_t n, Error e = encoding::from_url(expected[k], out, parts[k]);
+            check_decoded(expected[k], text_of(out, n), e, rows[i].text, 0);
+        }
+    }
+}
+
+// What one byte becomes in a URL part, by the rule of RFC 3986 and the form's `+`.
+static Str escape_of(Slice<char> out, char c, UrlPart part) {
+    bool kept = ascii::is_alnum(c) || c == '-' || c == '.' || c == '_' || c == '~' || (c == '/' && part == URL_PATH);
+
+    if (kept || (c == ' ' && part == URL_FORM)) {
+        out[0] = kept ? c : '+';
+
+        return text_of(out, 1);
+    }
+
+    out[0] = '%';
+    (void)encoding::to_hex((Str){ &c, 1 }, out[1:], .upper = true);
+
+    return text_of(out, 3);
+}
+
+[[test]] void to_url_escapes_each_byte_alike_everywhere() {
+    char text[33];    // two vector steps and one byte after them
+    char out[3 * 33];
+
+    for (size_t k = 0; k < sizeof(parts) / sizeof(parts[0]); k++) {
+        for (int byte = 0; byte < 256; byte++) {    // every value of a byte
+            char c = (char)byte;
+            char room[3];    // an escape
+            Str escape = escape_of(room, c, parts[k]);
+            test::equal_text(text_of(out, encoding::to_url((Str){ &c, 1 }, out, parts[k])), escape);
+
+            for (size_t at = 0; at < sizeof(text); at++) {
+                memset(text, 'a', sizeof(text));
+                text[at] = c;
+                Str whole = text_of(text, sizeof(text));
+                size_t n = encoding::to_url(whole, out, parts[k]);
+                Str got = text_of(out, n);
+                test::require(n == sizeof(text) - 1 + escape.len && encoding::to_url_length(whole, parts[k]) == n);
+                test::equal_text(got[at:at + escape.len], escape);
+                test::equal_text(got[:at], whole[:at]);
+                test::equal_text(got[at + escape.len:], whole[at + 1:]);
+            }
+        }
+    }
+}
+
+[[test]] void from_url_reads_escapes_and_a_forms_plus() {
+    struct Row { Str text; Str plain; Str form; int code; }
+    const Row rows[] = {
+        { "", "", "", 0 },
+        { "a%20b", "a b", "a b", 0 },
+        { "a+b", "a+b", "a b", 0 },
+        { "%2b", "+", "+", 0 },
+        { "%2B", "+", "+", 0 },
+        { "\xC3\xA9 b", "\xC3\xA9 b", "\xC3\xA9 b", 0 },
+        { "%00", "\0", "\0", 0 },
+        { "%25%32%30", "%20", "%20", 0 },    // read once, not again
+        { "abcdefghijklmnop+rstuvwxyz%41BCDEF", "abcdefghijklmnop+rstuvwxyzABCDEF",
+          "abcdefghijklmnop rstuvwxyzABCDEF", 0 },
+        { "abcdefghijklmn%41p", "abcdefghijklmnAp", "abcdefghijklmnAp", 0 },    // an escape over the 16th byte
+        { "100%", "", "", INVALID_ESCAPE },
+        { "%4", "", "", INVALID_ESCAPE },
+        { "%zz", "", "", INVALID_ESCAPE },
+        { "%4g", "", "", INVALID_ESCAPE },
+        { "%g4", "", "", INVALID_ESCAPE },
+        { "%%41", "", "", INVALID_ESCAPE },
+        { "%+1", "", "", INVALID_ESCAPE },
+        { "abcdefghijklmnop%", "", "", INVALID_ESCAPE },
+    };
+
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        for (size_t k = 0; k < sizeof(parts) / sizeof(parts[0]); k++) {
+            char out[40];
+            size_t n, Error e = encoding::from_url(rows[i].text, out, parts[k]);
+            check_decoded(rows[i].text, text_of(out, n), e, parts[k] == URL_FORM ? rows[i].form : rows[i].plain,
+                          rows[i].code);
+        }
+    }
+}
+
+[[test]] void from_url_refuses_an_escape_cut_off_at_the_end() {
+    for (size_t len = 16; len <= 17; len++) {         // a vector, and one byte more
+        for (size_t left = 1; left <= 2; left++) {    // the characters from the `%` on
+            char text[19];
+            char out[17];
+            memset(text, 'a', len);
+            memcpy(text + len, "41", 2);    // what a read past the text would take for the escape's digits
+            text[len - left] = '%';
+            text[len - left + 1] = '4';
+            size_t n, Error e = encoding::from_url(text_of(text, len), out, URL_COMPONENT);
+            check_decoded(text_of(text, len), text_of(out, n), e, "", INVALID_ESCAPE);
+        }
+    }
+}
+
+[[test]] void base64_of_the_rfc() {
+    struct Row { Str data; Str padded; Str bare; }
+    const Row rows[] = {
+        // RFC 4648 section 10.
+        { "", "", "" },
+        { "f", "Zg==", "Zg" },
+        { "fo", "Zm8=", "Zm8" },
+        { "foo", "Zm9v", "Zm9v" },
+        { "foob", "Zm9vYg==", "Zm9vYg" },
+        { "fooba", "Zm9vYmE=", "Zm9vYmE" },
+        { "foobar", "Zm9vYmFy", "Zm9vYmFy" },
+    };
+
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        char out[8];
+        test::equal_text(text_of(out, encoding::to_base64(rows[i].data, out, BASE64)), rows[i].padded);
+        test::equal_text(text_of(out, encoding::to_base64(rows[i].data, out, BASE64_NO_PADDING)), rows[i].bare);
+
+        size_t n, Error e = encoding::from_base64(rows[i].padded, out, BASE64);
+        check_decoded(rows[i].padded, text_of(out, n), e, rows[i].data, 0);
+        n, e = encoding::from_base64(rows[i].bare, out, BASE64_NO_PADDING);
+        check_decoded(rows[i].bare, text_of(out, n), e, rows[i].data, 0);
+    }
+}
+
+[[test]] void base64_has_four_alphabets() {
+    const Str expected[] = { "+/8=", "-_8", "+/8", "-_8=" };    // in alphabets' order
+    const Str digits[] = { "+/+/+/+/", "-_-_-_-_", "+/+/+/+/", "-_-_-_-_" };
+
+    for (size_t i = 0; i < sizeof(alphabets) / sizeof(alphabets[0]); i++) {
+        char out[8];
+        Str data = "\xFB\xFF";
+        test::equal<size_t>(encoding::to_base64_length(data.len, alphabets[i]), expected[i].len);
+        test::equal_text(text_of(out, encoding::to_base64(data, out, alphabets[i])), expected[i]);
+
+        size_t n, Error e = encoding::from_base64(digits[i], out, alphabets[i]);
+        check_decoded(digits[i], text_of(out, n), e, "\xFB\xFF\xBF\xFB\xFF\xBF", 0);
+        // The other pair of characters is refused, in the eight-digit steps too.
+        n, e = encoding::from_base64(digits[i ^ 1], out, alphabets[i]);
+        check_decoded(digits[i ^ 1], text_of(out, n), e, "", INVALID_BASE64);
+    }
+}
+
+[[test]] void from_base64_is_forgiving() {
+    struct Row { Str text; Str bytes; int code; }
+    const Row rows[] = {
+        { "YQ==", "a", 0 },
+        { "YQ", "a", 0 },
+        { "YQ= =", "a", 0 },
+        { "Y W\r\nJj", "abc", 0 },
+        { "\t\n\f\r ", "", 0 },
+        { "YR==", "a", 0 },
+        { "YQ== \n", "a", 0 },
+        { "YWJj\n", "abc", 0 },
+        { "YW\vJj", "", INVALID_BASE64 },
+        { "YQ=", "", INVALID_BASE64 },
+        { "YWJj====", "", INVALID_BASE64 },
+        { "YWJj=", "", INVALID_BASE64 },
+        { "=", "", INVALID_BASE64 },
+        { "====", "", INVALID_BASE64 },
+        { "Y===", "", INVALID_BASE64 },
+        { "YQ==YQ==", "", INVALID_BASE64 },
+        { "YQ=a", "", INVALID_BASE64 },
+        { "Y", "", INVALID_BASE64 },
+        { "YWJjY", "", INVALID_BASE64 },
+        { "-_8=", "", INVALID_BASE64 },
+        { "YQ\0\0", "", INVALID_BASE64 },
+    };
+
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        char out[8];
+        size_t room = encoding::from_base64_length(rows[i].text);
+        test::checkf(room >= rows[i].bytes.len && room <= sizeof(out), "row %zu: room %zu", i, room);
+        size_t n, Error e = encoding::from_base64(rows[i].text, out, BASE64);
+        check_decoded(rows[i].text, text_of(out, n), e, rows[i].bytes, rows[i].code);
+    }
+}
+
+[[test]] void from_base64_finds_a_bad_character_anywhere() {
+    const char bad[] = { '!', '-', '\v', '\0', '=', (char)0x80, (char)0xFF };
+    char out[18];
+
+    for (size_t k = 0; k < sizeof(bad); k++) {
+        for (size_t at = 0; at < 24; at++) {    // three steps of eight digits
+            char text[24];
+            memset(text, 'Q', sizeof(text));
+            text[at] = bad[k];
+            // One `=` is right at the very end alone.
+            bool valid = bad[k] == '=' && at == sizeof(text) - 1;
+            size_t n, Error e = encoding::from_base64(text_of(text, sizeof(text)), out, BASE64);
+            test::checkf(e.is(valid ? 0 : INVALID_BASE64, valid ? 0 : STD) && n == (valid ? 17 : 0),    // 23 digits
+                         "byte %02X at %zu: %zu bytes, code %d", (unsigned)(unsigned char)bad[k], at, n, (int)e.code);
+        }
+    }
+}
+
+[[test]] void from_base64_skips_line_breaks() {
+    char data[300];
+    Rng rng = Rng::make(76);
+    rng.fill(data);
+    char digits[400];    // 300 / 3 * 4
+    size_t len = encoding::to_base64(text_of(data, sizeof(data)), digits, BASE64);
+    Builder mail = {};
+    defer mail.free();
+
+    for (size_t i = 0; i < len; i += 76) {    // the longest line that MIME allows
+        mail.append(text_of(digits, len)[i:len - i < 76 ? len : i + 76]);
+        mail.append("\r\n");
+    }
+
+    test::succeeded(mail.error());
+    char out[320];
+    test::require(encoding::from_base64_length(mail.as_str()) <= sizeof(out));
+    size_t n, Error e = encoding::from_base64(mail.as_str(), out, BASE64);
+    test::succeeded(e);
+    test::check(text_of(out, n) == text_of(data, sizeof(data)));
+}
+
+// The three encodings of random bytes at every length: the text's length is the one promised, the bytes come back, into
+// another buffer and in place, and nothing past the least room is written.
+struct Sample { Str data; char text[TEXT_MAX + BEYOND]; char back[TEXT_MAX + BEYOND]; }
+
+static void clear(Sample *s) {
+    memset(s.text, FILL, sizeof(s.text));
+    memset(s.back, FILL, sizeof(s.back));
+}
+
+static void check_back(Sample *s, size_t n, Error e, const char *what, const char *data) {
+    test::checkf(!e.failed() && (Str){ data, n } == s.data, "%s of %zu bytes came back as %zu, %s", what, s.data.len, n,
+                 e.message());
+}
+
+static void hex_round_trip(Sample *s, bool upper) {
+    clear(s);
+    size_t len = encoding::to_hex(s.data, s.text, upper);
+    test::equal<size_t>(len, 2 * s.data.len);
+    check_untouched(s.text, len, "to_hex", s.data.len);
+
+    size_t n, Error e = encoding::from_hex(text_of(s.text, len), s.back);
+    check_back(s, n, e, "from_hex", s.back);
+    check_untouched(s.back, s.data.len, "from_hex", s.data.len);
+
+    n, e = encoding::from_hex(text_of(s.text, len), s.text);
+    check_back(s, n, e, "from_hex in place", s.text);
+}
+
+static void base64_round_trip(Sample *s, Base64 alphabet) {
+    clear(s);
+    size_t len = encoding::to_base64(s.data, s.text, alphabet);
+    test::equal<size_t>(len, encoding::to_base64_length(s.data.len, alphabet));
+    check_untouched(s.text, len, "to_base64", s.data.len);
+
+    test::equal<size_t>(encoding::from_base64_length(text_of(s.text, len)), s.data.len);
+    size_t n, Error e = encoding::from_base64(text_of(s.text, len), s.back, alphabet);
+    check_back(s, n, e, "from_base64", s.back);
+    check_untouched(s.back, s.data.len, "from_base64", s.data.len);
+
+    n, e = encoding::from_base64(text_of(s.text, len), s.text, alphabet);
+    check_back(s, n, e, "from_base64 in place", s.text);
+}
+
+static void url_round_trip(Sample *s, UrlPart part) {
+    clear(s);
+    size_t len = encoding::to_url(s.data, s.text, part);
+    test::equal<size_t>(len, encoding::to_url_length(s.data, part));
+    check_untouched(s.text, len, "to_url", s.data.len);
+
+    size_t n, Error e = encoding::from_url(text_of(s.text, len), s.back, part);
+    check_back(s, n, e, "from_url", s.back);
+    check_untouched(s.back, len, "from_url", s.data.len);
+
+    n, e = encoding::from_url(text_of(s.text, len), s.text, part);
+    check_back(s, n, e, "from_url in place", s.text);
+}
+
+[[test]] void every_length_comes_back() {
+    char data[DATA_MAX];
+    Rng rng = Rng::make(4648);
+
+    for (size_t len = 0; len <= DATA_MAX; len++) {
+        rng.fill(data);
+
+        if (len % 2 == 0) {    // mostly letters, so that to_url and from_url take their 16-byte steps too
+            for (size_t i = 0; i < len; i++) {
+                data[i] = data[i] % 32 == 0 ? data[i] : 'x';
+            }
+        }
+
+        Sample s = { .data = text_of(data, len) };
+        hex_round_trip(&s, false);
+        hex_round_trip(&s, true);
+
+        for (size_t k = 0; k < sizeof(alphabets) / sizeof(alphabets[0]); k++) {
+            base64_round_trip(&s, alphabets[k]);
+        }
+
+        for (size_t k = 0; k < sizeof(parts) / sizeof(parts[0]); k++) {
+            url_round_trip(&s, parts[k]);
+        }
+    }
+}
+
+[[test]] void a_failure_writes_nothing_past_the_room() {
+    for (size_t len = 1; len <= DATA_MAX; len++) {
+        char text[DATA_MAX];
+        char out[DATA_MAX + BEYOND];
+        memset(text, 'A', len);
+        text[len - 1] = '%';    // in no hex digit's or base64's alphabet, and an escape cut off
+        Str bad = text_of(text, len);
+        memset(out, FILL, sizeof(out));
+        size_t n, Error e = encoding::from_hex(bad, out);
+        check_decoded(bad, text_of(out, n), e, "", INVALID_HEX);
+        check_untouched(out, len / 2, "from_hex", len);
+
+        memset(out, FILL, sizeof(out));
+        n, e = encoding::from_base64(bad, out, BASE64);
+        check_decoded(bad, text_of(out, n), e, "", INVALID_BASE64);
+        check_untouched(out, encoding::from_base64_length(bad), "from_base64", len);
+
+        memset(out, FILL, sizeof(out));
+        n, e = encoding::from_url(bad, out, URL_COMPONENT);
+        check_decoded(bad, text_of(out, n), e, "", INVALID_ESCAPE);
+        check_untouched(out, len, "from_url", len);
+    }
+}
+
+[[test]] void empty_views_need_no_memory() {
+    Str none = {};
+    Slice<char> nowhere = {};
+    test::equal<size_t>(encoding::to_hex(none, nowhere), 0);
+    test::equal<size_t>(encoding::to_base64(none, nowhere, BASE64), 0);
+    test::equal<size_t>(encoding::to_url(none, nowhere, URL_FORM), 0);
+    test::equal<size_t>(encoding::to_base64_length(0, BASE64), 0);
+    test::equal<size_t>(encoding::from_base64_length(none), 0);
+    test::equal<size_t>(encoding::to_url_length(none, URL_PATH), 0);
+
+    size_t n, Error e = encoding::from_hex(none, nowhere);
+    test::check(n == 0 && !e.failed());
+    n, e = encoding::from_base64(none, nowhere, BASE64);
+    test::check(n == 0 && !e.failed());
+    n, e = encoding::from_url(none, nowhere, URL_COMPONENT);
+    test::check(n == 0 && !e.failed());
+}
+
+[[test]] void to_hex_of_a_short_buffer_names_the_line() {
+    char out[3];
+    test::expect_abort("encoding_test.cove:485: the buffer has length 3 and needs at least 4");
+    (void)encoding::to_hex("ab", out);
+}
+
+[[test]] void from_hex_of_a_short_buffer_names_the_line() {
+    char out[1];
+    test::expect_abort("encoding_test.cove:491: the buffer has length 1 and needs at least 2");
+    (void)encoding::from_hex("zzzz", out);    // before the text is judged
+}
+
+[[test]] void to_base64_of_a_short_buffer_names_the_line() {
+    char out[3];
+    test::expect_abort("encoding_test.cove:497: the buffer has length 3 and needs at least 4");
+    (void)encoding::to_base64("a", out, BASE64);
+}
+
+[[test]] void from_base64_of_a_short_buffer_names_the_line() {
+    char out[2];
+    test::expect_abort("encoding_test.cove:503: the buffer has length 2 and needs at least 3");
+    (void)encoding::from_base64("YWJj", out, BASE64);
+}
+
+[[test]] void to_url_of_a_short_buffer_names_the_line() {
+    char out[4];
+    test::expect_abort("encoding_test.cove:509: the buffer has length 4 and needs at least 5");
+    (void)encoding::to_url("a b", out, URL_COMPONENT);
+}
+
+[[test]] void from_url_of_a_short_buffer_names_the_line() {
+    char out[4];
+    test::expect_abort("encoding_test.cove:515: the buffer has length 4 and needs at least 5");
+    (void)encoding::from_url("a%20b", out, URL_COMPONENT);
+}
+
+[[test]] void to_url_fills_a_buffer_of_the_exact_length() {
+    char out[5];
+    test::equal_text(text_of(out, encoding::to_url("a b", out, URL_COMPONENT)), "a%20b");
+}
+
+[[test]] void to_hex_refuses_to_work_in_place() {
+    char buffer[8] = "ab";
+    test::expect_abort("encoding_test.cove:526: the buffer overlaps the input");
+    (void)encoding::to_hex(text_of(buffer, 2), buffer);
+}
+
+[[test]] void to_base64_refuses_to_work_in_place() {
+    char buffer[8] = "ab";
+    test::expect_abort("encoding_test.cove:532: the buffer overlaps the input");
+    (void)encoding::to_base64(text_of(buffer, 2), buffer, BASE64);
+}
+
+[[test]] void to_url_refuses_to_work_in_place() {
+    char buffer[8] = "ab";
+    test::expect_abort("encoding_test.cove:538: the buffer overlaps the input");
+    (void)encoding::to_url(text_of(buffer, 2), buffer, URL_PATH);
+}
+
+[[test]] void to_url_refuses_a_buffer_its_escapes_would_outgrow() {
+    char buffer[32] = " aaaaaaaa";    // the escape would land in text not yet read, and be escaped again
+    test::expect_abort("encoding_test.cove:544: the buffer overlaps the input");
+    (void)encoding::to_url(text_of(buffer, 9), buffer[1:12], URL_COMPONENT);
+}
+
+[[test]] void from_hex_refuses_a_shifted_buffer() {
+    char buffer[8] = "6162";
+    test::expect_abort("encoding_test.cove:550: the buffer overlaps the input but does not start with it");
+    (void)encoding::from_hex(text_of(buffer, 4), buffer[1:]);
+}
+
+[[test]] void from_base64_refuses_a_shifted_buffer() {
+    char buffer[8] = "YWJj";
+    test::expect_abort("encoding_test.cove:556: the buffer overlaps the input but does not start with it");
+    (void)encoding::from_base64(text_of(buffer, 4), buffer[1:], BASE64);
+}
+
+[[test]] void from_base64_refuses_a_buffer_over_the_padding() {
+    char buffer[16] = "YWJjZA==";    // digits written over the `=` would count as text
+    test::expect_abort("encoding_test.cove:562: the buffer overlaps the input but does not start with it");
+    (void)encoding::from_base64(text_of(buffer, 8), buffer[5:9], BASE64);
+}
+
+[[test]] void from_url_refuses_a_shifted_buffer() {
+    char buffer[8] = "abcd";
+    test::expect_abort("encoding_test.cove:568: the buffer overlaps the input but does not start with it");
+    (void)encoding::from_url(text_of(buffer, 4), buffer[1:], URL_PATH);
+}
+
+[[test]] void a_buffer_may_meet_the_input() {
+    char buffer[12] = "....ab..";
+    Str text = text_of(buffer[4:], 2);
+    test::equal_text(text_of(buffer, encoding::to_hex(text, buffer[:4])), "6162");
+    test::equal_text(text_of(buffer[6:], encoding::to_hex(text, buffer[6:10])), "6162");
+}
+
+[[test]] void a_builder_takes_each_encoding() {
+    Builder b = {};
+    defer b.free();
+    b.append_hex("");
+    b.append_base64("", BASE64);
+    b.append_url("", URL_COMPONENT);
+    test::check(b.len() == 0 && b.capacity() == 0);    // nothing to append takes no block
+
+    b.append("x=");
+    b.append_hex("\xC0\xFE");
+    b.append_hex("\xC0\xFE", .upper = true);
+    b.append("&y=");
+    b.append_base64("\xFB\xFF", BASE64);
+    b.append_base64("\xFB\xFF", BASE64_URL);
+    b.append("&z=");
+    b.append_url("a b/c", URL_COMPONENT);
+    b.append_url("a b/c", URL_PATH);
+    b.append_url("a b/c", URL_FORM);
+    b.append_hex("");
+    test::succeeded(b.error());
+    test::equal_text(b.as_str(), "x=c0feC0FE&y=+/8=-_8&z=a%20b%2Fca%20b/ca+b%2Fc");
+}
+
+[[test]] void a_fixed_builder_fills_to_its_last_byte() {
+    char five[6];    // 5 characters and the terminator
+    Builder fits = Builder::over(five, &mem::failing);
+    defer fits.free();
+    fits.append_url("a b", URL_COMPONENT);
+    test::succeeded(fits.error());
+    test::equal_text(fits.as_str(), "a%20b");
+
+    char four[5];
+    Builder full = Builder::over(four, &mem::failing);
+    defer full.free();
+    full.append_url("a", URL_COMPONENT);
+    full.append_url("a b", URL_COMPONENT);
+    test::check(full.error().is(OUT_OF_MEMORY, STD));
+    test::equal_text(full.as_str(), "a");
+
+    full.append_hex("a");    // a kept failure keeps everything out
+    full.append_base64("a", BASE64);
+    test::equal_text(full.as_str(), "a");
+}

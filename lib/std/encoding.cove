@@ -1,0 +1,1322 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * Bytes as text and back: hexadecimal with `to_hex` and `from_hex`, URL (percent) encoding with `to_url` and
+ * `from_url`, and base64 with `to_base64` and `from_base64`. Each writes into the caller's buffer and allocates
+ * nothing. `Builder` gets `append_hex`, `append_url` and `append_base64`.
+ *
+ * Example:
+ * ```cove
+ * import std::encoding { URL_COMPONENT };
+ * import std::string { Builder, Str };
+ *
+ * void append_search(Builder *link, Str words) {
+ *     link.append("https://example.org/search?q=");
+ *     link.append_url(words, URL_COMPONENT);
+ * }
+ * ```
+ *
+ * See: [the std::encoding guide](https://covelang.org/std/encoding/),
+ * [std::encoding](https://covelang.org/api/std/encoding/).
+ */
+
+// Every function that writes into `out` is `inline` (spec 7.5) and calls a twin, its name after a `_`, which does the
+// work and takes the place of the call. The hexadecimal and URL code steps through 16 bytes at a time in clang's vector
+// types, which become SSE2 or Neon, so there are no target files. Between vectors, `==` gives one bool for all lanes; a
+// mask per lane comes from `<=` and `>=`.
+import std::error { Error };
+import std::libc::io { fprintf, stderr };
+import std::libc::stdlib { abort };
+import std::libc::string as cstring;    // memcpy; `as`, since std::string binds `string`
+import std::slice { Slice };
+import std::string { Builder, Str };
+import std::text::ascii;
+import std::types { size_t, uint8_t, uint32_t, uint64_t, uintptr_t };
+import std::types::vector { Vec16u8 };
+
+// Importers get size_t, encoding::Str and encoding::Error, with their methods.
+export { Error, Str, size_t };
+
+static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "std::encoding's base64 swaps the bytes of its words");
+
+/** The digits of `BASE64` and `BASE64_NO_PADDING`, by value: RFC 4648 section 4. */
+static const char DIGITS[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/** The digits of `BASE64_URL` and `BASE64_URL_PADDED`, by value: RFC 4648 section 5. */
+static const char URL_DIGITS[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+/** What `VALUES` and `URL_VALUES` hold for whitespace: a bit above the six of a digit's value. */
+static constexpr uint8_t SKIPPED = 0x40;
+
+/**
+ * The value of each character as a digit of `DIGITS`, 0 to 63. The five characters of whitespace that base64 skips have
+ * `SKIPPED`, which leaves out the vertical tab, and every other character has 0x80, `=` too.
+ */
+static const uint8_t VALUES[256] = {
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x40, 0x40, 0x80, 0x40, 0x40, 0x80, 0x80,
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x40, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x3E, 0x80, 0x80, 0x80, 0x3F,
+    0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E,
+    0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28,
+    0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x33, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+};
+
+/** The value of each character as a digit of `URL_DIGITS`, laid out as `VALUES`. */
+static const uint8_t URL_VALUES[256] = {
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x40, 0x40, 0x80, 0x40, 0x40, 0x80, 0x80,
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x40, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x3E, 0x80, 0x80,
+    0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E,
+    0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x80, 0x80, 0x80, 0x80, 0x3F,
+    0x80, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28,
+    0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x33, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+};
+
+/**
+ * A base64 alphabet and padding, for `to_base64` and `from_base64`; `std::text::simdutf` uses the same type.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::encoding { Base64 };
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * // Whether a token of this alphabet can stand in a URL as it is.
+ * bool fits_url(Base64 alphabet) {
+ *     char text[4];
+ *     size_t n = encoding::to_base64("\xfb\xff", text, alphabet);
+ *
+ *     return (Str){ text, n }.find_any("+/=") == string::NOT_FOUND;
+ * }
+ *
+ * int main() {
+ *     assert(!fits_url(encoding::BASE64));       // "+/8="
+ *     assert(fits_url(encoding::BASE64_URL));    // "-_8"
+ * }
+ * ```
+ */
+enum Base64 {
+    BASE64,               // RFC 4648 section 4: `+` and `/`, padded with `=`
+    BASE64_URL,           // RFC 4648 section 5: `-` and `_`, not padded
+    BASE64_NO_PADDING,    // `+` and `/`, not padded
+    BASE64_URL_PADDED,    // `-` and `_`, padded with `=`
+}
+
+/**
+ * Where in a URL a text goes, for `to_url` and `from_url`. Every part keeps ASCII letters, digits, `-`, `.`, `_` and
+ * `~`, the characters that RFC 3986 calls unreserved; the parts differ in the space and `/`.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::encoding { UrlPart };
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * bool writes(UrlPart part, Str expected) {
+ *     char out[16];
+ *     size_t n = encoding::to_url("a b/c", out, part);
+ *
+ *     return (Str){ out, n } == expected;
+ * }
+ *
+ * int main() {
+ *     assert(writes(encoding::URL_COMPONENT, "a%20b%2Fc"));
+ *     assert(writes(encoding::URL_PATH, "a%20b/c"));
+ *     assert(writes(encoding::URL_FORM, "a+b%2Fc"));
+ * }
+ * ```
+ */
+enum UrlPart {
+    URL_COMPONENT,    // one path segment, query name or value, or a fragment: a space is `%20`, a `/` is `%2F`
+    URL_PATH,         // a whole path: as `URL_COMPONENT`, but a `/` stays
+    URL_FORM,         // a name or value of a submitted form: as `URL_COMPONENT`, but a space is `+`
+}
+
+/**
+ * Aborts when a function's output would overwrite input it has not read. Every build checks this, since the escapes and
+ * padding a function reads from its own output could take it past the end of `out`.
+ *
+ * Parameters:
+ * - `in`: the bytes the function reads.
+ * - `out`: the room it is given.
+ * - `in_place`: whether `out` may start at the first byte of `in`.
+ * - `file`: the file of the call.
+ * - `line`: the line of the call.
+ *
+ * Cost:
+ * Up to four compares; an overlap adds C's `fprintf` to `stderr` and `abort`.
+ */
+static inline void check_overlap(Str in, Slice<char> out, bool in_place, const char *file, int line) {
+    uintptr_t from = (uintptr_t)in.data;
+    uintptr_t to = (uintptr_t)out.data;
+    bool apart = in.len == 0 || from + in.len <= to || to + out.len <= from;
+
+    if (!apart && !(in_place && from == to)) {
+        const char *but = in_place ? " but does not start with it" : "";
+        fprintf(stderr, "%s:%d: the buffer overlaps the input%s\n", file, line, but);
+        abort();
+    }
+}
+
+/**
+ * Loads 16 bytes into a vector.
+ *
+ * Parameters:
+ * - `p`: the first of the 16 bytes; it needs no alignment.
+ *
+ * Returns:
+ * - `Vec16u8`: the bytes.
+ *
+ * Cost:
+ * An unaligned load.
+ */
+static inline Vec16u8 load(const char *p) {
+    Vec16u8 v;
+    memcpy(&v, p, sizeof(v));
+
+    return v;
+}
+
+/**
+ * Finds a character in 16 bytes.
+ *
+ * Parameters:
+ * - `v`: the bytes.
+ * - `c`: the character.
+ *
+ * Returns:
+ * - `Vec16u8`: 0xFF in each lane that holds `c`, else 0.
+ *
+ * Cost:
+ * One vector compare: clang joins the two here.
+ */
+static inline Vec16u8 equal_lanes(Vec16u8 v, char c) {
+    return (Vec16u8)((v >= (uint8_t)c) & (v <= (uint8_t)c));
+}
+
+/**
+ * Writes one byte as two hexadecimal digits.
+ *
+ * Parameters:
+ * - `out`: where the two digits go.
+ * - `c`: the byte.
+ * - `upper`: whether the digits above 9 are `A` to `F`, not `a` to `f`.
+ *
+ * Cost:
+ * Two table reads and two stores.
+ */
+static inline void write_pair(char *out, char c, bool upper) {
+    const char *digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+    out[0] = digits[(unsigned char)c >> 4];    // the upper four bits, then the lower four
+    out[1] = digits[(unsigned char)c & 15];
+}
+
+/**
+ * The value of one hexadecimal digit.
+ *
+ * Parameters:
+ * - `c`: the digit, in either case.
+ *
+ * Returns:
+ * - `int`: 0 to 15; -1 for another character.
+ *
+ * Cost:
+ * At most four compares.
+ */
+static inline int hex_value(char c) {
+    if (ascii::is_digit(c)) {
+        return c - '0';
+    }
+
+    char lower = (char)(c | 0x20);    // the bit between the cases of an ASCII letter
+
+    return lower >= 'a' && lower <= 'f' ? lower - 'a' + 10 : -1;
+}
+
+/**
+ * Reads two hexadecimal digits as one byte.
+ *
+ * Parameters:
+ * - `p`: the first digit; the second follows it.
+ *
+ * Returns:
+ * - `int`: the byte, 0 to 255; below 0 when either character is no digit.
+ *
+ * Cost:
+ * Twice what `hex_value` costs, a multiply and an or.
+ */
+static inline int read_pair(const char *p) {
+    return hex_value(p[0]) * 16 | hex_value(p[1]);    // 16 values a digit; or-ing in a -1 keeps the sign
+}
+
+/**
+ * Writes bytes as hexadecimal, two digits for each byte.
+ *
+ * Parameters:
+ * - `data`: the bytes to write; an overlap with `out` prints the line of the call and aborts.
+ * - `out`: where the digits go, at least `2 * data.len` bytes; a shorter one prints the line of the call and aborts.
+ *   No null is added.
+ * - `upper`: whether the digits above 9 are `A` to `F`; false, its default, means `a` to `f`.
+ *
+ * Returns:
+ * - `size_t`: the number of bytes written, `2 * data.len`.
+ *
+ * Cost:
+ * One pass over `data`, 16 bytes a step in portable vectors, and checks of the length and place of `out`; no
+ * allocation.
+ *
+ * Example:
+ * ```cove
+ * import std::encoding;
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * Str key = "\x0b\xad\xca\xfe";
+ * char text[2 * 4];    // two digits for each of the 4 bytes
+ * Str lower = { text, encoding::to_hex(key, text) };
+ * assert(lower == "0badcafe");
+ *
+ * Str upper = { text, encoding::to_hex(key, text, .upper = true) };    // written over the first
+ * assert(upper == "0BADCAFE");
+ * ```
+ */
+inline size_t to_hex(Str data, Slice<char> out, bool upper = false) {
+    return _to_hex(data, out, upper, "", 0);
+}
+
+/**
+ * `to_hex`, with the place of the call, which Cove passes for `encoding::to_hex(data, out)`.
+ *
+ * Parameters:
+ * - `data`: the bytes to write.
+ * - `out`: where the digits go, at least `2 * data.len` bytes.
+ * - `upper`: whether the digits above 9 are `A` to `F`.
+ * - `file`: the file of the call.
+ * - `line`: the line of the call.
+ *
+ * Returns:
+ * - `size_t`: the number of bytes written.
+ *
+ * Cost:
+ * What `to_hex` costs; a shorter `out` adds what `slice::_short_failed` costs, and an overlap an abort.
+ */
+size_t _to_hex(Str data, Slice<char> out, bool upper, const char *file, int line) {
+    if (out.len / 2 < data.len) {    // not 2 * data.len, which could wrap
+        slice::_short_failed(out.len, 2 * data.len, "the buffer", file, line);
+    }
+
+    check_overlap(data, out, false, file, line);
+
+    uint8_t letters = (upper ? 'A' : 'a') - ('9' + 1);    // from the character after '9' to the digit of 10
+    size_t i = 0;
+
+    for (; data.len - i >= 16; i += 16) {
+        Vec16u8 v = load(data.data + i);
+        Vec16u8 high = v >> 4;    // the upper four bits of each byte, and the lower four, which 15 keeps
+        Vec16u8 low = v & 15;
+        high += '0' + ((Vec16u8)(high > 9) & letters);    // 9, the last value whose digit is no letter
+        low += '0' + ((Vec16u8)(low > 9) & letters);
+        // A high and a low digit in turn: the lanes of low are numbered from 16.
+        Vec16u8 first = __builtin_shufflevector(high, low, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23);
+        Vec16u8 rest = __builtin_shufflevector(high, low, 8, 24, 9, 25, 10, 26, 11, 27, 12, 28, 13, 29, 14, 30, 15, 31);
+        memcpy(out.data + 2 * i, &first, sizeof(first));
+        memcpy(out.data + 2 * i + 16, &rest, sizeof(rest));
+    }
+
+    for (; i < data.len; i++) {
+        write_pair(out.data + 2 * i, data.data[i], upper);
+    }
+
+    return 2 * data.len;
+}
+
+/**
+ * Reads 16 characters as hexadecimal digits.
+ *
+ * Parameters:
+ * - `v`: the characters.
+ *
+ * Returns:
+ * - `Vec16u8`: the value of each digit, 0 to 15; 0 for a character that is none.
+ * - `Vec16u8`: 0xFF in each lane that holds a digit, else 0.
+ *
+ * Cost:
+ * About ten vector operations.
+ */
+static inline (Vec16u8, Vec16u8) hex_values(Vec16u8 v) {
+    // Subtracting wraps, so a character below the range becomes a large value, and one compare tests both ends.
+    Vec16u8 digit = v - '0';
+    Vec16u8 letter = (v | 0x20) - 'a';    // 0x20, the bit between the cases of an ASCII letter
+    Vec16u8 is_digit = (Vec16u8)(digit <= 9);
+    Vec16u8 is_letter = (Vec16u8)(letter <= 'f' - 'a');
+
+    return (digit & is_digit) | ((letter + 10) & is_letter), is_digit | is_letter;    // 10, the value of 'a'
+}
+
+/**
+ * Reads hexadecimal text as bytes. It takes digits of either case, mixed too, and skips nothing: no whitespace, no
+ * `0x` and no separator.
+ *
+ * Parameters:
+ * - `text`: the digits, two for each byte.
+ * - `out`: where the bytes go, at least `text.len / 2` bytes; a shorter one prints the line of the call and aborts. It
+ *   may start at `text`'s first byte, which overwrites the text, also on failure; any other overlap aborts too.
+ *
+ * Returns:
+ * - `size_t`: the number of bytes written, `text.len / 2`; 0 on failure.
+ * - `Error`: `INVALID_HEX` for a character that is no digit or an odd number of digits. What `out` holds within its
+ *   least room is then unspecified.
+ *
+ * Cost:
+ * One pass over `text`, 32 digits a step in portable vectors, and checks of the length and place of `out`; no
+ * allocation.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::encoding;
+ * import std::error;
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * char bytes[4];
+ * size_t n, encoding::Error e = encoding::from_hex("0badCAFE", bytes);
+ * Str key = { bytes, n };
+ * assert(!e.failed() && key == "\x0b\xad\xca\xfe");
+ *
+ * _, e = encoding::from_hex("0b:ad", bytes);    // a separator is no digit
+ * assert(e.is(error::INVALID_HEX, error::STD));
+ * ```
+ */
+inline (size_t, Error) from_hex(Str text, Slice<char> out) {
+    return _from_hex(text, out, "", 0);
+}
+
+/**
+ * `from_hex`, with the place of the call, which Cove passes for `encoding::from_hex(text, out)`.
+ *
+ * Parameters:
+ * - `text`: the digits, two for each byte.
+ * - `out`: where the bytes go, at least `text.len / 2` bytes.
+ * - `file`: the file of the call.
+ * - `line`: the line of the call.
+ *
+ * Returns:
+ * - `size_t`: the number of bytes written; 0 on failure.
+ * - `Error`: `INVALID_HEX`, as `from_hex` gives it.
+ *
+ * Cost:
+ * What `from_hex` costs; a shorter `out` adds what `slice::_short_failed` costs, and an overlap an abort.
+ */
+(size_t, Error) _from_hex(Str text, Slice<char> out, const char *file, int line) {
+    size_t n = text.len / 2;
+
+    if (out.len < n) {
+        slice::_short_failed(out.len, n, "the buffer", file, line);
+    }
+
+    check_overlap(text, out, true, file, line);
+
+    if (text.len % 2 != 0) {
+        return 0, error::from_std(error::INVALID_HEX);
+    }
+
+    size_t i = 0;
+
+    for (; n - i >= 16; i += 16) {
+        Vec16u8 a, Vec16u8 a_valid = hex_values(load(text.data + 2 * i));
+        Vec16u8 b, Vec16u8 b_valid = hex_values(load(text.data + 2 * i + 16));
+
+        if ((a_valid & b_valid) != 0xFF) {
+            return 0, error::from_std(error::INVALID_HEX);
+        }
+
+        // The even lanes hold the high digits, the odd ones the low: the lanes of b are numbered from 16.
+        Vec16u8 high = __builtin_shufflevector(a, b, 0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30);
+        Vec16u8 low = __builtin_shufflevector(a, b, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31);
+        Vec16u8 bytes = high << 4 | low;    // 4, the bits of a digit
+        memcpy(out.data + i, &bytes, sizeof(bytes));
+    }
+
+    for (; i < n; i++) {
+        int byte = read_pair(text.data + 2 * i);
+
+        if (byte < 0) {
+            return 0, error::from_std(error::INVALID_HEX);
+        }
+
+        out.data[i] = (char)byte;
+    }
+
+    return n, (Error){};
+}
+
+/**
+ * Whether an alphabet has the digits of `URL_DIGITS`.
+ *
+ * Parameters:
+ * - `alphabet`: the alphabet.
+ *
+ * Returns:
+ * - `bool`: true for `BASE64_URL` and `BASE64_URL_PADDED`.
+ *
+ * Cost:
+ * At most two compares.
+ */
+static inline bool is_url_alphabet(Base64 alphabet) {
+    return alphabet == BASE64_URL || alphabet == BASE64_URL_PADDED;
+}
+
+/**
+ * Measures bytes as base64.
+ *
+ * Parameters:
+ * - `n`: the number of bytes to encode.
+ * - `alphabet`: the alphabet and padding.
+ *
+ * Returns:
+ * - `size_t`: the number of bytes `to_base64` writes for `n` bytes in `alphabet`.
+ *
+ * Cost:
+ * Constant time: a division by 3 and at most four compares.
+ *
+ * Example:
+ * ```cove
+ * import std::encoding;
+ * import std::libc::assert;
+ *
+ * // A 16-byte key, before there is any text: how wide its column must be.
+ * assert(encoding::to_base64_length(16, encoding::BASE64) == 24);    // two of them `=`
+ * assert(encoding::to_base64_length(16, encoding::BASE64_URL) == 22);
+ * ```
+ */
+inline size_t to_base64_length(size_t n, Base64 alphabet) {
+    bool padded = alphabet == BASE64 || alphabet == BASE64_URL_PADDED;
+
+    // Three bytes fill four digits of 6 bits. One byte left over takes two digits, and two take three.
+    return n / 3 * 4 + (n % 3 == 0 ? 0 : padded ? 4 : n % 3 + 1);
+}
+
+/**
+ * Writes base64 digits from the top of a word.
+ *
+ * Parameters:
+ * - `out`: where the digits go.
+ * - `digits`: the 64 digits by value.
+ * - `bits`: the values, 6 bits each from the highest bit down.
+ * - `count`: how many digits to write, at most 10.
+ *
+ * Cost:
+ * A shift, an and, a table read and a store for each digit; clang unrolls a constant `count`.
+ */
+static inline void write_digits(char *out, const char *digits, uint64_t bits, size_t count) {
+    for (size_t k = 0; k < count; k++) {
+        out[k] = digits[bits >> (58 - 6 * k) & 63];    // 58 leaves a word's top 6 bits, which 63 keeps
+    }
+}
+
+/**
+ * Writes bytes as base64.
+ *
+ * Parameters:
+ * - `data`: the bytes to encode; an overlap with `out` prints the line of the call and aborts.
+ * - `out`: where the text goes, at least `to_base64_length(data.len, alphabet)` bytes; a shorter one prints the line of
+ *   the call and aborts. No null is added.
+ * - `alphabet`: the alphabet and padding.
+ *
+ * Returns:
+ * - `size_t`: the number of bytes written, `to_base64_length(data.len, alphabet)`.
+ *
+ * Cost:
+ * One pass over `data`, six bytes a step through a 64-bit word and a table, and checks of the length and place of
+ * `out`; no allocation. `std::text::simdutf`'s `to_base64` does the same with SIMD code, for programs that encode much.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::encoding;
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * Str login = "zoë:hemlig";
+ * char text[32];
+ * bool fits = encoding::to_base64_length(login.len, encoding::BASE64) <= sizeof(text);
+ * size_t n = fits ? encoding::to_base64(login, text, encoding::BASE64) : 0;
+ *
+ * Str credentials = { text, n };
+ * assert(credentials == "em/DqzpoZW1saWc=");    // for an `Authorization: Basic` header
+ * ```
+ */
+inline size_t to_base64(Str data, Slice<char> out, Base64 alphabet) {
+    return _to_base64(data, out, alphabet, "", 0);
+}
+
+/**
+ * `to_base64`, with the place of the call, which Cove passes for `encoding::to_base64(data, out, alphabet)`.
+ *
+ * Parameters:
+ * - `data`: the bytes to encode.
+ * - `out`: where the text goes, at least `to_base64_length(data.len, alphabet)` bytes.
+ * - `alphabet`: the alphabet and padding.
+ * - `file`: the file of the call.
+ * - `line`: the line of the call.
+ *
+ * Returns:
+ * - `size_t`: the number of bytes written.
+ *
+ * Cost:
+ * What `to_base64` costs; a shorter `out` adds what `slice::_short_failed` costs, and an overlap an abort.
+ */
+size_t _to_base64(Str data, Slice<char> out, Base64 alphabet, const char *file, int line) {
+    size_t length = to_base64_length(data.len, alphabet);
+
+    if (out.len < length) {
+        slice::_short_failed(out.len, length, "the buffer", file, line);
+    }
+
+    check_overlap(data, out, false, file, line);
+
+    const char *digits = is_url_alphabet(alphabet) ? URL_DIGITS : DIGITS;
+    char *to = out.data;    // a pointer that moves on: indexing `out.data` was 15 % slower
+    size_t i = 0;
+
+    for (; data.len - i >= 8; i += 6) {    // a word is read whole, and its first 6 bytes fill eight digits
+        uint64_t bits;
+        memcpy(&bits, data.data + i, sizeof(bits));
+        write_digits(to, digits, __builtin_bswap64(bits), 8);
+        to += 8;
+    }
+
+    for (; i < data.len; i += 3) {    // the last 1 to 7 bytes, three for four digits
+        size_t left = data.len - i < 3 ? data.len - i : 3;
+        uint64_t bits = 0;
+        memcpy(&bits, data.data + i, left);
+        write_digits(to, digits, __builtin_bswap64(bits), left + 1);
+        to += left + 1;
+    }
+
+    size_t written = (size_t)(to - out.data);
+
+    for (; written < length; written++) {
+        out.data[written] = '=';
+    }
+
+    return length;
+}
+
+/**
+ * Measures base64 text as bytes.
+ *
+ * Parameters:
+ * - `text`: the base64 text.
+ *
+ * Returns:
+ * - `size_t`: room enough in bytes for `from_base64` of `text`; exactly what it writes for a text without whitespace
+ *   that decodes.
+ *
+ * Cost:
+ * Constant time: it reads at most the last two bytes.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::encoding;
+ * import std::libc::assert;
+ * import std::slice { Slice };
+ * import std::string { Str, String };
+ *
+ * Str text = "U23DtnJnw6Vz";
+ * size_t room = encoding::from_base64_length(text);
+ * String word = {};
+ * defer word.free();
+ * encoding::Error e = word.reserve(room);
+ *
+ * if (!e.failed()) {    // else there is no room to write to
+ *     size_t n = 0;
+ *     n, e = encoding::from_base64(text, (Slice<char>){ word.data_mut(), room }, encoding::BASE64);
+ *     word.set_len(n);
+ * }
+ *
+ * assert(!e.failed());
+ * assert(word == "Smörgås");
+ * ```
+ */
+inline size_t from_base64_length(Str text) {
+    // Four digits hold three bytes; two digits left over hold one byte, and three hold two.
+    size_t room = text.len / 4 * 3 + text.len % 4 * 3 / 4;
+
+    if (text.len % 4 != 0 || text.len == 0 || text.data[text.len - 1] != '=') {
+        return room;
+    }
+
+    return text.data[text.len - 2] == '=' ? room - 2 : room - 1;    // each `=` stands for a byte that is not there
+}
+
+/**
+ * Whether a base64 text may end as it does after its last digit.
+ *
+ * Parameters:
+ * - `rest`: the text from there on.
+ * - `count`: the digits after the last whole group of four, 0 to 3.
+ *
+ * Returns:
+ * - `bool`: true when `rest` holds only whitespace and `=`, `count` digits stand for whole bytes, and the `=`, if there
+ *   are any, fill the group.
+ *
+ * Cost:
+ * One pass over `rest`, which a valid text leaves short.
+ */
+static bool is_base64_end(Str rest, int count) {
+    size_t padding = 0;
+
+    for (size_t i = 0; i < rest.len; i++) {
+        if (rest.data[i] == '=') {
+            padding++;
+        } else if (VALUES[(unsigned char)rest.data[i]] != SKIPPED) {    // the same in URL_VALUES
+            return false;
+        }
+    }
+
+    // One digit holds no whole byte. A group is four characters.
+    return padding == 0 ? count != 1 : count >= 2 && (size_t)count + padding == 4;
+}
+
+/**
+ * Reads eight base64 digits.
+ *
+ * Parameters:
+ * - `in`: the eight characters.
+ * - `values`: `VALUES` or `URL_VALUES`.
+ *
+ * Returns:
+ * - `uint64_t`: the 48 bits of the digits, from the highest bit down.
+ * - `bool`: whether all eight were digits; false for whitespace too.
+ *
+ * Cost:
+ * Eight table reads, and a shift and two ors for each.
+ */
+static inline (uint64_t, bool) read_eight(const unsigned char *in, const uint8_t *values) {
+    uint64_t bits = 0;
+    uint8_t seen = 0;
+
+    for (int k = 0; k < 8; k++) {
+        uint8_t value = values[in[k]];
+        seen |= value;
+        bits |= (uint64_t)value << (58 - 6 * k);    // 58 moves the first digit's 6 bits to the top of the word
+    }
+
+    return bits, seen < 64;    // SKIPPED and 0x80 set a bit above a digit's
+}
+
+/**
+ * Reads up to four base64 digits, skipping whitespace.
+ *
+ * Parameters:
+ * - `text`: the whole text.
+ * - `i`: where in it to start.
+ * - `values`: `VALUES` or `URL_VALUES`.
+ *
+ * Returns:
+ * - `uint32_t`: the digits' values in the low 24 bits, the first digit's highest.
+ * - `int`: how many digits it read; below 4 at the text's end, or at a character that is neither a digit nor
+ *   whitespace.
+ * - `size_t`: the index of that character, or the first one after the fourth digit.
+ *
+ * Cost:
+ * A table read and two compares for each character.
+ */
+static inline (uint32_t, int, size_t) read_group(Str text, size_t i, const uint8_t *values) {
+    uint32_t bits = 0;
+    int count = 0;
+
+    for (; count < 4 && i < text.len; i++) {
+        uint8_t value = values[(unsigned char)text.data[i]];
+
+        if (value < 64) {
+            bits |= (uint32_t)value << (18 - 6 * count);    // 18 moves the first of four digits to bits 18 to 23
+            count++;
+        } else if (value != SKIPPED) {
+            break;
+        }
+    }
+
+    return bits, count, i;
+}
+
+/**
+ * Reads base64 text as bytes, by the web's forgiving rule (WHATWG's forgiving-base64). Tabs, line feeds, form feeds,
+ * carriage returns and spaces are skipped, and padding is optional in every alphabet. Bits of the last digit that no
+ * byte uses are ignored. So several texts give the same bytes: compare or sign the decoded bytes, not the text.
+ *
+ * Parameters:
+ * - `text`: the base64 text.
+ * - `out`: where the bytes go, at least `from_base64_length(text)` bytes; a shorter one prints the line of the call and
+ *   aborts. It may start at `text`'s first byte, which overwrites the text, also on failure; any other overlap
+ *   aborts too.
+ * - `alphabet`: the alphabet of `text`; its padding makes no difference.
+ *
+ * Returns:
+ * - `size_t`: the number of bytes written; 0 on failure.
+ * - `Error`: `INVALID_BASE64` for any other character outside `alphabet`, such as `-` in `BASE64`, a wrong number of
+ *   `=`, or one digit left over. What `out` holds within its least room is then unspecified.
+ *
+ * Cost:
+ * One pass over `text`, eight digits a step through a table and a 64-bit word, or one at a time around whitespace, and
+ * checks of the length and place of `out`; no allocation. `std::text::simdutf`'s `from_base64` gives the same answers
+ * with SIMD code, for programs that decode much.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::encoding;
+ * import std::error;
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * Str mail = "U23D\r\ntnI=";    // broken over lines, as mail does
+ * char bytes[16];
+ * size_t n, encoding::Error e = encoding::from_base64(mail, bytes, encoding::BASE64);
+ * Str subject = { bytes, n };
+ * assert(!e.failed() && subject == "Smör");
+ *
+ * _, e = encoding::from_base64("-_8", bytes, encoding::BASE64);    // the URL alphabet
+ * assert(e.is(error::INVALID_BASE64, error::STD));
+ * ```
+ */
+inline (size_t, Error) from_base64(Str text, Slice<char> out, Base64 alphabet) {
+    return _from_base64(text, out, alphabet, "", 0);
+}
+
+/**
+ * `from_base64`, with the place of the call, which Cove passes for `encoding::from_base64(text, out, alphabet)`.
+ *
+ * Parameters:
+ * - `text`: the base64 text.
+ * - `out`: where the bytes go, at least `from_base64_length(text)` bytes.
+ * - `alphabet`: the alphabet of `text`.
+ * - `file`: the file of the call.
+ * - `line`: the line of the call.
+ *
+ * Returns:
+ * - `size_t`: the number of bytes written; 0 on failure.
+ * - `Error`: `INVALID_BASE64`, as `from_base64` gives it.
+ *
+ * Cost:
+ * What `from_base64` costs; a shorter `out` adds what `slice::_short_failed` costs, and an overlap an abort.
+ */
+(size_t, Error) _from_base64(Str text, Slice<char> out, Base64 alphabet, const char *file, int line) {
+    size_t room = from_base64_length(text);
+
+    if (out.len < room) {
+        slice::_short_failed(out.len, room, "the buffer", file, line);
+    }
+
+    check_overlap(text, out, true, file, line);
+
+    out.len = room;    // so that no step writes past the least room, however long `out` is
+    const uint8_t *values = is_url_alphabet(alphabet) ? URL_VALUES : VALUES;
+    const unsigned char *in = (const unsigned char *)text.data;
+    size_t i = 0;
+    size_t n = 0;
+    int count = 4;    // the digits of the last group read; a group of fewer than four is the last
+
+    while (count == 4) {
+        for (; text.len - i >= 8 && out.len - n >= 8; i += 8, n += 6) {
+            uint64_t bits, bool valid = read_eight(in + i, values);
+
+            if (!valid) {
+                break;
+            }
+
+            bits = __builtin_bswap64(bits);
+            memcpy(out.data + n, &bits, sizeof(bits));    // 6 bytes count; the next step overwrites the other 2
+        }
+
+        uint32_t bits = 0;
+        bits, count, i = read_group(text, i, values);
+
+        for (int k = 0; k + 1 < count; k++) {
+            out.data[n++] = (char)(bits >> (16 - 8 * k));    // the highest of the group's 24 bits first
+        }
+    }
+
+    bool valid = is_base64_end(text.slice_from(i), count);
+
+    return valid ? n : 0, error::from_std(valid ? 0 : error::INVALID_BASE64);
+}
+
+/**
+ * The fifth character that a URL part keeps beside letters and digits.
+ *
+ * Parameters:
+ * - `part`: the part.
+ *
+ * Returns:
+ * - `char`: `/` for `URL_PATH`; else `-`, which every part keeps.
+ *
+ * Cost:
+ * One compare.
+ */
+static inline char kept_slash(UrlPart part) {
+    return part == URL_PATH ? '/' : '-';
+}
+
+/**
+ * Whether a URL part keeps a character as it is.
+ *
+ * Parameters:
+ * - `c`: the character.
+ * - `slash`: `kept_slash` of the part.
+ *
+ * Returns:
+ * - `bool`: true for an ASCII letter or digit, `-`, `.`, `_`, `~` and `slash`.
+ *
+ * Cost:
+ * At most eleven compares.
+ */
+static inline bool is_kept(char c, char slash) {
+    return ascii::is_alnum(c) || c == '-' || c == '.' || c == '_' || c == '~' || c == slash;
+}
+
+/**
+ * `is_kept` of 16 characters.
+ *
+ * Parameters:
+ * - `v`: the characters.
+ * - `slash`: `kept_slash` of the part.
+ *
+ * Returns:
+ * - `Vec16u8`: 0xFF in each lane whose character is kept, else 0.
+ *
+ * Cost:
+ * About 16 vector operations.
+ */
+static inline Vec16u8 kept_lanes(Vec16u8 v, char slash) {
+    // Subtracting wraps, so a character below the range becomes a large value, and one compare tests both ends.
+    Vec16u8 letter = (v | 0x20) - 'a';    // 0x20, the bit between the cases of an ASCII letter
+    Vec16u8 digit = v - '0';
+
+    return (Vec16u8)((letter <= 'z' - 'a') | (digit <= 9)) | equal_lanes(v, '-') | equal_lanes(v, '.') |
+           equal_lanes(v, '_') | equal_lanes(v, '~') | equal_lanes(v, slash);
+}
+
+/**
+ * Measures a text as `to_url` writes it.
+ *
+ * Parameters:
+ * - `text`: the text to encode.
+ * - `part`: where in the URL it goes.
+ *
+ * Returns:
+ * - `size_t`: the number of bytes `to_url` writes for `text`; at most `3 * text.len`.
+ *
+ * Cost:
+ * One pass over `text`, a character at a time, which clang makes vector steps of.
+ *
+ * Example:
+ * ```cove
+ * import std::encoding;
+ * import std::libc::assert;
+ *
+ * assert(encoding::to_url_length("fish & chips", encoding::URL_COMPONENT) == 18);    // three escapes add 2 each
+ * assert(encoding::to_url_length("fish & chips", encoding::URL_FORM) == 14);         // `+` for each space
+ * ```
+ */
+size_t to_url_length(Str text, UrlPart part) {
+    char slash = kept_slash(part);
+    size_t escaped = 0;
+
+    for (size_t i = 0; i < text.len; i++) {
+        char c = text.data[i];
+        escaped += !is_kept(c, slash) && !(part == URL_FORM && c == ' ');
+    }
+
+    return text.len + 2 * escaped;
+}
+
+/**
+ * Writes a few characters for a URL, one at a time.
+ *
+ * Parameters:
+ * - `to`: where they go, three bytes for each that is escaped and one for each other.
+ * - `text`: the characters.
+ * - `part`: where in the URL they go.
+ *
+ * Returns:
+ * - `char *`: the first byte after what it wrote.
+ *
+ * Cost:
+ * For each character, what `is_kept` costs and one to three stores.
+ */
+static inline char *escape(char *to, Str text, UrlPart part) {
+    char slash = kept_slash(part);
+
+    for (size_t i = 0; i < text.len; i++) {
+        char c = text.data[i];
+
+        if (is_kept(c, slash)) {
+            *to++ = c;
+        } else if (c == ' ' && part == URL_FORM) {
+            *to++ = '+';
+        } else {
+            to[0] = '%';
+            write_pair(to + 1, c, true);
+            to += 3;    // `%` and two digits
+        }
+    }
+
+    return to;
+}
+
+/**
+ * Writes a text so that it can stand in one part of a URL: each byte that the part does not keep becomes `%` and two
+ * upper-case hexadecimal digits. It takes one part, not a whole URL, whose `:` and `?` it would escape.
+ *
+ * Parameters:
+ * - `text`: the text to encode; any bytes, valid UTF-8 or not. An overlap with `out` prints the line of the call and
+ *   aborts.
+ * - `out`: where the encoded text goes, at least `to_url_length(text, part)` bytes, for which `3 * text.len` is always
+ *   enough; a shorter one prints the line of the call and aborts. No null is added.
+ * - `part`: where in the URL the text goes.
+ *
+ * Returns:
+ * - `size_t`: the number of bytes written, `to_url_length(text, part)`.
+ *
+ * Cost:
+ * One pass over `text`, 16 bytes a step in portable vectors where all of them stay, else one at a time, and checks of
+ * the length and place of `out`; no allocation. An `out` shorter than `3 * text.len` adds what `to_url_length` costs.
+ *
+ * Example:
+ * ```cove
+ * import std::encoding;
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * Str file = "50% off?.pdf";
+ * char segment[3 * 12];    // three bytes for each of the 12 at most
+ * Str escaped = { segment, encoding::to_url(file, segment, encoding::URL_COMPONENT) };
+ *
+ * assert(escaped == "50%25%20off%3F.pdf");    // else the `?` would end the path
+ * ```
+ */
+inline size_t to_url(Str text, Slice<char> out, UrlPart part) {
+    return _to_url(text, out, part, "", 0);
+}
+
+/**
+ * `to_url`, with the place of the call, which Cove passes for `encoding::to_url(text, out, part)`.
+ *
+ * Parameters:
+ * - `text`: the text to encode.
+ * - `out`: where the encoded text goes, at least `to_url_length(text, part)` bytes.
+ * - `part`: where in the URL the text goes.
+ * - `file`: the file of the call.
+ * - `line`: the line of the call.
+ *
+ * Returns:
+ * - `size_t`: the number of bytes written.
+ *
+ * Cost:
+ * What `to_url` costs; a shorter `out` adds what `slice::_short_failed` costs, and an overlap an abort.
+ */
+size_t _to_url(Str text, Slice<char> out, UrlPart part, const char *file, int line) {
+    if (out.len / 3 < text.len) {    // room for three bytes for each needs no exact length
+        size_t length = to_url_length(text, part);
+
+        if (out.len < length) {
+            slice::_short_failed(out.len, length, "the buffer", file, line);
+        }
+    }
+
+    check_overlap(text, out, false, file, line);
+
+    char slash = kept_slash(part);
+    char *to = out.data;
+    size_t i = 0;
+
+    for (; text.len - i >= 16; i += 16) {
+        Vec16u8 v = load(text.data + i);
+
+        if (kept_lanes(v, slash) == 0xFF) {
+            memcpy(to, &v, sizeof(v));
+            to += 16;
+        } else {
+            to = escape(to, (Str){ text.data + i, 16 }, part);
+        }
+    }
+
+    if (i < text.len) {    // also keeps an empty text's null `data` from being added to
+        to = escape(to, (Str){ text.data + i, text.len - i }, part);
+    }
+
+    return (size_t)(to - out.data);
+}
+
+/**
+ * Reads text from a URL back: each `%` and two hexadecimal digits, of either case, become one byte, and other
+ * characters stay, also those that should have been escaped. Split a URL into its parts first and decode each part
+ * after: a decoded `/` or `&` looks like one that separates.
+ *
+ * Parameters:
+ * - `text`: the text of one part.
+ * - `out`: where the bytes go, at least `text.len` bytes; a shorter one prints the line of the call and aborts. It may
+ *   start at `text`'s first byte, which overwrites the text, also on failure; any other overlap aborts too.
+ * - `part`: the part that `text` comes from: in `URL_FORM` a `+` becomes a space, and the other two are alike.
+ *
+ * Returns:
+ * - `size_t`: the number of bytes written; 0 on failure. The bytes may hold a null byte or invalid UTF-8.
+ * - `Error`: `INVALID_ESCAPE` for a `%` without two digits after it. What `out` holds within its least room is then
+ *   unspecified.
+ *
+ * Cost:
+ * One pass over `text`, 16 bytes a step in portable vectors where nothing changes, else one at a time, and checks of
+ * the length and place of `out`; no allocation.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::encoding { URL_FORM };
+ * import std::error;
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * Str field = "title=Fish+%26+chips";
+ * Str name, Str value, bool found = field.cut("=");    // split first: the value may hold a `=` of its own
+ * assert(found && name == "title");
+ *
+ * char title[32];
+ * size_t n, encoding::Error e = encoding::from_url(value, title, URL_FORM);
+ * Str text = { title, n };
+ * assert(!e.failed() && text == "Fish & chips");
+ *
+ * _, e = encoding::from_url("100%", title, URL_FORM);    // cut off
+ * assert(e.is(error::INVALID_ESCAPE, error::STD));
+ * ```
+ */
+inline (size_t, Error) from_url(Str text, Slice<char> out, UrlPart part) {
+    return _from_url(text, out, part, "", 0);
+}
+
+/**
+ * `from_url`, with the place of the call, which Cove passes for `encoding::from_url(text, out, part)`.
+ *
+ * Parameters:
+ * - `text`: the text of one part.
+ * - `out`: where the bytes go, at least `text.len` bytes.
+ * - `part`: the part that `text` comes from.
+ * - `file`: the file of the call.
+ * - `line`: the line of the call.
+ *
+ * Returns:
+ * - `size_t`: the number of bytes written; 0 on failure.
+ * - `Error`: `INVALID_ESCAPE`, as `from_url` gives it.
+ *
+ * Cost:
+ * What `from_url` costs; a shorter `out` adds what `slice::_short_failed` costs, and an overlap an abort.
+ */
+(size_t, Error) _from_url(Str text, Slice<char> out, UrlPart part, const char *file, int line) {
+    if (out.len < text.len) {
+        slice::_short_failed(out.len, text.len, "the buffer", file, line);
+    }
+
+    check_overlap(text, out, true, file, line);
+
+    char plus = part == URL_FORM ? '+' : '%';    // `%`, which is tested first, for a part whose `+` stays
+    size_t i = 0;
+    size_t n = 0;
+    size_t step = 16;    // the characters to read one at a time once a vector holds one to change
+
+    while (i < text.len) {
+        size_t end = text.len;
+
+        if (text.len - i >= 16) {
+            Vec16u8 v = load(text.data + i);
+
+            if ((equal_lanes(v, '%') | equal_lanes(v, plus)) == 0) {
+                memcpy(out.data + n, &v, sizeof(v));
+                n += 16;
+                i += 16;
+                step = 16;
+                continue;
+            }
+
+            // Escapes come close together in most texts that have them: after a first such vector, go on for 64
+            // characters before the next try. That was a sixth faster on English, and no slower where they are rare.
+            end = text.len - i < step ? text.len : i + step;
+            step = 64;
+        }
+
+        while (i < end) {
+            char c = text.data[i++];
+
+            if (c == '%') {
+                int byte = text.len - i < 2 ? -1 : read_pair(text.data + i);    // two digits
+
+                if (byte < 0) {
+                    return 0, error::from_std(error::INVALID_ESCAPE);
+                }
+
+                c = (char)byte;
+                i += 2;
+            } else if (c == plus) {
+                c = ' ';
+            }
+
+            out.data[n++] = c;
+        }
+    }
+
+    return n, (Error){};
+}
+
+/**
+ * `Builder::spare` for a count that may be 0, which `spare` does not take.
+ *
+ * Parameters:
+ * - `b`: the builder.
+ * - `n`: the bytes of room.
+ *
+ * Returns:
+ * - `char *`: the room; null for 0 bytes and once a failure is kept.
+ *
+ * Cost:
+ * A compare and what `Builder::spare` costs.
+ */
+static inline char *room_for(Builder *b, size_t n) {
+    return n == 0 ? nullptr : b.spare(n);
+}
+
+impl Builder {
+    /**
+     * Appends bytes as hexadecimal, as `to_hex` writes them. Once a failure is kept it appends nothing, and a growth
+     * that fails keeps `OUT_OF_MEMORY`.
+     *
+     * Parameters:
+     * - `data`: the bytes; they may lie in this builder only when it needs no growth, which `reserve` can ensure.
+     * - `upper`: whether the digits above 9 are `A` to `F`; false, its default, means `a` to `f`.
+     *
+     * Cost:
+     * What `Builder::spare` and `to_hex` cost: the digits are written in place.
+     *
+     * Example:
+     * ```cove
+     * import std::encoding;
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder tag = {};
+     * defer tag.free();
+     * tag.append("etag-");
+     * tag.append_hex("\x01\xfe");
+     *
+     * assert(!tag.error().failed());
+     * assert(tag.as_str() == "etag-01fe");
+     * ```
+     */
+    void append_hex(Str data, bool upper = false) {
+        size_t n = 2 * data.len;
+        char *out = room_for(self, n);
+
+        if (out != nullptr) {
+            self.commit(to_hex(data, (Slice<char>){ out, n }, upper));
+        }
+    }
+
+    /**
+     * Appends bytes as base64, as `to_base64` writes them. Once a failure is kept it appends nothing, and a growth that
+     * fails keeps `OUT_OF_MEMORY`.
+     *
+     * Parameters:
+     * - `data`: the bytes; they may lie in this builder only when it needs no growth, which `reserve` can ensure.
+     * - `alphabet`: the alphabet and padding.
+     *
+     * Cost:
+     * What `Builder::spare` and `to_base64` cost: the digits are written in place.
+     *
+     * Example:
+     * ```cove
+     * import std::encoding { BASE64 };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder header = {};
+     * defer header.free();
+     * header.append("Authorization: Basic ");
+     * header.append_base64("ada:secret", BASE64);
+     *
+     * assert(!header.error().failed());
+     * assert(header.as_str() == "Authorization: Basic YWRhOnNlY3JldA==");
+     * ```
+     */
+    void append_base64(Str data, Base64 alphabet) {
+        size_t n = to_base64_length(data.len, alphabet);
+        char *out = room_for(self, n);
+
+        if (out != nullptr) {
+            self.commit(to_base64(data, (Slice<char>){ out, n }, alphabet));
+        }
+    }
+
+    /**
+     * Appends a text for one part of a URL, as `to_url` writes it. Once a failure is kept it appends nothing, and a
+     * growth that fails keeps `OUT_OF_MEMORY`.
+     *
+     * Parameters:
+     * - `text`: the text to encode; it may lie in this builder only when it needs no growth, which `reserve` can
+     *   ensure.
+     * - `part`: where in the URL the text goes.
+     *
+     * Cost:
+     * What `Builder::spare` and `to_url` cost: the text is written in place. Without room for `3 * text.len` bytes,
+     * also twice what `to_url_length` costs, so that a fixed buffer fills to its last byte.
+     *
+     * Example:
+     * ```cove
+     * import std::encoding { URL_COMPONENT, URL_PATH };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder link = {};
+     * defer link.free();
+     * link.append("https://example.org/");
+     * link.append_url("docs/my notes", URL_PATH);
+     * link.append("?q=");
+     * link.append_url("a&b", URL_COMPONENT);
+     *
+     * assert(!link.error().failed());
+     * assert(link.as_str() == "https://example.org/docs/my%20notes?q=a%26b");
+     * ```
+     */
+    void append_url(Str text, UrlPart part) {
+        bool roomy = (self.capacity() - self.len()) / 3 >= text.len;    // three bytes, the longest a byte becomes
+        size_t n = roomy ? 3 * text.len : to_url_length(text, part);
+        char *out = room_for(self, n);
+
+        if (out != nullptr) {
+            self.commit(to_url(text, (Slice<char>){ out, n }, part));
+        }
+    }
+}
