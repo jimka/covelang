@@ -1,0 +1,2 @@
+main.cove:14:9: error: 'by_number' does not match trait 'Shows': the trait declares 'int (struct Log *, int, ...)', this impl defines 'int (struct Log *, const char *, ...)' (spec 3.3)
+main.cove:18:9: error: 'without_rest' does not match trait 'Shows': the trait declares 'int (struct Log *, const char *)', this impl defines 'int (struct Log *, const char *, ...)' (spec 3.3)

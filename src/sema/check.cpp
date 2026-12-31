@@ -91,7 +91,7 @@ void Checker::check_definitions(DeclGroup *group) {
             Enter body(*this, {.module = spelling_module(group->loc), .function = decl});
 
             if (decl->has_va_param()) {
-                va_param_type(decl->type->rare.edit().va_param);
+                decl->type->rare.edit().va_param.sem = _param_types[&decl->type->rare->va_param] = va_list_type();
             }
 
             const SemType *type = decl_type(decl);
@@ -741,6 +741,7 @@ bool check_types(Program &program) {
         checker.check_formats(*module);
     }
 
+    checker.warn_unchecked_calls();
     checker.list_copies();
     checker.check_method_names();
     checker.check_other_tags();

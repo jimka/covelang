@@ -1,0 +1,8 @@
+main.cove:5:5: warning: Cove does not check calls of 'into' against 'format', which it passes on with its arguments as the format of 'vsnprintf'; declare it '[[gnu::format(printf, 3, 4)]]' (spec 7.6)
+main.cove:6:41: note: the format is passed on here
+main.cove:11:5: warning: Cove does not check calls of 'log_to' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 2, 3)]]' (spec 7.6)
+main.cove:12:36: note: the format is passed on here
+main.cove:15:5: warning: Cove does not check calls of 'log_through' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 2, 3)]]' (spec 7.6)
+main.cove:19:37: note: the format is passed on here
+main.cove:23:9: warning: Cove does not check calls of 'put' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 3, 0)]]' (spec 7.6)
+main.cove:38:23: note: the format is passed on here

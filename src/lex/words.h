@@ -1648,7 +1648,7 @@ int main() {
      "`[[gnu::format(printf, f, a)]]` has Cove check a call's arguments from position `a` against the format "
      "string of parameter `f`, as for `printf`: a mismatch is an error. A `%s` also takes a `Str` or a `String`.\n"
      "On a function with a named variadic parameter, `...args`, the variant that takes a `va_list` gets it with "
-     "`a` as 0, the form for such a function.\n"
+     "`a` as 0, the form for such a function. Cove warns where a function that passes its format on lacks it.\n"
      "See: [spec 7.6](https://covelang.org/spec/7-6-named-variadic-parameters/).",
      R"cove(
 import std::libc::assert;

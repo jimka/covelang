@@ -478,6 +478,7 @@ struct FormatCall {
     size_t first = 0;      // the first one the format describes; the number of arguments where a va_list has them
     Stmt *statement = nullptr;  // where a `Str` under `%s` has its temporary; null where none may be passed
     CallPlace place{};          // for the `as_str` calls that judging the format finds
+    const Param *own = nullptr;  // the function's parameter that is the format of a call that passes a va_list; or null
 };
 
 /** The C that asks libclang about formats (Checker::format_findings), with what of the source each line stands for. */
@@ -591,6 +592,7 @@ public:
 
     /** Check the calls of `module` against their formats, once every enum is decided (spec 7.6). */
     void check_formats(const Module &module);
+    void warn_unchecked_calls();
 
     /** List the program's copies, each checked against what its body needs of its arguments (find_copies, spec 8.4). */
     void list_copies();
@@ -982,7 +984,7 @@ private:
     const SemType *completed_array(const SemType *type, Initializer *init);
     const SemType *decl_type(const Decl *decl);
     const SemType *param_type(Param &param);
-    void va_param_type(Param &param);
+    const SemType *va_list_type();
     const std::vector<Field> *fields_of(TagInfo &tag);
     void collect_fields(const TagDecl &def, std::vector<Field> &out);
     MemberLookup lookup_member(TagInfo &tag, const Ident &name, bool called);
@@ -1087,6 +1089,7 @@ private:
     std::optional<std::pair<Loc, std::string>> format_finding(const MacroAnswer::Error &found,
                                                               const FormatQuestion &question);
     std::vector<std::pair<Loc, std::string>> format_findings(const std::vector<FormatCall> &calls);
+    bool only_forwards(const Symbol &function, const FormatCall &noted);
 
     // check_copies.cpp: what generic bodies need of their type arguments (spec 8.4)
     void add_copy_need(CopyNeed need);
@@ -1139,6 +1142,9 @@ private:
 
     /** The calls with a format of each module, in the order checked, but those that each copy judges (CopyNeed). */
     std::unordered_map<const Module *, std::vector<FormatCall>> _format_calls;
+
+    /** By each call that passes its FormatCall::own to a format, that parameter and the kind, `printf` or `scanf`. */
+    std::unordered_map<const Expr *, std::pair<const Param *, std::string>> _forwarded;
 
     /** The calls of `[[inline]]` statements that name what they call, in the order checked. */
     std::vector<InlineCall> _inline_calls;

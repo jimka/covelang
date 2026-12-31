@@ -1,0 +1,53 @@
+// On RISC-V a va_list is a `void *`, but not every `void *` is a va_list (spec 7.6).
+import c "print.h";
+import c "stdarg.h";
+
+int into(void *buffer, unsigned long size, const char *format, ...args) {
+    return buffer != nullptr ? vsnprintf(buffer, size, format, args) : 0;
+}
+
+typedef void *Handle;
+
+int log_to(Handle out, const char *format, ...args) {
+    return out != nullptr ? vprintf(format, args) : 0;
+}
+
+int log_through(void *buffer, const char *format, ...args) {
+    auto out = buffer;
+    c_handle same = out;
+
+    return same != nullptr ? vprintf(format, args) : 0;
+}
+
+trait Out {
+    int put(void *buffer, const char *format, va_list args);
+}
+
+struct Log {
+    int lines;
+}
+
+struct Quiet {
+    void *last;
+}
+
+impl Out for Log {
+    int put(void *buffer, const char *format, va_list args) {
+        self.lines += buffer != nullptr ? 1 : 0;
+
+        return vprintf(format, args);
+    }
+}
+
+impl Out for Quiet {
+    int put(void *buffer, const char *format, va_list args) {
+        void *before = self.last;
+        self.last = buffer;
+
+        return before != buffer;
+    }
+}
+
+int main() {
+    return 0;
+}
