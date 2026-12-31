@@ -10,14 +10,17 @@ crate-type = ["staticlib"]
 
 # The versions in cargo's cache, pinned so that every run builds the same code offline.
 [dependencies]
+base64 = "=0.22.1"
 bit-set = "=0.8.0"
 bumpalo = "=3.20.4"
 crc32fast = "=1.5.2"
 foldhash = "=0.2.0"
 glam = "=0.34.3"
+hex = "=0.4.3"
 itoa = "=1.0.18"
 jiff = { version = "=0.2.37", default-features = false, features = ["std"] }
 memchr = "=2.8.3"
+percent-encoding = "=2.3.2"
 rand = { version = "=0.10.2", default-features = false }
 zlib-rs = "=0.6.8"
 zmij = "=1.0.23"

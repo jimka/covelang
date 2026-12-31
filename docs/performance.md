@@ -6,12 +6,12 @@ formatting and parsing numbers, formatting and parsing RFC 3339 times, hashing, 
 substring search forwards and backwards, finding any of a set of bytes, building strings, arena allocation and string
 copies, list insert, remove and extend, binary heaps, a double-ended queue, bit-set operations, pushing to, indexing and
 walking a segmented list, writing lines to a file, reading a file whole, listing a directory, normalizing paths, running
-a program, random numbers, bounded integers, fractions, shuffles and byte fills, locking a mutex in one thread and in
-four, starting threads, and vector, matrix and quaternion math in `float` and `double`. Each comparison sets one std
-function against one contender, timed by the same clock on the same inputs, and the table gives both times and their
-ratio. The tables of [Results](performance/results.md) come from one run of it, on 2026-12-10 at commit 4794612f, except
-for the rows that later runs replaced or added, as their header says. The other pages quote these tables, unless they
-name another measurement.
+a program, random numbers, bounded integers, fractions, shuffles and byte fills, hexadecimal, base64 and URL text,
+locking a mutex in one thread and in four, starting threads, and vector, matrix and quaternion math in `float` and
+`double`. Each comparison sets one std function against one contender, timed by the same clock on the same inputs, and
+the table gives both times and their ratio. The tables of [Results](performance/results.md) come from one run of it, on
+2026-12-10 at commit 4794612f, except for the rows that later runs replaced or added, as their header says. The other
+pages quote these tables, unless they name another measurement.
 
 The figures and the notes on them are on these pages. How to run the comparison follows the list.
 

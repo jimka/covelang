@@ -2,11 +2,14 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::text::simdutf (docs/std/text.md): the simdutf binding, compared with std::text::utf8 where the two overlap.
+// std::text::simdutf (docs/std/text.md): the simdutf binding, compared with std::text::utf8 and with std::encoding's
+// base64 where they overlap.
+import std::encoding;
 import std::libc::stdint { uint16_t, uint32_t };
 import std::slice { Slice };
 import std::string { Str };
 import std::error { Error };
+import std::random { Rng };
 import std::text::simdutf;
 import std::text::utf8;
 import std::test;
@@ -228,6 +231,79 @@ static const Encoding encodings[] = {
         size_t n, Error e = simdutf::from_base64(texts[i], out, simdutf::BASE64);
         test::checkf(n == 0 && e.is(error::INVALID_BASE64, error::STD), "row %zu: %zu, code %d", i, n, (int)e.code);
     }
+}
+
+static const simdutf::Base64 alphabets[] = {
+    simdutf::BASE64, simdutf::BASE64_URL, simdutf::BASE64_NO_PADDING, simdutf::BASE64_URL_PADDED
+};
+
+[[test]] void base64_alphabets_are_std_encodings() {
+    encoding::Base64 alphabet = simdutf::BASE64_URL;
+    char ours[4];
+    char theirs[4];
+    size_t n = encoding::to_base64("\xFB\xFF", ours, alphabet);
+    test::equal_text((Str){ ours, n }, "-_8");
+    n = simdutf::to_base64("\xFB\xFF", theirs, alphabet);
+    test::equal_text((Str){ theirs, n }, "-_8");
+}
+
+[[test]] void std_encoding_writes_the_same_base64() {
+    enum : size_t { DATA_MAX = 100 };    // past simdutf's 48-byte steps, with every tail
+    char data[DATA_MAX];
+    Rng rng = Rng::make(64);
+
+    for (size_t len = 0; len <= DATA_MAX; len++) {
+        rng.fill(data);
+
+        for (size_t k = 0; k < sizeof(alphabets) / sizeof(alphabets[0]); k++) {
+            Str bytes = { data, len };
+            char ours[2 * DATA_MAX];
+            char theirs[2 * DATA_MAX];
+            test::equal<size_t>(encoding::to_base64_length(len, alphabets[k]),
+                                simdutf::to_base64_length(len, alphabets[k]));
+            size_t n = encoding::to_base64(bytes, ours, alphabets[k]);
+            size_t m = simdutf::to_base64(bytes, theirs, alphabets[k]);
+            test::equal_text((Str){ ours, n }, (Str){ theirs, m });
+        }
+    }
+}
+
+[[test]] void std_encoding_reads_base64_alike() {
+    enum : size_t { TEXT_MAX = 100, TEXTS = 200000 };    // past simdutf's 64-byte steps
+    const char kinds[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789AQgw+/-_== \t\n\f\r\v!";
+    Rng rng = Rng::make(4648);
+    size_t valid = 0;
+
+    for (size_t t = 0; t < TEXTS; t++) {
+        char digits[TEXT_MAX];
+        Str text = { digits, rng.below(TEXT_MAX + 1) };
+        // Of every four texts, one takes any character, and three mostly digits, so that many of them decode.
+        size_t choices = t % 4 == 0 ? sizeof(kinds) - 1 : 66;    // 66, the digits that both alphabets have
+
+        for (size_t i = 0; i < text.len; i++) {
+            bool any = rng.below(TEXT_MAX) == 0;
+            digits[i] = kinds[rng.below(any ? sizeof(kinds) - 1 : choices)];
+        }
+
+        // Half of the texts end in up to three `=`, some with a space among them.
+        for (size_t i = t % 2 == 0 ? rng.below(4) : 0; i > 0 && i <= text.len; i--) {
+            digits[text.len - i] = rng.below(8) == 0 ? ' ' : '=';    // one in eight
+        }
+
+        for (size_t k = 0; k < sizeof(alphabets) / sizeof(alphabets[0]); k++) {
+            char ours[TEXT_MAX];
+            char theirs[TEXT_MAX];
+            size_t n, Error e = encoding::from_base64(text, ours, alphabets[k]);
+            size_t m, Error f = simdutf::from_base64(text, theirs, alphabets[k]);
+            bool same = n == m && e.is(f.code, f.domain) && (Str){ ours, n } == (Str){ theirs, m };
+            test::checkf(same, "'%.*s', alphabet %zu: %zu bytes, code %d; simdutf %zu, code %d", (int)text.len,
+                         text.data, k, n, (int)e.code, m, (int)f.code);
+            valid += !e.failed();
+        }
+    }
+
+    // Both kinds of answer must be common, or the comparison shows little.
+    test::checkf(valid > TEXTS && valid < 3 * TEXTS, "%zu of %d texts were valid", valid, (int)(4 * TEXTS));
 }
 
 // Every buffer below is filled with CANARY before a call, so a write past the room the call documents shows.

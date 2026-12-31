@@ -79,7 +79,7 @@ enum : int32_t {
     OUT_OF_MEMORY = 2,       // an allocation failed
     UNKNOWN = 3,             // a failure whose reason is not known, such as one that left errno at 0
     INVALID_ENCODING = 4,    // UTF-16 or UTF-32 input that is not well formed; `std::text::simdutf` gives it
-    INVALID_BASE64 = 5,      // base64 input that does not decode; `std::text::simdutf` gives it
+    INVALID_BASE64 = 5,      // base64 text that does not decode; `std::encoding` and `std::text::simdutf` give it
     INVALID_NUMBER = 6,      // a text that is not a number; `std::fmt`'s parsing gives it
     OUT_OF_RANGE = 7,        // a number the type cannot hold; `std::fmt`'s parsing gives it
     INVALID_RADIX = 8,       // a number base (radix) outside the ones the function reads; `std::fmt` gives it
@@ -88,6 +88,8 @@ enum : int32_t {
     INVALID_ADDRESS = 11,    // a network address or host name std::net cannot read; std::net gives it
     INVALID_TIME = 12,       // a text that is not RFC 3339, or fields that name no date and time; std::time gives it
     EARLIER_FAILURE = 13,    // an earlier read or write of a stream failed; std::io's `File` gives it
+    INVALID_HEX = 14,        // a text that is not pairs of hexadecimal digits; `std::encoding` gives it
+    INVALID_ESCAPE = 15,     // a text with a damaged escape, such as a URL's `%zz`; `std::encoding` gives it
 };
 
 /**
@@ -237,6 +239,8 @@ const char *_message(Error e) {
         [INVALID_ADDRESS] = "invalid network address",
         [INVALID_TIME] = "invalid date or time",
         [EARLIER_FAILURE] = "an earlier read or write failed",
+        [INVALID_HEX] = "invalid hexadecimal",
+        [INVALID_ESCAPE] = "invalid escape",
     };
 
     // The longest text the format below can give, so that snprintf never truncates.
@@ -360,8 +364,8 @@ impl Error {
     /**
      * The text of the error. std's texts are `"end of file"`, `"out of memory"`, `"unknown error"`,
      * `"invalid encoding"`, `"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"`,
-     * `"null byte in path"`, `"text holds a null byte"`, `"invalid network address"`, `"invalid date or time"` and
-     * `"an earlier read or write failed"`.
+     * `"null byte in path"`, `"text holds a null byte"`, `"invalid network address"`, `"invalid date or time"`,
+     * `"an earlier read or write failed"`, `"invalid hexadecimal"` and `"invalid escape"`.
      *
      * Returns:
      * - `const char *`: `"no error"` for code 0, `strerror`'s for `ERRNO`, std's own for `STD`, `gai_strerror`'s for

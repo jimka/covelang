@@ -110,9 +110,9 @@ struct Slice<T> {
 
 /**
  * Reports too few elements, and aborts: the failure of std::heap's steps on an empty slice, of std::sort's
- * `sort_stable_scratch` on a scratch that is too short, and of the functions that write text into a caller's buffer,
- * std::fmt's `format_int` and its siblings, `Address::format`, `DateTime::format` and `utf8::encode`, on a buffer
- * shorter than the size they name.
+ * `sort_stable_scratch` on a scratch that is too short, and of the functions that write text or bytes into a caller's
+ * buffer, std::fmt's `format_int` and its siblings, `Address::format`, `DateTime::format`, `utf8::encode` and
+ * std::encoding's, on a buffer shorter than the size they name.
  *
  * Parameters:
  * - `len`: the elements there are.

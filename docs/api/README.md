@@ -17,6 +17,7 @@ The guide is [std](../std/README.md).
 - [`std::cli`](std/cli.md)
 - [`std::cli::parser`](std/cli/parser.md)
 - [`std::deque`](std/deque.md)
+- [`std::encoding`](std/encoding.md)
 - [`std::error`](std/error.md)
 - [`std::fmt`](std/fmt.md)
 - [`std::fmt::pow10`](std/fmt/pow10.md)

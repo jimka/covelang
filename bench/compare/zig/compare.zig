@@ -91,6 +91,7 @@ const Inputs = extern struct {
     random_fractions: [*c]f64,
     random_ints: [*c]i32,
     random_count: usize,
+    encoded: [*c]u8,
     byte_count: usize,
     text: [*c]const u8,
     text_len: usize,
@@ -628,6 +629,67 @@ export fn zig_find_any(in: *Inputs, n: usize) void {
     }
 
     in.result = at orelse std.math.maxInt(u64);
+}
+
+/// fmt.hexToBytes of in.text into in.encoded, n times; the bytes written, 0 on failure.
+export fn zig_from_hex(in: *Inputs, n: usize) void {
+    var len: usize = 0;
+
+    for (0..n) |_| {
+        keep(in.text);
+        const bytes = std.fmt.hexToBytes(in.encoded[0 .. in.text_len / 2], in.text[0..in.text_len]);
+        len = if (bytes) |b| b.len else |_| 0;
+        keep(in.encoded);
+    }
+
+    in.result = len;
+}
+
+/// base64.standard.Encoder of in.text into in.encoded, n times; the characters written.
+export fn zig_to_base64(in: *Inputs, n: usize) void {
+    const encoder = std.base64.standard.Encoder;
+    var len: usize = 0;
+
+    for (0..n) |_| {
+        keep(in.text);
+        len = encoder.encode(in.encoded[0..encoder.calcSize(in.text_len)], in.text[0..in.text_len]).len;
+        keep(in.encoded);
+    }
+
+    in.result = len;
+}
+
+/// base64.standard.Decoder of in.text into in.encoded, n times; the bytes written, 0 on failure.
+export fn zig_from_base64(in: *Inputs, n: usize) void {
+    const decoder = std.base64.standard.Decoder;
+    var len: usize = 0;
+
+    for (0..n) |_| {
+        keep(in.text);
+        const text = in.text[0..in.text_len];
+        len = decoder.calcSizeForSlice(text) catch 0;
+        decoder.decode(in.encoded[0..len], text) catch {
+            len = 0;
+        };
+        keep(in.encoded);
+    }
+
+    in.result = len;
+}
+
+/// Uri.percentDecodeBackwards of in.text into the end of in.encoded's first in.text_len bytes, n times; the bytes
+/// written, moved to in.encoded's start after the last.
+export fn zig_from_url(in: *Inputs, n: usize) void {
+    var bytes: []u8 = in.encoded[0..0];
+
+    for (0..n) |_| {
+        keep(in.text);
+        bytes = std.Uri.percentDecodeBackwards(in.encoded[0..in.text_len], in.text[0..in.text_len]);
+        keep(in.encoded);
+    }
+
+    std.mem.copyForwards(u8, in.encoded[0..bytes.len], bytes);
+    in.result = bytes.len;
 }
 
 /// The lines of a generated file in the builder works, as builder_test.cove's FILE_LINES.

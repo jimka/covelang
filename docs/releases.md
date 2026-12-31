@@ -6,7 +6,9 @@ Cove is developed at [github.com/jimka/covelang](https://github.com/jimka/covela
 
 Changes on `main` that are in no release yet. This website describes `main`. [All commits since 0.3.0](https://github.com/jimka/covelang/compare/v0.3.0...main)
 
-Nothing yet.
+### New in the standard library
+
+- [`std::encoding`](std/encoding.md) writes bytes as hexadecimal, URL text and base64, and reads them back. `std::error` gets its codes `INVALID_HEX` and `INVALID_ESCAPE`. `std::text::simdutf` now takes its `Base64` from there, and code that uses `simdutf::Base64` stays as it is.
 
 ## 0.3.0
 

@@ -10,7 +10,7 @@ import std::libc::string;
 import std::error {
     Error, ERRNO, STD, END_OF_FILE, OUT_OF_MEMORY, UNKNOWN, INVALID_ENCODING, INVALID_BASE64, INVALID_NUMBER,
     OUT_OF_RANGE, INVALID_RADIX, INVALID_PATH, NULL_BYTE, INVALID_ADDRESS, INVALID_TIME,
-    EARLIER_FAILURE, RESOLVE
+    EARLIER_FAILURE, INVALID_HEX, INVALID_ESCAPE, RESOLVE
 };
 import std::types;
 import std::test;
@@ -119,6 +119,8 @@ static (int32_t, Error) parse(const char *text) {
     test::equal_c_text((Error){ INVALID_ADDRESS, STD }.message(), "invalid network address");
     test::equal_c_text((Error){ INVALID_TIME, STD }.message(), "invalid date or time");
     test::equal_c_text((Error){ EARLIER_FAILURE, STD }.message(), "an earlier read or write failed");
+    test::equal_c_text((Error){ INVALID_HEX, STD }.message(), "invalid hexadecimal");
+    test::equal_c_text((Error){ INVALID_ESCAPE, STD }.message(), "invalid escape");
 }
 
 [[test]] void resolve_codes_get_gai_strerrors_text() {
@@ -129,7 +131,7 @@ static (int32_t, Error) parse(const char *text) {
 [[test]] void codes_outside_the_table_get_the_generic_text() {
     test::equal_c_text((Error){ 99, STD }.message(), "error 99 in domain 2");
     // Just past the end of std's table, and below its start, give the generic text too.
-    test::equal_c_text((Error){ 14, STD }.message(), "error 14 in domain 2");
+    test::equal_c_text((Error){ 16, STD }.message(), "error 16 in domain 2");
     test::equal_c_text((Error){ -1, STD }.message(), "error -1 in domain 2");
     test::equal_c_text((Error){ INT32_MIN, UINT32_MAX }.message(), "error -2147483648 in domain 4294967295");
 }

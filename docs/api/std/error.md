@@ -167,7 +167,7 @@ UTF-16 or UTF-32 input that is not well formed; [`std::text::simdutf`](text/simd
 INVALID_BASE64 = 5
 ```
 
-base64 input that does not decode; [`std::text::simdutf`](text/simdutf.md) gives it
+base64 text that does not decode; [`std::encoding`](encoding.md) and [`std::text::simdutf`](text/simdutf.md) give it
 
 [lib/std/error.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L82)
 
@@ -251,6 +251,26 @@ an earlier read or write of a stream failed; std::io's `File` gives it
 
 [lib/std/error.cove:90](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L90)
 
+## <a id="INVALID_HEX"></a>`INVALID_HEX`
+
+```cove
+INVALID_HEX = 14
+```
+
+a text that is not pairs of hexadecimal digits; [`std::encoding`](encoding.md) gives it
+
+[lib/std/error.cove:91](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L91)
+
+## <a id="INVALID_ESCAPE"></a>`INVALID_ESCAPE`
+
+```cove
+INVALID_ESCAPE = 15
+```
+
+a text with a damaged escape, such as a URL's `%zz`; [`std::encoding`](encoding.md) gives it
+
+[lib/std/error.cove:92](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L92)
+
 ## <a id="from_errno"></a>`from_errno`
 
 ```cove
@@ -286,7 +306,7 @@ if (file != nullptr) {
 assert(e.is(ENOENT, error::ERRNO));
 ```
 
-[lib/std/error.cove:138](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L138)
+[lib/std/error.cove:140](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L140)
 
 ## <a id="from_code"></a>`from_code`
 
@@ -325,7 +345,7 @@ e = error::from_code(clock_nanosleep(CLOCK_MONOTONIC, 0, &pause, nullptr));
 assert(!e.failed());
 ```
 
-[lib/std/error.cove:173](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L173)
+[lib/std/error.cove:175](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L175)
 
 ## <a id="from_std"></a>`from_std`
 
@@ -366,11 +386,11 @@ int main() {
 }
 ```
 
-[lib/std/error.cove:208](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L208)
+[lib/std/error.cove:210](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L210)
 
 ## <a id="impl-Error"></a>`impl Error`
 
-[lib/std/error.cove:266](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L266)
+[lib/std/error.cove:270](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L270)
 
 ### <a id="Error.failed"></a>`Error::failed`
 
@@ -404,7 +424,7 @@ if (e.failed()) {
 assert(port == 8080);
 ```
 
-[lib/std/error.cove:292](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L292)
+[lib/std/error.cove:296](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L296)
 
 ### <a id="Error.is"></a>`Error::is`
 
@@ -443,7 +463,7 @@ if (e.is(error::OUT_OF_RANGE, error::STD)) {
 assert(limit == UINT64_MAX);
 ```
 
-[lib/std/error.cove:325](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L325)
+[lib/std/error.cove:329](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L329)
 
 ### <a id="Error.is_not_found"></a>`Error::is_not_found`
 
@@ -479,7 +499,7 @@ assert(!e.failed());
 assert(settings == "theme=dark");
 ```
 
-[lib/std/error.cove:356](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L356)
+[lib/std/error.cove:360](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L360)
 
 ### <a id="Error.message"></a>`Error::message`
 
@@ -489,8 +509,8 @@ inline const char *message() const
 
 The text of the error. std's texts are `"end of file"`, `"out of memory"`, `"unknown error"`,
 `"invalid encoding"`, `"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"`,
-`"null byte in path"`, `"text holds a null byte"`, `"invalid network address"`, `"invalid date or time"` and
-`"an earlier read or write failed"`.
+`"null byte in path"`, `"text holds a null byte"`, `"invalid network address"`, `"invalid date or time"`,
+`"an earlier read or write failed"`, `"invalid hexadecimal"` and `"invalid escape"`.
 
 Returns:
 
@@ -520,4 +540,4 @@ if (e.failed()) {
 assert(port == 8080 && strcmp(e.message(), "invalid number") == 0);
 ```
 
-[lib/std/error.cove:392](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L392)
+[lib/std/error.cove:396](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L396)

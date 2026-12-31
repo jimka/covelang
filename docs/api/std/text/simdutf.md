@@ -30,88 +30,10 @@ It passes on:
 
 ```cove
 export { Utf8, REPLACEMENT, ENCODE_BUFFER_SIZE, decode, encode, Str, size_t, uint16_t, uint32_t, Error };
+export { Base64, BASE64, BASE64_URL, BASE64_NO_PADDING, BASE64_URL_PADDED };
 ```
 
-The names it passes on from other modules: [`ENCODE_BUFFER_SIZE`](utf8.md#ENCODE_BUFFER_SIZE), [`Error`](../error.md#Error), [`REPLACEMENT`](utf8.md#REPLACEMENT), [`Str`](../string.md#Str), [`Utf8`](utf8.md#Utf8), [`decode`](utf8.md#decode), [`encode`](utf8.md#encode).
-
-## <a id="Base64"></a>`Base64`
-
-```cove
-enum Base64
-```
-
-A base64 alphabet and padding, with the values of simdutf's options: what [`to_base64`](#to_base64) and [`from_base64`](#from_base64) use.
-
-Example:
-
-```cove
-import std::types { size_t };
-import std::libc::assert;
-import std::string { Str };
-import std::text::simdutf { Base64 };
-
-// Whether a token of this alphabet can stand in a URL as it is.
-bool fits_url(Base64 alphabet) {
-    char text[4];
-    size_t n = simdutf::to_base64("\xfb\xff", text, alphabet);
-
-    return (Str){ text, n }.find_any("+/=") == string::NOT_FOUND;
-}
-
-int main() {
-    assert(!fits_url(simdutf::BASE64));       // "+/8="
-    assert(fits_url(simdutf::BASE64_URL));    // "-_8"
-}
-```
-
-Values:
-
-- [`BASE64`](#BASE64) = 0: RFC 4648 section 4: `+` and `/`, padded with `=`
-- [`BASE64_URL`](#BASE64_URL) = 1: RFC 4648 section 5: `-` and `_`, not padded
-- [`BASE64_NO_PADDING`](#BASE64_NO_PADDING) = 2: `+` and `/`, not padded
-- [`BASE64_URL_PADDED`](#BASE64_URL_PADDED) = 3: `-` and `_`, padded with `=`
-
-[lib/std/text/simdutf.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L69)
-
-## <a id="BASE64"></a>`BASE64`
-
-```cove
-BASE64 = SIMDUTF_BASE64_DEFAULT
-```
-
-RFC 4648 section 4: `+` and `/`, padded with `=`
-
-[lib/std/text/simdutf.cove:70](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L70)
-
-## <a id="BASE64_URL"></a>`BASE64_URL`
-
-```cove
-BASE64_URL = SIMDUTF_BASE64_URL
-```
-
-RFC 4648 section 5: `-` and `_`, not padded
-
-[lib/std/text/simdutf.cove:71](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L71)
-
-## <a id="BASE64_NO_PADDING"></a>`BASE64_NO_PADDING`
-
-```cove
-BASE64_NO_PADDING = SIMDUTF_BASE64_DEFAULT_NO_PADDING
-```
-
-`+` and `/`, not padded
-
-[lib/std/text/simdutf.cove:72](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L72)
-
-## <a id="BASE64_URL_PADDED"></a>`BASE64_URL_PADDED`
-
-```cove
-BASE64_URL_PADDED = SIMDUTF_BASE64_URL_WITH_PADDING
-```
-
-`-` and `_`, padded with `=`
-
-[lib/std/text/simdutf.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L73)
+The names it passes on from other modules: [`BASE64`](../encoding.md#BASE64), [`BASE64_NO_PADDING`](../encoding.md#BASE64_NO_PADDING), [`BASE64_URL`](../encoding.md#BASE64_URL), [`BASE64_URL_PADDED`](../encoding.md#BASE64_URL_PADDED), [`Base64`](../encoding.md#Base64), [`ENCODE_BUFFER_SIZE`](utf8.md#ENCODE_BUFFER_SIZE), [`Error`](../error.md#Error), [`REPLACEMENT`](utf8.md#REPLACEMENT), [`Str`](../string.md#Str), [`Utf8`](utf8.md#Utf8), [`decode`](utf8.md#decode), [`encode`](utf8.md#encode).
 
 ## <a id="validate"></a>`validate`
 
@@ -147,7 +69,7 @@ assert(!ok);
 assert(valid == "price=5 €, name=Zo");
 ```
 
-[lib/std/text/simdutf.cove:102](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L102)
+[lib/std/text/simdutf.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L82)
 
 ## <a id="count"></a>`count`
 
@@ -181,7 +103,7 @@ assert(greeting.len == 15);
 assert(simdutf::count(greeting) == 9);
 ```
 
-[lib/std/text/simdutf.cove:133](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L133)
+[lib/std/text/simdutf.cove:113](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L113)
 
 ## <a id="to_utf16_length"></a>`to_utf16_length`
 
@@ -222,7 +144,7 @@ size_t written = e.failed() ? 0 : simdutf::to_utf16(text, units.data_mut());
 assert(written == needed);
 ```
 
-[lib/std/text/simdutf.cove:168](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L168)
+[lib/std/text/simdutf.cove:148](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L148)
 
 ## <a id="to_utf16"></a>`to_utf16`
 
@@ -261,7 +183,7 @@ assert(units[2] == 0xEB);                            // `ë`
 assert(units[4] == 0xD83D && units[5] == 0xDE00);    // `😀`, a surrogate pair
 ```
 
-[lib/std/text/simdutf.cove:201](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L201)
+[lib/std/text/simdutf.cove:181](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L181)
 
 ## <a id="to_utf32"></a>`to_utf32`
 
@@ -299,7 +221,7 @@ assert(n == 5);
 assert(points[4] == 0x1F600);    // `😀` in one element, so points[i] is the code point i
 ```
 
-[lib/std/text/simdutf.cove:233](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L233)
+[lib/std/text/simdutf.cove:213](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L213)
 
 ## <a id="from_utf16_length"></a>`from_utf16_length`
 
@@ -345,7 +267,7 @@ if (!e.failed()) {    // else there is no room to write to
 assert(!e.failed() && text == "世界");
 ```
 
-[lib/std/text/simdutf.cove:273](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L273)
+[lib/std/text/simdutf.cove:253](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L253)
 
 ## <a id="from_utf16"></a>`from_utf16`
 
@@ -386,7 +308,7 @@ _, e = simdutf::from_utf16(units[:4], bytes);    // cut inside the surrogate pai
 assert(e.is(error::INVALID_ENCODING, error::STD));
 ```
 
-[lib/std/text/simdutf.cove:308](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L308)
+[lib/std/text/simdutf.cove:288](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L288)
 
 ## <a id="from_utf32"></a>`from_utf32`
 
@@ -427,7 +349,7 @@ _, e = simdutf::from_utf32(half, bytes);
 assert(e.is(error::INVALID_ENCODING, error::STD));
 ```
 
-[lib/std/text/simdutf.cove:349](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L349)
+[lib/std/text/simdutf.cove:329](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L329)
 
 ## <a id="to_base64_length"></a>`to_base64_length`
 
@@ -460,7 +382,7 @@ assert(simdutf::to_base64_length(16, simdutf::BASE64) == 24);    // two of them 
 assert(simdutf::to_base64_length(16, simdutf::BASE64_URL) == 22);
 ```
 
-[lib/std/text/simdutf.cove:384](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L384)
+[lib/std/text/simdutf.cove:364](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L364)
 
 ## <a id="to_base64"></a>`to_base64`
 
@@ -498,7 +420,7 @@ Str encoded = { text, fits ? simdutf::to_base64(login, text, simdutf::BASE64) : 
 assert(encoded == "em/DqzpoZW1saWc=");    // for an `Authorization: Basic` header
 ```
 
-[lib/std/text/simdutf.cove:416](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L416)
+[lib/std/text/simdutf.cove:396](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L396)
 
 ## <a id="from_base64_length"></a>`from_base64_length`
 
@@ -544,7 +466,7 @@ assert(!e.failed() && word.len() <= room);
 assert(word == "Smörgås");
 ```
 
-[lib/std/text/simdutf.cove:456](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L456)
+[lib/std/text/simdutf.cove:436](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L436)
 
 ## <a id="from_base64"></a>`from_base64`
 
@@ -595,4 +517,4 @@ _, e = simdutf::from_base64("-_8", bytes, simdutf::BASE64);    // the URL alphab
 assert(e.is(error::INVALID_BASE64, error::STD));
 ```
 
-[lib/std/text/simdutf.cove:501](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L501)
+[lib/std/text/simdutf.cove:481](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L481)

@@ -20,9 +20,9 @@
 - **Same answers first.** Before each run of the benchmarks, `cove test --release`, with the same flags and the same
   archives, runs every contender of a work on the same case and requires the same answer: the same sorted ints, map
   values, texts that read back to the same double, parsed values, CRC-32s, validation results, counts and indexes, list
-  checksums, the same popped ints and record keys and a heap hold's sum of keys, deque sums, and `hash::rapidhash`
-  equal to the reference at every length from 0 to 300 bytes. Each loop's answer is cleared before it runs, so a loop
-  that writes none fails.
+  checksums, the same encoded and decoded bytes, the same popped ints and record keys and a heap hold's sum of keys,
+  deque sums, and `hash::rapidhash` equal to the reference at every length from 0 to 300 bytes. Each loop's answer is
+  cleared before it runs, so a loop that writes none fails.
 - **Two flag sets.** `default` has no target flags. `x86-64-v3` gives `-march=x86-64-v3 -mpclmul` to Cove and C++ and
   `-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq` to Rust and `-mcpu=x86_64_v3+pclmul` to Zig, on a processor
   that has every feature they enable; Zig gets `-mcpu=baseline` in `default`, since it compiles for the processor it

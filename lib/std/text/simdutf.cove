@@ -31,6 +31,7 @@ import std::libc::stddef { size_t };
 import std::libc::stdint { uint16_t, uint32_t };
 import std::string { Str };
 import std::error { Error };
+import std::encoding { Base64, BASE64, BASE64_URL, BASE64_NO_PADDING, BASE64_URL_PADDED };
 import std::text::utf8 { Utf8, REPLACEMENT, ENCODE_BUFFER_SIZE, decode, encode };
 import std::slice { Slice };
 import std::text::simdutf::raw;
@@ -39,39 +40,18 @@ import std::text::simdutf::raw;
 // every failure.
 export { Utf8, REPLACEMENT, ENCODE_BUFFER_SIZE, decode, encode, Str, size_t, uint16_t, uint32_t, Error };
 
+// The alphabets of to_base64 and from_base64 are std::encoding's, so that a program switches between the two modules by
+// its import line.
+export { Base64, BASE64, BASE64_URL, BASE64_NO_PADDING, BASE64_URL_PADDED };
+
 // The C API converts valid UTF-8 to UTF-16 only in a named byte order, and to_utf16 promises the target's.
 static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "std::text::simdutf's to_utf16 writes UTF-16LE");
 
-/**
- * A base64 alphabet and padding, with the values of simdutf's options: what `to_base64` and `from_base64` use.
- *
- * Example:
- * ```cove
- * import std::types { size_t };
- * import std::libc::assert;
- * import std::string { Str };
- * import std::text::simdutf { Base64 };
- *
- * // Whether a token of this alphabet can stand in a URL as it is.
- * bool fits_url(Base64 alphabet) {
- *     char text[4];
- *     size_t n = simdutf::to_base64("\xfb\xff", text, alphabet);
- *
- *     return (Str){ text, n }.find_any("+/=") == string::NOT_FOUND;
- * }
- *
- * int main() {
- *     assert(!fits_url(simdutf::BASE64));       // "+/8="
- *     assert(fits_url(simdutf::BASE64_URL));    // "-_8"
- * }
- * ```
- */
-enum Base64 {
-    BASE64 = SIMDUTF_BASE64_DEFAULT,                          // RFC 4648 section 4: `+` and `/`, padded with `=`
-    BASE64_URL = SIMDUTF_BASE64_URL,                          // RFC 4648 section 5: `-` and `_`, not padded
-    BASE64_NO_PADDING = SIMDUTF_BASE64_DEFAULT_NO_PADDING,    // `+` and `/`, not padded
-    BASE64_URL_PADDED = SIMDUTF_BASE64_URL_WITH_PADDING,      // `-` and `_`, padded with `=`
-}
+// std::encoding's alphabets are passed to simdutf as its options.
+static_assert((simdutf_base64_options)BASE64 == SIMDUTF_BASE64_DEFAULT);
+static_assert((simdutf_base64_options)BASE64_URL == SIMDUTF_BASE64_URL);
+static_assert((simdutf_base64_options)BASE64_NO_PADDING == SIMDUTF_BASE64_DEFAULT_NO_PADDING);
+static_assert((simdutf_base64_options)BASE64_URL_PADDED == SIMDUTF_BASE64_URL_WITH_PADDING);
 
 /**
  * Checks that a text is valid UTF-8, and finds its longest valid prefix, as `utf8::validate` does.

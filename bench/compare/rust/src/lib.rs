@@ -22,9 +22,11 @@ use std::slice;
 use std::str;
 use std::sync::atomic::{compiler_fence, Ordering};
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use bit_set::BitSet;
 use bumpalo::Bump;
 use foldhash::fast::FixedState;
+use percent_encoding::{percent_decode, percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use rand::rngs::SmallRng;
 use rand::seq::SliceRandom;
 use rand::{Rng, RngExt, SeedableRng};
@@ -41,6 +43,9 @@ const ORDERED_RANGE: usize = 16;
 
 /// Where time i's text starts: foreign.h's TIME_TEXT_STRIDE, room for an RFC 3339 text and a null byte.
 const TIME_TEXT_STRIDE: usize = 40;
+
+/// What percent_encode escapes: all but the characters that std::encoding's URL_COMPONENT keeps.
+const URL_ESCAPED: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
 
 /// The seed every random work's generator starts from, once per call: foreign.h's RANDOM_SEED.
 const RANDOM_SEED: u64 = 42;
@@ -135,6 +140,7 @@ pub struct Inputs {
     random_fractions: *mut f64,
     random_ints: *mut i32,
     random_count: usize,
+    encoded: *mut u8,
     byte_count: usize,
     text: *const u8,
     text_len: usize,
@@ -1276,6 +1282,114 @@ pub unsafe extern "C" fn rust_find_any_table(inp: *mut Inputs, n: usize) {
     }
 
     inp.result = at.map_or(u64::MAX, |i| i as u64);
+}
+
+/// hex::encode_to_slice of in.text into in.encoded, n times; the digits written.
+#[no_mangle]
+pub unsafe extern "C" fn rust_to_hex(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut len = 0;
+
+    for _ in 0..n {
+        keep(inp.text);
+        len = 2 * inp.text_len;
+        let out = slice::from_raw_parts_mut(inp.encoded, len);
+        hex::encode_to_slice(slice::from_raw_parts(inp.text, inp.text_len), out).unwrap();
+        keep(inp.encoded);
+    }
+
+    inp.result = len as u64;
+}
+
+/// hex::decode_to_slice of in.text into in.encoded, n times; the bytes written.
+#[no_mangle]
+pub unsafe extern "C" fn rust_from_hex(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut len = 0;
+
+    for _ in 0..n {
+        keep(inp.text);
+        len = inp.text_len / 2;
+        let out = slice::from_raw_parts_mut(inp.encoded, len);
+        hex::decode_to_slice(slice::from_raw_parts(inp.text, inp.text_len), out).unwrap();
+        keep(inp.encoded);
+    }
+
+    inp.result = len as u64;
+}
+
+/// base64's STANDARD.encode_slice of in.text into in.encoded, n times; the characters written.
+#[no_mangle]
+pub unsafe extern "C" fn rust_to_base64(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut len = 0;
+
+    for _ in 0..n {
+        keep(inp.text);
+        let out = slice::from_raw_parts_mut(inp.encoded, inp.text_len.div_ceil(3) * 4);
+        len = STANDARD.encode_slice(slice::from_raw_parts(inp.text, inp.text_len), out).unwrap();
+        keep(inp.encoded);
+    }
+
+    inp.result = len as u64;
+}
+
+/// base64's STANDARD.decode_slice of in.text into in.encoded, n times; the bytes written.
+#[no_mangle]
+pub unsafe extern "C" fn rust_from_base64(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut len = 0;
+
+    for _ in 0..n {
+        keep(inp.text);
+        let out = slice::from_raw_parts_mut(inp.encoded, inp.text_len.div_ceil(4) * 3);
+        len = STANDARD.decode_slice(slice::from_raw_parts(inp.text, inp.text_len), out).unwrap();
+        keep(inp.encoded);
+    }
+
+    inp.result = len as u64;
+}
+
+/// percent_encoding::percent_encode of in.text into in.encoded, n times, a piece of text at a time; the bytes written.
+#[no_mangle]
+pub unsafe extern "C" fn rust_to_url(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut len = 0;
+
+    for _ in 0..n {
+        keep(inp.text);
+        len = 0;
+
+        for piece in percent_encode(slice::from_raw_parts(inp.text, inp.text_len), URL_ESCAPED) {
+            ptr::copy_nonoverlapping(piece.as_ptr(), inp.encoded.add(len), piece.len());
+            len += piece.len();
+        }
+
+        keep(inp.encoded);
+    }
+
+    inp.result = len as u64;
+}
+
+/// percent_encoding::percent_decode of in.text into in.encoded, n times, a byte at a time; the bytes written.
+#[no_mangle]
+pub unsafe extern "C" fn rust_from_url(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut len = 0;
+
+    for _ in 0..n {
+        keep(inp.text);
+        len = 0;
+
+        for byte in percent_decode(slice::from_raw_parts(inp.text, inp.text_len)) {
+            *inp.encoded.add(len) = byte;
+            len += 1;
+        }
+
+        keep(inp.encoded);
+    }
+
+    inp.result = len as u64;
 }
 
 /// The 64-bit FNV-1a hash of `bytes`, a builder loop's answer, as builder_test.cove's.

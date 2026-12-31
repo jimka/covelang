@@ -105,9 +105,10 @@ typedef struct Inputs {
     double *random_fractions;         // random: random_count fractions a loop draws
     int *random_ints;                 // random: where each shuffle loop copies and shuffles ints[0..random_count)
     size_t random_count;              // 4,096
+    char *encoded;                    // encoding: a loop's output, room for three times the 4 KiB it encodes
     // The case fields, set by a benchmark before each comparison.
     size_t byte_count;                // 16 or 4096
-    const char *text;                 // a 64 KiB text: ASCII, Cyrillic or words
+    const char *text;                 // a 64 KiB text, ASCII, Cyrillic or words; an encoding loop's input
     size_t text_len;
     const char *needle;
     size_t needle_len;
@@ -144,6 +145,9 @@ void cxx_hash(Inputs *in, size_t n);
 void cxx_find(Inputs *in, size_t n);
 void cxx_rfind(Inputs *in, size_t n);
 void cxx_find_any(Inputs *in, size_t n);
+void cxx_to_hex(Inputs *in, size_t n);
+void cxx_to_base64(Inputs *in, size_t n);
+void cxx_from_base64(Inputs *in, size_t n);
 void cxx_append_line_absl(Inputs *in, size_t n);
 void cxx_append_line_std(Inputs *in, size_t n);
 void cxx_printf_line_fmt(Inputs *in, size_t n);
@@ -224,6 +228,12 @@ void rust_rfind_memmem(Inputs *in, size_t n);
 void rust_rfind_str(Inputs *in, size_t n);
 void rust_find_any_memchr3(Inputs *in, size_t n);
 void rust_find_any_table(Inputs *in, size_t n);
+void rust_to_hex(Inputs *in, size_t n);
+void rust_from_hex(Inputs *in, size_t n);
+void rust_to_base64(Inputs *in, size_t n);
+void rust_from_base64(Inputs *in, size_t n);
+void rust_to_url(Inputs *in, size_t n);
+void rust_from_url(Inputs *in, size_t n);
 void rust_append_line(Inputs *in, size_t n);
 void rust_printf_line(Inputs *in, size_t n);
 void rust_fresh_line(Inputs *in, size_t n);
@@ -290,6 +300,10 @@ void zig_count(Inputs *in, size_t n);
 void zig_find(Inputs *in, size_t n);
 void zig_rfind(Inputs *in, size_t n);
 void zig_find_any(Inputs *in, size_t n);
+void zig_from_hex(Inputs *in, size_t n);
+void zig_to_base64(Inputs *in, size_t n);
+void zig_from_base64(Inputs *in, size_t n);
+void zig_from_url(Inputs *in, size_t n);
 void zig_append_line(Inputs *in, size_t n);
 void zig_print_line(Inputs *in, size_t n);
 void zig_fresh_line(Inputs *in, size_t n);

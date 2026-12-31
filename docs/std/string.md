@@ -191,7 +191,8 @@ A `Builder` builds text in a block that grows, and keeps its first failure: once
 nothing, and the code that owns the builder checks `b.error()`, or the `Error` of `b.finish()`, once at the end. Its
 appends return nothing, so there is nothing to check after each one, where every `String::append` returns a must-use
 `Error`. `finish()` hands the text to a `String`, with no copy of a block the builder owns. `import std::fmt;` adds the
-number appends and `printf` ([std::fmt](fmt.md#builders-and-writers)).
+number appends and `printf` ([std::fmt](fmt.md#builders-and-writers)), and `import std::encoding;` the appends of
+bytes as hexadecimal, base64 or URL text ([std::encoding](encoding.md)).
 
 Each append that does not fit grows the block, as `String::append` grows: to the largest of the needed length, twice
 the capacity and 48, rounded up so that the block with its terminator is 8 bytes short of a multiple of 16. A caller's
