@@ -182,6 +182,9 @@ flag, width or precision but the `.*` of `%.*s`, and copies literal text into th
 | `%.*s` | `int` precision, then `const char *`: at most precision bytes, stopping at a null; a negative precision means none; null writes `(null)` when the precision is negative or at least 6, else nothing, as glibc does | those bytes |
 | `%%` | none | `%` |
 
+`%s` also takes a `Str`: Cove passes it as `%.*s` with its length and data
+([spec 7.6](../spec/7-6-named-variadic-parameters.md#a-str-under-s)). `append` copies a text with zero bytes in it whole.
+
 At any other conversion it hands the rest of the format, from that `%`, and the arguments not read yet to `vsnprintf`,
 which writes into the builder's room and is called a second time, after a growth, only when the text does not fit. A
 `va_list` passed on continues from the next argument (C23 7.16), so `vsnprintf` reads exactly the rest.

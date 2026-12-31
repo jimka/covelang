@@ -65,18 +65,18 @@ Why the lowering is C23-equivalent: the wrapper invokes `va_start` and `va_end` 
 A call whose callee takes a `printf` or `scanf` format is checked against it. The callee is one of these:
 
 - a Cove function or method declared with `[[gnu::format(printf, f, a)]]`, also spelled `__format__`, where `f` is the number of the format's parameter and `a` that of its first argument, a method's hidden `self` being number 1;
-- a C function with `...` that clang knows to take a format, as `fprintf`, when its last named parameter points to `char`.
+- a C function with `...` that clang knows to take a format, as `fprintf`, when its last named parameter points to `char`. A function-like macro may implement the function under its name, as glibc's `printf` with `_FORTIFY_SOURCE`. It counts as the function when its `...` starts at the format.
 
-A call through a function pointer or by a function-like macro is the C compiler's to check. So is a call that leaves the format, or an argument the format describes, to a default (7.15), and one of a C function that takes a struct or union by value before its format. For any other call, each of these is an error, at the argument or the conversion it is about:
+A call through a function pointer or by any other function-like macro is the C compiler's to check. So is a call that leaves the format, or an argument the format describes, to a default (7.15), and one of a C function that takes a struct or union by value before its format. For any other call, each of these is an error, at the argument or the conversion it is about:
 
-- an argument of a type that its conversion does not take, as clang's `-Wformat` judges it, the `int` of a `*` for a width or a precision included. `%d` does not take a `size_t`, and `%s` takes a `char *`, not a `Str`;
+- an argument of a type that its conversion does not take, as clang's `-Wformat` judges it, the `int` of a `*` for a width or a precision included. `%d` does not take a `size_t`. `%s` takes a `char *`, or a `Str` as below;
 - a conversion without an argument;
 - an argument that no conversion uses, which C evaluates and ignores (C23 7.23.6.1);
 - a conversion that clang does not know or calls undefined.
 
 ```cove
 io::printf("%zu\n", count);                       // count is a size_t
-io::printf("%.*s\n", (int)name.len, name.data);   // name is a Str
+io::printf("%s\n", name);                         // name is a Str
 io::printf("%d\n", count);                        // error: '%d' takes 'int'
 io::printf("%d\n", 1, 2);                         // error: no conversion uses the 2
 ```
@@ -85,4 +85,32 @@ io::printf("%d\n", 1, 2);                         // error: no conversion uses t
 - **Any other format,** as one in a variable, is allowed. Its arguments are not judged, except that a struct, a union, a vector or a matrix is an error, since no conversion takes one.
 - **Forwarding:** in a call that ends in `...args`, or of a function whose `a` is 0, only the format's own text is checked.
 - **Type parameters:** where the type of an argument depends on a type parameter, each copy is checked with its own types (8.4), so a generic function that nothing calls reports nothing.
-- **Types Cove cannot tell:** a call with an argument of such a type (2.4) is the C compiler's to check, with a warning that says so. A bit-field of a type wider than `int` is such an argument, since its width decides whether C promotes it to `int`. In a call that each copy checks, Cove gives no warning.
+- **Types Cove cannot tell:** an argument of such a type (2.4) is the C compiler's to check, with a warning that says so. The other arguments of the call are checked as in any call. A bit-field of a type wider than `int` is such an argument, since its width decides whether C promotes it to `int`. In a call that each copy checks, Cove gives no warning.
+
+### A `Str` under `%s`
+
+In a known format of `printf`'s kind, `%s` takes a `Str` of `std::string`. `Str` arguments are evaluated first, from left to right, each once, and then the others. The conversion then prints the text's bytes as `%.*s` does, so C's functions stop at a zero byte inside the text.
+
+| In the format | In the C | |
+| --- | --- | --- |
+| `%s` | `%.*s` | |
+| `%-10s`, `%*s` | `%-10.*s`, `%*.*s` | flags and a width stay |
+| `c ? "%s\n" : "[%5s]\n"` | `c ? "%.*s\n" : "[%5.*s]\n"` | each branch is rewritten |
+| `%.3s`, `%.*s`, `%1$s` | | an error: no precision and no argument number |
+| `%ls`, `%d` | | an error: they take a `wchar_t *` and an `int` |
+
+- **Where:** the `Str` is one of the arguments of the callee's `...`, and the call is in a function body. Anywhere else it is an error, as it is under a `scanf` format and under a format that is not known. A call that Cove does not check, as one through a function pointer or of a function without `gnu::format`, passes a `Str` as the struct it is, which `%s` prints wrongly.
+- **The conversion stands whole in one literal,** and is itself written without an escape: `"%-10" "s"` and `"\x25s"` with a `Str` are errors.
+- **Only `Str`:** a `String` or another string type is an error; write `name.as_str()`.
+- **Type parameters:** in a generic function, each copy passes the argument by its own type: `io::printf("%s\n", x)` takes a `Str` in one copy and a `const char *` in another.
+
+`io::printf("%s: %d\n", name, count)` with a `Str name` lowers to
+
+```c
+[[maybe_unused]] struct std__string__Str cove_n8_15_1__;
+(cove_n8_15_1__ = name, std__io__printf("%.*s: %d\n", (int)(cove_n8_15_1__.len < __INT_MAX__ ? cove_n8_15_1__.len : __INT_MAX__), cove_n8_15_1__.data, count));
+```
+
+The temporary is declared as those of 7.4 are, and its last number is the argument's index in the call. A text longer than `INT_MAX` is cut to that length.
+
+Why the lowering is C23-equivalent: the comma operator evaluates the assignments before the call (C23 6.5.18), and C leaves the order of a call's arguments open (C23 6.5.3.3), so this order is one it allows. `%.*s` takes an `int` and a pointer to characters, and writes at most that many bytes, so the text needs no zero byte at its end (C23 7.23.6.1). Each expression is evaluated once, by the assignment, so another argument that changes the variable does not change the text.

@@ -169,8 +169,8 @@ impl Network {
 
         for (size_t i = way.len(); i-- > 0;) {
             Town town = self.towns[way[i]];
-            io::printf("%6llu %.*s\n", (unsigned long long)town.distance,
-                       (int)town.name.len, town.name.data);
+            io::printf("%6llu %s\n", (unsigned long long)town.distance,
+                       town.name);
         }
 
         return (Error){};
@@ -210,8 +210,7 @@ static (bool, Error) print_route(Network *network, Str from, Str to) {
         towns[i] = network.by_name.get_or(names[i], NONE);
 
         if (towns[i] == NONE) {
-            stderr.printf("route: no road leads to %.*s\n",
-                          (int)names[i].len, names[i].data);
+            stderr.printf("route: no road leads to %s\n", names[i]);
 
             return false, (Error){};
         }
@@ -224,8 +223,7 @@ static (bool, Error) print_route(Network *network, Str from, Str to) {
     }
 
     if (network.towns[towns[1]].distance == UINT64_MAX) {
-        stderr.printf("route: no way from %.*s to %.*s\n", (int)from.len,
-                      from.data, (int)to.len, to.data);
+        stderr.printf("route: no way from %s to %s\n", from, to);
 
         return false, e;
     }

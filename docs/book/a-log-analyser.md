@@ -202,7 +202,7 @@ trait Label {
 
 impl Label for Str {
     void print_label() const {
-        io::printf("%-10.*s", (int)self.len, self.data);
+        io::printf("%-10s", *self);
     }
 }
 
@@ -305,9 +305,9 @@ impl Report {
 
 ### A trait for the labels
 
-`print_groups` prints both tables, but a text and a number are printed in different ways. So a key has to have the trait `Label` as well. In `impl Label for int64_t`, `self` is a pointer, and the number is `*self`.
+`print_groups` prints both tables, but a text and a number are printed in different ways. So a key has to have the trait `Label` as well. In an impl, `self` is a pointer, and the key is `*self`.
 
-`%-10.*s` adds spaces after a text that is shorter than 10 bytes. A longer one is printed whole. `%8zu` fills up a number, as `%4d` did in [Repeating](repeating.md).
+`%-10s` adds spaces after a text that is shorter than 10 bytes. A longer one is printed whole. `%8zu` fills up a number, as `%4d` did in [Repeating](repeating.md).
 
 ### Adding a log
 

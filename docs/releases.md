@@ -8,7 +8,7 @@ Changes on `main` that are in no release yet. This website describes `main`. [Al
 
 ### Changes that break code
 
-- Cove checks the arguments of `io::printf`, C's `printf` and every function with `gnu::format` [against the format](rationale/named-variadic-parameters.md). A wrong type, a missing argument and an argument that no conversion uses are now errors. Write a `Str` as `%.*s` with `(int)s.len, s.data`.
+- Cove checks the arguments of `io::printf`, C's `printf` and every function with `gnu::format` [against the format](rationale/named-variadic-parameters.md). A wrong type, a missing argument and an argument that no conversion uses are now errors. `%s` now takes a `Str`, so `io::printf("%s\n", s)` replaces `%.*s` with `(int)s.len, s.data`, which still works.
 
 ### New in the standard library
 

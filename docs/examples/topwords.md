@@ -161,8 +161,7 @@ static Error print_top(String *text, size_t most) {
 
     for (size_t i = words.len; i-- > 0;) {
         Word word = words[i];
-        io::printf("%7zu %.*s\n",
-                   word.count, (int)word.text.len, word.text.data);
+        io::printf("%7zu %s\n", word.count, word.text);
     }
 
     return e;
@@ -210,8 +209,7 @@ int main(int argc, char **argv) {
     }
 
     if (e.failed()) {
-        stderr.printf("topwords: %.*s: %s\n",
-                      (int)path.len, path.data, e.message());
+        stderr.printf("topwords: %s: %s\n", path, e.message());
 
         return 1;
     }

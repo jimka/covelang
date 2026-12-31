@@ -38,18 +38,17 @@ int main() {
     auto all = scores.iter();
 
     for (const Entry<Str, int> *e = all.next(); e != nullptr; e = all.next()) {
-        io::printf("%.*s %d\n", (int)e.key.len, e.key.data, e.value);
+        io::printf("%s %d\n", e.key, e.value);
     }
 
     // The names from "k" up to, not including, "m".
     auto range = scores.iter_from("k");
 
     for (const Entry<Str, int> *e = range.next(); e != nullptr && e.key.compare("m") < 0; e = range.next()) {
-        io::printf("in k..m: %.*s\n", (int)e.key.len, e.key.data);
+        io::printf("in k..m: %s\n", e.key);
     }
 
-    io::printf("first %.*s, last %.*s\n", (int)scores.first().key.len, scores.first().key.data,
-               (int)scores.last().key.len, scores.last().key.data);
+    io::printf("first %s, last %s\n", scores.first().key, scores.last().key);
 
     scores.free();
 
@@ -181,7 +180,7 @@ int main() {
     auto it = words.iter();
 
     for (const ByLength *w = it.next(); w != nullptr; w = it.next()) {
-        io::printf("%.*s\n", (int)w.len, w.data);
+        io::printf("%s\n", w.word);
     }
 
     words.free();

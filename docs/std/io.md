@@ -202,8 +202,8 @@ int main() {
   `Error` of `flush()` or `close()`. Either reports a failure of any write since the stream was opened or last
   cleared, though not always the reason.
 - The `printf`s return only an `Error`. `std::libc::io`'s `printf` and `fprintf` give the number of characters
-  written, and its `feof` and `ferror` read the stream's indicators. A `Str` goes into a format as `%.*s` with
-  `(int)s.len, s.data ?? ""`. Formatting many lines is faster through
+  written, and its `feof` and `ferror` read the stream's indicators. `%s` takes a `Str` as
+  well as a C string, and stops at a zero byte inside it, which `write` writes. Formatting many lines is faster through
   [`Builder::printf`](fmt.md#builders-and-writers) and a `FileWriter`'s `write(b.as_str())`, which in
   [How std compares](../performance/results.md) takes about half of `fprintf`'s time a line.
 - `std::io` passes on no other `stdio.h` name: `io::fopen` is an error, and a bare `printf`, which the module's C
@@ -218,8 +218,8 @@ int main() {
   that names its own forwards them with `io::printf(format, ...args)` or `file.printf(format, ...args)`. In the
   method's `gnu::format` the indexes count the hidden `self` as parameter 1:
   `[[gnu::format(printf, 2, 3)]] Error printf(const char *format, ...args)`. Cove checks every call against its
-  format ([spec 7.6](../spec/7-6-named-variadic-parameters.md#formats)): a `Str` under `%s` is an error, and is
-  written `%.*s` with `(int)s.len, s.data`.
+  format ([spec 7.6](../spec/7-6-named-variadic-parameters.md#formats)). Under a format in a variable, a `Str` is an
+  error.
 - `std::io` has no `import c` line. A header it needs comes through a `std::libc::<topic>` module, for the
   reason the topics import no other module ([std::libc](libc.md#topics)). It imports `std::error` for `Error`, so
   a program that imports `std::io` also holds `std::error`'s C file and, when the header cache misses, reads three

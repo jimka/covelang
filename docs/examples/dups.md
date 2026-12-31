@@ -53,8 +53,7 @@ static int by_size_and_hash(const File *a, const File *b) {
 impl Search {
     // Says what went wrong with a path. The search goes on without it.
     void report(Str path, Error e) {
-        stderr.printf("dups: %.*s: %s\n",
-                      (int)path.len, path.data, e.message());
+        stderr.printf("dups: %s: %s\n", path, e.message());
         self.failed = true;
     }
 
@@ -158,11 +157,11 @@ impl Search {
 
             if (same && !in_group) {
                 io::printf("%llu bytes each:\n", (unsigned long long)file.size);
-                io::printf("  %.*s\n", (int)last.path.len, last.path.data);
+                io::printf("  %s\n", last.path);
             }
 
             if (same) {
-                io::printf("  %.*s\n", (int)file.path.len, file.path.data);
+                io::printf("  %s\n", file.path);
             }
 
             in_group = same;

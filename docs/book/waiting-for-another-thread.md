@@ -59,7 +59,7 @@ impl thread::Task for Cook {
         Str order, bool found = self.orders.take();
 
         while (found) {
-            io::printf("Cooking %.*s\n", (int)order.len, order.data);
+            io::printf("Cooking %s\n", order);
             order, found = self.orders.take();
         }
 
