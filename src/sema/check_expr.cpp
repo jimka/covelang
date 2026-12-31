@@ -868,6 +868,7 @@ void Checker::note_slice_refusal(const Expr *value, const SemType *element, cons
     bool array = value->sem->kind == SemKind::Array;
     const SemType *object = held_object(value);
     SliceView view = slice_view(object, (element->quals & QUAL_CONST) == 0);
+    bool first_element = is_pointer(value->sem) && adds_qualifiers(value->sem->base, element);
 
     if (value->kind == ExprKind::StringLiteral) {
         note(loc, "a string literal converts to 'Str', never to a slice (spec 7.14)");
@@ -886,7 +887,7 @@ void Checker::note_slice_refusal(const Expr *value, const SemType *element, cons
                           "a slice, never through a pointer, and a writable slice only when it is an lvalue "
                           "(spec 7.14)" + hint);
         }
-    } else if (view.element != nullptr && !is_pointer(value->sem)) {
+    } else if (view.element != nullptr && !first_element) {
         note(loc, "a '" + describe_type(object) + "' gives a slice of '" + describe_type(view.element) +
                       "', which converts only to a slice of that type, to which qualifiers such as 'const' may be "
                       "added, but not 'atomic' (spec 7.14)");
@@ -902,7 +903,7 @@ void Checker::note_slice_type(const SemType *type, const SemType *element, const
     if (type->kind == SemKind::Array || slice_element(type) != nullptr) {
         note(loc, "an array or slice converts only to a slice of its own element type, to which qualifiers such as "
                   "'const' may be added, but not 'atomic' (spec 7.14)");
-    } else if (is_pointer(type) && (std_subscripts(type->base) == nullptr || same_type(type->base, element))) {
+    } else if (is_pointer(type) && (std_subscripts(type->base) == nullptr || adds_qualifiers(type->base, element))) {
         note(loc, "a pointer has no length, and neither has a parameter declared as an array, which C makes a "
                   "pointer; write the slice with its length: '(Slice<" + describe_type(element) + ">){ p, n }' "
                   "(spec 7.14)");
