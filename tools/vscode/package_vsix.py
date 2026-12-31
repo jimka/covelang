@@ -28,12 +28,14 @@ MANIFEST: str = """<?xml version="1.0" encoding="utf-8"?>
       <Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="workspace" />
     </Properties>
     <License>extension/LICENSE.txt</License>
+    <Icon>extension/{icon}</Icon>
   </Metadata>
   <Installation><InstallationTarget Id="Microsoft.VisualStudio.Code" /></Installation>
   <Dependencies />
   <Assets>
     <Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true" />
     <Asset Type="Microsoft.VisualStudio.Services.Content.License" Path="extension/LICENSE.txt" Addressable="true" />
+    <Asset Type="Microsoft.VisualStudio.Services.Icons.Default" Path="extension/{icon}" Addressable="true" />
   </Assets>
 </PackageManifest>
 """
@@ -42,6 +44,7 @@ CONTENT_TYPES: str = """<?xml version="1.0" encoding="utf-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension=".json" ContentType="application/json" />
   <Default Extension=".js" ContentType="application/javascript" />
+  <Default Extension=".png" ContentType="image/png" />
   <Default Extension=".py" ContentType="text/plain" />
   <Default Extension=".txt" ContentType="text/plain" />
   <Default Extension=".vsixmanifest" ContentType="text/xml" />
@@ -59,6 +62,7 @@ def manifest(package: dict) -> str:
         publisher=escape(package["publisher"]),
         display=escape(package["displayName"]),
         description=escape(package["description"]),
+        icon=escape(package["icon"]),
         engine=escape(package["engines"]["vscode"]),
     )
 

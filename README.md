@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo/cove-dark.svg">
+  <img src="docs/logo/cove.svg" alt="" width="200">
+</picture>
+
 # Cove
 
 Cove is a fixed list of C23 with modules, methods and traits, `.` through pointers, struct composition, multiple return values, must-use results and generics. Every feature lowers to plain C you could have written by hand: no runtime, no hidden allocation, the same ABI, and C headers imported as they are.

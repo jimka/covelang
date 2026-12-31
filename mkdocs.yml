@@ -21,6 +21,8 @@ watch:
 
 theme:
   name: material
+  logo: logo/cove-dark.svg
+  favicon: logo/favicon.svg
   features:
     - navigation.indexes   # std/README.md is the page of the "The standard library" section
     - content.code.copy
@@ -28,14 +30,21 @@ theme:
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
+      primary: custom   # docs/stylesheets/cove.css
+      accent: custom
       toggle:
         icon: material/brightness-7
         name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-4
         name: Switch to light mode
+
+extra_css:
+  - stylesheets/cove.css
 
 extra:
   social:

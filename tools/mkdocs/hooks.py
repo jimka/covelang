@@ -37,6 +37,8 @@ README_LINK: re.Pattern[str] = re.compile(r"\]\(\.\./((?:\.\./)*)README\.md")
 # A paragraph holding a line that starts like a list item which GitHub lets interrupt a paragraph (an ordered one
 # only from 1); group 1 is that line.
 MERGED_LIST: re.Pattern[str] = re.compile(r"<p>(?:(?!</p>).)*?\n((?:[-*+]|1\.) [^\n]*)", re.DOTALL)
+# The README's logo, which GitHub shows; the website has it in the header of every page.
+README_LOGO: re.Pattern[str] = re.compile(r"\A<picture>.*?</picture>\n+", re.DOTALL)
 QUOTED_LENGTH: int = 40  # how much of the line the warning quotes: enough to find it, short enough for one line
 TAB_INDENT: str = "    "  # pymdownx.tabbed takes a tab's content indented by Python-Markdown's tab length
 # The two placeholders Python-Markdown leaves for `<a id="…">` and `</a>` at a heading's start, with each tag's index
@@ -112,10 +114,10 @@ def on_config(config: MkDocsConfig) -> MkDocsConfig:
 
 def on_files(files: Files, config: MkDocsConfig) -> Files:
     """
-    Add README.md as the page index.md, with its links into docs/ made relative to the site's root.
+    Add README.md as the page index.md, without its logo and with its links into docs/ made relative to the site's root.
     """
     readme = Path(config.config_file_path).parent / "README.md"
-    text = readme.read_text(encoding="utf-8").replace("](docs/", "](")
+    text = README_LOGO.sub("", readme.read_text(encoding="utf-8")).replace("](docs/", "](")
     files.append(File.generated(config, "index.md", content=text))
 
     return files

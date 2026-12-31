@@ -26,6 +26,10 @@ Changes on `main` that are in no release yet. This website describes `main`. [Al
 - `fmt::decimal_to_double` converts digits and a power of ten to the nearest `double`, for a parser of its own.
 - `std::error` has codes for parsers: `INVALID_SYNTAX`, `UNEXPECTED_END`, `TOO_DEEP`, `DUPLICATE_KEY`, `WRONG_TYPE`, `NO_ROOM`, `WRONG_COUNT`, `MISSING_KEY`, `MISMATCHED_TAG` and `TOO_MANY`.
 
+### New in the documentation
+
+- Cove has a logo, which the README, this website and the VS Code extension show.
+
 ## 0.3.0
 
 Released on 2026-12-30. [Source](https://github.com/jimka/covelang/tree/v0.3.0) · [All commits since 0.2.0](https://github.com/jimka/covelang/compare/v0.2.0...v0.3.0)
