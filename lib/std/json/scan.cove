@@ -4,7 +4,8 @@
 
 /**
  * The scalars of JSON (strings, numbers, words and the spaces between them), for std::json's reader and
- * std::json::tree, which share this code and differ in what may follow what. It is not for programs.
+ * std::json::tree, which share this code and differ in what may follow what. std::toml reads its numbers with it too.
+ * It is not for programs.
  *
  * Example:
  * ```cove
