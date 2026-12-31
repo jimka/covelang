@@ -1,0 +1,1734 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * XML 1.0, read in one pass. `Reader` steps through a text and allocates nothing. It keeps its first error, and finds
+ * every mistake except inside a document type declaration (`<!DOCTYPE …>`), which it steps over. So it knows only the
+ * five predefined entities, such as `&lt;`.
+ *
+ * Example:
+ * ```cove
+ * import std::xml;
+ *
+ * xml::Str read_title(xml::Str text, xml::Arena *arena) {
+ *     xml::Reader r = xml::Reader::over(text);
+ *     xml::Str title = "";
+ *
+ *     for (r.child(0); r.child(1);) {    // the root, then each of its children
+ *         title = r.name == "title" ? r.take_text(arena) : title;
+ *     }
+ *
+ *     return r.finish().failed() ? "" : title;
+ * }
+ * ```
+ *
+ * See: [the std::xml guide](https://covelang.org/std/xml/), [std::xml](https://covelang.org/api/std/xml/).
+ */
+
+import std::error { Error };
+import std::libc::string as cstring { memchr, memcmp, memcpy, memset };    // `as`, since std::string binds `string`
+import std::mem::arena { Arena };
+import std::string { Str, Builder, NOT_FOUND };
+import std::text::ascii;
+import std::text::utf8 { Utf8 };
+import std::types { size_t, int32_t, uint8_t, uint32_t, uint64_t };
+import std::xml::scan;
+
+// Importers get the types of the API: Error, those of texts and where they are decoded, and the number types.
+export { Str, Utf8, Error, Arena, Builder, size_t, uint32_t };
+
+enum : size_t {
+    MAX_DEPTH = 256,         // the levels of elements that a `Reader` takes
+    MAX_ATTRIBUTES = 256,    // the attributes of one tag that a `Reader` takes, which bounds what a hostile tag costs
+};
+
+/**
+ * What a step of a `Reader` read.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::types { size_t };
+ * import std::xml { Kind, Reader };
+ *
+ * Reader r = Reader::over("<list><item/><item/></list>");
+ * size_t items = 0;
+ *
+ * for (Kind k = r.next(); k != xml::END; k = r.next()) {
+ *     items += k == xml::ELEMENT && r.name == "item";
+ * }
+ *
+ * xml::Error e = r.finish();
+ * assert(!e.failed() && items == 2);
+ * ```
+ */
+enum Kind : uint8_t {
+    END,            // the end of the text, or a failure
+    ELEMENT,        // a start tag, whose attributes `attribute()` reads
+    ELEMENT_END,    // an end tag, or the end of an element written as `<a/>`
+    ATTRIBUTE,      // an attribute; only `attribute()` gives it
+    TEXT,           // a piece of text inside an element, or a CDATA section, for which `cdata` is set
+    COMMENT,        // a comment
+    INSTRUCTION,    // a processing instruction, such as `<?xml-stylesheet …?>`
+    DOCTYPE,        // the document type declaration, which stands before the root
+}
+
+/**
+ * A reader of one XML text. It steps through the text from its start and allocates nothing, so it needs no `free`. The
+ * text must outlive it, and every view it gives points into the text. It takes 2.2 KB, so keep one rather than copy it.
+ *
+ * It keeps its first error. After that, `next()` gives `END`, `attribute()` and `child()` give false, and `take_text`
+ * gives an empty text, so a loop ends by itself. `finish()` returns the error: a program that does not call it cannot
+ * tell a broken document from a short one.
+ *
+ * `depth` is the level of an element: the root is at level 1, and its children at level 2. `child(level)` takes the
+ * level of the element whose children the program wants. So a program may leave a loop over children at any time. The
+ * loop around it names its own level, and the reader first reads and checks what is left of the deeper elements.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::string { Str };
+ * import std::xml { Reader };
+ *
+ * Reader r = Reader::over("<shop><fruit id='7'>pear</fruit><nut/></shop>");
+ * Str id = "";
+ * r.child(0);    // the root, at level 1
+ *
+ * while (r.child(1)) {
+ *     if (r.name == "fruit") {
+ *         while (r.attribute()) {
+ *             id = r.name == "id" ? r.raw : id;
+ *         }
+ *     }
+ * }
+ *
+ * xml::Error e = r.finish();
+ * assert(!e.failed() && id == "7");
+ * ```
+ */
+struct Reader {
+    /**
+     * The name of the last element or attribute, the target of an instruction or the root's name in a document type;
+     * empty for the other kinds. It never holds references, so `==` compares it exactly.
+     */
+    Str name;
+    /**
+     * The last value, text, comment or instruction as it stands in the text, without its quotes or marks; empty for an
+     * element. It may hold references and line endings that `is`, `text` and `append_to` decode.
+     */
+    Str raw;
+    Kind kind;       // what was read last
+    bool escaped;    // whether `raw` holds references, line endings or spaces that decoding changes
+    bool cdata;      // whether the last text stood in a CDATA section
+    /**
+     * The number of open elements. Right after an `ELEMENT` it is that element's level, which a function that reads an
+     * element keeps in a variable for `child(level)`. Do not pass `depth` itself: it changes as the reader goes on.
+     */
+    size_t depth;
+
+    bool _in_tag;                    // attributes of the last start tag may still come
+    bool _empty;                     // the last tag ended in `/>`, so its `ELEMENT_END` comes next
+    bool _rooted;                    // the root has started
+    bool _typed;                     // a document type was read
+    uint32_t _attributes;            // the attributes of this tag so far
+    const char *_at;                 // the next byte to read; after a failure the byte of the error
+    const char *_end;                // the text's end; after a failure `_at`, so that every step ends at once
+    const char *_text;               // the text's start
+    Str _tag;                        // the last start tag's name
+    uint64_t _seen[4];               // a bit for the hash of each attribute's name in this tag
+    Error _error;                    // the first error, or success
+    const char *_open[MAX_DEPTH];    // where each open element's name starts, in its start tag
+}
+
+impl Reader {
+    /**
+     * A reader of a text. It checks that all of the text is UTF-8 and that XML allows each of its characters, and reads
+     * the XML declaration (`<?xml …?>`), if there is one. A failure is kept, before anything else is read.
+     *
+     * Parameters:
+     * - `text`: the whole document, which must outlive the reader. It may start with a byte order mark of UTF-8. An
+     *   empty one is `UNEXPECTED_END`, which `finish()` reports.
+     *
+     * Returns:
+     * - `Self`: a reader at the start of `text`, or with the error `INVALID_ENCODING` when `text` is not UTF-8 or
+     *   declares an encoding other than `UTF-8` or `US-ASCII`, or `INVALID_SYNTAX` for a forbidden character.
+     *
+     * Cost:
+     * O(n) in `text`'s bytes: a `utf8::validate` and a test of each character, 16 bytes a step, together 8 to 20% of
+     * the time that reading the text takes; and clearing the reader's 2.2 KB.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::xml { Reader };
+     *
+     * Reader r = Reader::over("<?xml version='1.0' encoding='ISO-8859-1'?><a/>");
+     * xml::Error e = r.finish();
+     *
+     * assert(e.is(error::INVALID_ENCODING, error::STD));
+     * assert(r.offset() == 30);    // the encoding's name
+     * ```
+     */
+    static Self over(Str text) {
+        Utf8 valid, _ = utf8::validate(text);    // the text, or its part before the first byte that is not UTF-8
+
+        return Self::_start(text, valid, true);
+    }
+
+    /**
+     * A reader of a text that is known to be UTF-8, whatever encoding its declaration names. A program that converted
+     * a document from another encoding uses it, since the declaration still names the old one.
+     *
+     * Parameters:
+     * - `text`: the whole document, which must outlive the reader.
+     *
+     * Returns:
+     * - `Self`: a reader at the start of `text`, or with the error `INVALID_SYNTAX` for a character that XML forbids.
+     *
+     * Cost:
+     * O(n) in `text`'s bytes: a test of each character, 16 bytes a step; and clearing the reader's 2.2 KB.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::text::utf8 { Utf8 };
+     * import std::xml { Reader };
+     *
+     * // What a file in ISO-8859-1 became when a program converted it.
+     * Utf8 text, bool valid = utf8::validate("<?xml version='1.0' encoding='ISO-8859-1'?><a>é</a>");
+     * assert(valid);
+     *
+     * Reader r = Reader::over_utf8(text);
+     * xml::Error e = r.finish();
+     * assert(!e.failed());
+     * ```
+     */
+    static Self over_utf8(Utf8 text) {
+        return Self::_start(text.bytes, text, false);
+    }
+
+    /**
+     * A reader that has found the first byte that no document may have, and read the byte order mark and the XML
+     * declaration before it. The first of their errors in the text is kept.
+     *
+     * Parameters:
+     * - `text`: the whole document.
+     * - `valid`: the document, or its part before the first byte that is not UTF-8.
+     * - `declared`: whether the encoding that the declaration names counts.
+     *
+     * Returns:
+     * - `Self`: the reader.
+     *
+     * Cost:
+     * A `scan::legal_prefix`, clearing the reader's 2.2 KB, a few compares, and a `_declaration`.
+     */
+    static Self _start(Str text, Utf8 valid, bool declared) {
+        const char *start = text.data ?? "";    // a null pointer takes no offset, not even 0
+        size_t legal = scan::legal_prefix(valid.bytes);
+        Self r = { ._at = start, ._end = start + legal, ._text = start };
+
+        if (text.starts_with("\xEF\xBB\xBF")) {    // the byte order mark in UTF-8
+            r._at += 3;
+        }
+
+        Str rest = { r._at, (size_t)(r._end - r._at) };
+
+        // Not `<?xml-stylesheet`. A text that ends right after `<?xml` is left to the first step.
+        if (rest.starts_with("<?xml") && rest.len > 5 && scan::name_end(r._at + 2, r._end) == r._at + 5) {    // 2: `<?`
+            r._declaration(declared);
+            r._clear();
+        }
+
+        // A declaration that the wrong byte cuts short has no error of its own.
+        if (legal < text.len && (!r._error.failed() || r._error.is(error::UNEXPECTED_END, error::STD))) {
+            r._error = (Error){};
+            r._fail(legal < valid.bytes.len ? error::INVALID_SYNTAX : error::INVALID_ENCODING, start + legal);
+        }
+
+        return r;
+    }
+
+    /**
+     * Empties the fields that say what was read last.
+     *
+     * Cost:
+     * Six stores.
+     */
+    inline void _clear() {
+        self.name = "";
+        self.raw = "";
+        self.escaped = false;
+        self.cdata = false;
+    }
+
+    /**
+     * Keeps an error, unless one is kept already, and ends the reading.
+     *
+     * Parameters:
+     * - `code`: the code in `error::STD`.
+     * - `p`: the byte that the error is about.
+     *
+     * Returns:
+     * - `Kind`: `END`.
+     *
+     * Cost:
+     * A test and about a dozen stores.
+     */
+    [[discardable, gnu::cold, gnu::noinline]] Kind _fail(int32_t code, const char *p) {
+        if (!self._error.failed()) {
+            self._error = error::from_std(code);
+            self._at = p;
+        }
+
+        self._end = self._at;
+        self._in_tag = false;
+        self._empty = false;
+        self.kind = END;
+        self._clear();
+
+        return END;
+    }
+
+    /**
+     * Keeps the error of a byte that the grammar does not allow, or of a text that ends too early.
+     *
+     * Parameters:
+     * - `p`: the byte, or the text's end.
+     *
+     * Returns:
+     * - `Kind`: `END`.
+     *
+     * Cost:
+     * A compare and what `_fail` costs.
+     */
+    [[discardable, gnu::cold, gnu::noinline]] Kind _unexpected(const char *p) {
+        return self._fail(p >= self._end ? error::UNEXPECTED_END : error::INVALID_SYNTAX, p);
+    }
+
+    /**
+     * Whether a word stands at a place, and keeps the error when it does not.
+     *
+     * Parameters:
+     * - `p`: the place, at most the text's end.
+     * - `word`: the word.
+     *
+     * Returns:
+     * - `bool`: whether it does.
+     *
+     * Cost:
+     * A compare of the word.
+     */
+    bool _expect(const char *p, Str word) {
+        Str rest = { p, (size_t)(self._end - p) };
+
+        if (rest.starts_with(word)) {
+            return true;
+        }
+
+        self._unexpected(word.starts_with(rest) ? self._end : p);
+
+        return false;
+    }
+
+    /**
+     * Whether a value is right for one of the declaration's three parts.
+     *
+     * Parameters:
+     * - `part`: 0 for `version`, 1 for `encoding`, 2 for `standalone`.
+     * - `value`: the value as it stands in the text.
+     *
+     * Returns:
+     * - `bool`: whether it is.
+     *
+     * Cost:
+     * A few compares for each byte of `value`.
+     */
+    static bool _is_declared_value(size_t part, Str value) {
+        if (part == 2) {
+            return value == "yes" || value == "no";
+        }
+
+        // `1.` and digits: the fifth edition reads any 1.x by the rules of 1.0. Or a letter, then the name's others.
+        if (part == 0 ? value.len < 3 || !value.starts_with("1.") : value.len == 0 || !ascii::is_alpha(*value.data)) {
+            return false;
+        }
+
+        bool good = true;
+
+        for (size_t i = part == 0 ? 2 : 1; good && i < value.len; i++) {
+            char c = value.data[i];
+            good = part == 0 ? ascii::is_digit(c) : ascii::is_alnum(c) || c == '.' || c == '_' || c == '-';
+        }
+
+        return good;
+    }
+
+    /**
+     * Reads the XML declaration at the document's start.
+     *
+     * Parameters:
+     * - `declared`: whether an encoding that the reader cannot read is an error.
+     *
+     * Cost:
+     * A `_pair` and at most five compares of names for each of its at most three parts.
+     */
+    [[gnu::noinline]] void _declaration(bool declared) {
+        static const Str PARTS[] = { "version", "encoding", "standalone" };    // in this order, only the first needed
+        const char *p = self._at + 5;                                          // 5: the bytes of `<?xml`
+        size_t next = 0;                                                       // the first part that may still come
+
+        while (true) {
+            const char *q = scan::skip_space(p, self._end);
+
+            if (q >= self._end || *q == '?' || q == p) {
+                if (next > 0 && self._expect(q, "?>")) {
+                    self._at = q + 2;
+                } else {
+                    self._unexpected(q);
+                }
+
+                return;
+            }
+
+            p = self._pair(q);
+
+            if (p == nullptr) {
+                return;
+            }
+
+            size_t part = next;
+
+            while (part < 3 && self.name != PARTS[part]) {
+                part++;
+            }
+
+            if (part == 3 || (next == 0 && part != 0)) {
+                self._unexpected(q);
+
+                return;
+            }
+
+            if (!Self::_is_declared_value(part, self.raw)) {
+                self._unexpected(self.raw.data);
+
+                return;
+            }
+
+            if (part == 1 && declared && !ascii::equals_ignore_case(self.raw, "UTF-8") &&
+                !ascii::equals_ignore_case(self.raw, "US-ASCII")) {
+                self._fail(error::INVALID_ENCODING, self.raw.data);
+
+                return;
+            }
+
+            next = part + 1;
+        }
+    }
+
+    /**
+     * Checks a reference.
+     *
+     * Parameters:
+     * - `p`: its `&`.
+     *
+     * Returns:
+     * - `const char *`: the byte after it; null on a failure, which is kept.
+     *
+     * Cost:
+     * A `scan::read_reference`.
+     */
+    [[gnu::noinline]] const char *_reference(const char *p) {
+        _, size_t n = scan::read_reference(p, self._end);
+
+        if (n > 1) {
+            return p + n;
+        }
+
+        if (n == 0) {
+            self._unexpected(self._end);
+        } else {
+            self._fail(error::INVALID_ESCAPE, p);
+        }
+
+        return nullptr;
+    }
+
+    /**
+     * Reads a name, a `=` and a quoted value into `name`, `raw` and `escaped`.
+     *
+     * Parameters:
+     * - `p`: where the name must start.
+     *
+     * Returns:
+     * - `const char *`: the byte after the closing quote; null on a failure, which is kept.
+     *
+     * Cost:
+     * A `scan::name_end`, a few compares and a `scan::value_end`; for each reference a call, and for each tab or line
+     * ending another `scan::value_end`.
+     */
+    inline const char *_pair(const char *p) {
+        const char *end = self._end;
+        const char *q = scan::name_end(p, end);
+
+        if (q == p) {
+            self._unexpected(p);
+
+            return nullptr;
+        }
+
+        self.name = (Str){ p, (size_t)(q - p) };
+
+        if (q >= end || *q != '=') {    // the usual one first, without a loop over spaces
+            q = scan::skip_space(q, end);
+
+            if (q >= end || *q != '=') {
+                self._unexpected(q);
+
+                return nullptr;
+            }
+        }
+
+        q++;
+
+        if (q >= end || (*q != '"' && *q != '\'')) {
+            q = scan::skip_space(q, end);
+
+            if (q >= end || (*q != '"' && *q != '\'')) {
+                self._unexpected(q);
+
+                return nullptr;
+            }
+        }
+
+        char quote = *q;
+        const char *start = q + 1;
+        bool escaped = false;
+        [[inline]] q = scan::value_end(start, end, quote);
+
+        while (q >= end || *q != quote) {
+            if (q >= end || *q == '<') {
+                self._unexpected(q);
+
+                return nullptr;
+            }
+
+            escaped = true;
+            q = *q == '&' ? self._reference(q) : q + 1;
+
+            if (q == nullptr) {
+                return nullptr;
+            }
+
+            q = scan::value_end(q, end, quote);
+        }
+
+        self.raw = (Str){ start, (size_t)(q - start) };
+        self.escaped = escaped;
+
+        return q + 1;
+    }
+
+    /**
+     * Whether the tag already had an attribute with the name in `name`. A name whose hash is new in the tag cannot be a
+     * repeat. For any other, the tag is read again from its start.
+     *
+     * Returns:
+     * - `bool`: whether it had.
+     *
+     * Cost:
+     * Two loads, a multiply and a few operations; a `scan::find_attribute` for a name that meets a set bit, by chance
+     * about one in 256 for each attribute before it.
+     */
+    inline bool _repeated() {
+        Str name = self.name;
+        uint64_t first = 0;
+        uint64_t last = 0;
+
+        // A short name gives the same word by the second way as by the third, which reads nothing past the text.
+        if (name.len >= 8) {
+            memcpy(&first, name.data, 8);
+            memcpy(&last, name.data + name.len - 8, 8);
+        } else if (self._end - name.data >= 8) {
+            memcpy(&first, name.data, 8);
+            first &= ((uint64_t)1 << 8 * name.len) - 1;
+        } else {
+            memcpy(&first, name.data, name.len);
+        }
+
+        // 2^64 divided by the golden ratio, which spreads the bits up; the top 8 of them pick one of the 256.
+        uint64_t hash = (first ^ (last << 1 | last >> 63) ^ name.len) * 0x9E3779B97F4A7C15 >> 56;
+        uint64_t *word = &self._seen[hash / 64];
+        uint64_t bit = (uint64_t)1 << hash % 64;
+
+        if ((*word & bit) == 0) {
+            *word |= bit;
+
+            return false;
+        }
+
+        _, bool found = scan::find_attribute(self._tag.data, name.data, "", name);
+
+        return found;
+    }
+
+    /**
+     * Reads the next attribute of the start tag that `next()` or `child()` just gave. The fields `name`, `raw` and
+     * `escaped` then describe it. After the last one they describe the element again. A program need not read them all:
+     * the next step reads and checks those that are left.
+     *
+     * Returns:
+     * - `bool`: whether there was one; false also after a step that gave no `ELEMENT`, and after a failure. That is
+     *   `DUPLICATE_KEY` for a name that the tag already had, `TOO_MANY` after `MAX_ATTRIBUTES`, or the grammar's.
+     *
+     * Cost:
+     * O(n) in the attribute's bytes, the value 16 a step. In a tag of many attributes, some of them read the tag again
+     * from its start: a tag with 250 takes about 40 times as long for each byte as one with a few.
+     *
+     * Example:
+     * ```cove
+     * import std::fmt;
+     * import std::libc::assert;
+     * import std::xml { Reader };
+     *
+     * Reader r = Reader::over("<image width='640' height='480'/>");
+     * int area = 1;
+     * r.child(0);
+     *
+     * while (r.attribute()) {
+     *     int size, fmt::Error bad = fmt::parse_int(r.raw);
+     *     assert(!bad.failed());
+     *     area *= size;
+     * }
+     *
+     * assert(area == 307200 && r.name == "image");
+     * ```
+     */
+    [[discardable]] bool attribute() {
+        if (!self._in_tag) {
+            return false;
+        }
+
+        const char *p = self._at;
+        const char *end = self._end;
+        const char *q = scan::skip_space(p, end);
+
+        if (q < end && (*q == '>' || *q == '/')) {
+            if (*q == '/') {
+                if (!self._expect(q, "/>")) {
+                    return false;
+                }
+
+                self._empty = true;
+                q++;
+            }
+
+            self._in_tag = false;
+            self._at = q + 1;
+            self.kind = ELEMENT;
+            self.name = self._tag;
+            self.raw = "";
+            self.escaped = false;
+
+            return false;
+        }
+
+        if (q == p) {    // no space before the name
+            self._unexpected(p);
+
+            return false;
+        }
+
+        [[inline]] p = self._pair(q);
+
+        if (p == nullptr) {
+            return false;
+        }
+
+        if (self._repeated()) {
+            self._fail(error::DUPLICATE_KEY, q);
+
+            return false;
+        }
+
+        if (++self._attributes > MAX_ATTRIBUTES) {
+            self._fail(error::TOO_MANY, q);
+
+            return false;
+        }
+
+        self._at = p;
+        self.kind = ATTRIBUTE;
+
+        return true;
+    }
+
+    /**
+     * Opens an element.
+     *
+     * Parameters:
+     * - `p`: the `<` of its start tag.
+     *
+     * Returns:
+     * - `Kind`: `ELEMENT`, or `END` on a failure.
+     *
+     * Cost:
+     * A `scan::name_end`, two compares and about a dozen stores.
+     */
+    inline Kind _element(const char *p) {
+        const char *name = p + 1;
+        const char *q = scan::name_end(name, self._end);
+
+        if (q == name) {
+            return self._unexpected(name);
+        }
+
+        if (self.depth == MAX_DEPTH) {
+            return self._fail(error::TOO_DEEP, p);
+        }
+
+        self._open[self.depth] = name;
+        self.depth++;
+        self._in_tag = true;
+        self._attributes = 0;
+        memset(self._seen, 0, sizeof(self._seen));
+        self._tag = (Str){ name, (size_t)(q - name) };
+        self.name = self._tag;
+        self.raw = "";
+        self.escaped = false;
+        self._at = q;
+
+        return ELEMENT;
+    }
+
+    /**
+     * Closes the innermost element.
+     *
+     * Parameters:
+     * - `name`: its name in its end tag or, for `<a/>`, in its only tag.
+     * - `next`: the byte after the tag.
+     *
+     * Returns:
+     * - `Kind`: `ELEMENT_END`.
+     *
+     * Cost:
+     * Seven stores.
+     */
+    inline Kind _close(Str name, const char *next) {
+        self.name = name;
+        self.raw = "";
+        self.escaped = false;
+        self._at = next;
+        self.depth--;
+
+        return ELEMENT_END;
+    }
+
+    /**
+     * Reads an end tag.
+     *
+     * Parameters:
+     * - `p`: its `<`.
+     *
+     * Returns:
+     * - `Kind`: `ELEMENT_END`, or `END` on a failure.
+     *
+     * Cost:
+     * A few compares for each byte of the name; for one with a character outside ASCII or a space after it, two
+     * `scan::name_end`s and a `memcmp`.
+     */
+    inline Kind _read_end_tag(const char *p) {
+        const char *end = self._end;
+        const char *name = p + 2;                         // 2: the `</`
+        const char *open = self._open[self.depth - 1];    // the start tag's name, which what follows it ends
+        size_t i = 0;
+
+        // The usual tag first, by one pass over both names. Only bytes of a name count: `</a b="1">` is no end tag for
+        // `<a b="1">`.
+        while (name + i < end && name[i] == open[i] && scan::in_name(name[i])) {
+            i++;
+        }
+
+        if (name + i < end && i != 0 && name[i] == '>' &&
+            (open[i] == '>' || open[i] == '/' || ascii::is_space(open[i]))) {
+            return self._close((Str){ name, i }, name + i + 1);
+        }
+
+        const char *q = scan::name_end(name, end);
+        size_t len = (size_t)(q - name);
+
+        if (q >= end || len == 0) {
+            return self._unexpected(q);
+        }
+
+        if (scan::name_end(open, end) != open + len || memcmp(open, name, len) != 0) {
+            return self._fail(error::MISMATCHED_TAG, name);
+        }
+
+        q = scan::skip_space(q, end);
+
+        if (q >= end || *q != '>') {
+            return self._unexpected(q);
+        }
+
+        return self._close((Str){ name, len }, q + 1);
+    }
+
+    /**
+     * Reads a text up to the next tag.
+     *
+     * Parameters:
+     * - `p`: its first byte.
+     *
+     * Returns:
+     * - `Kind`: `TEXT`, or `END` on a failure.
+     *
+     * Cost:
+     * O(n) in the text's bytes: a `scan::text_end` for each plain run, and a call for each reference.
+     */
+    inline Kind _read_text(const char *p) {
+        const char *end = self._end;
+        bool escaped = false;
+        [[inline]] const char *q = scan::text_end(p, end);
+
+        while (q >= end || *q != '<') {
+            if (q >= end) {
+                return self._unexpected(q);
+            }
+
+            if (*q == '&') {
+                escaped = true;
+                q = self._reference(q);
+
+                if (q == nullptr) {
+                    return END;
+                }
+            } else if (*q == '\r') {
+                escaped = true;
+                q++;
+            } else {    // a `>`
+                if (q - p >= 2 && q[-1] == ']' && q[-2] == ']') {
+                    return self._unexpected(q - 2);
+                }
+
+                q++;
+            }
+
+            q = scan::text_end(q, end);
+        }
+
+        self.name = "";
+        self.raw = (Str){ p, (size_t)(q - p) };
+        self.escaped = escaped;
+        self._at = q;
+
+        return TEXT;
+    }
+
+    /**
+     * Finds the mark that ends a comment, a CDATA section or an instruction.
+     *
+     * Parameters:
+     * - `p`: where to start.
+     * - `mark`: the mark.
+     *
+     * Returns:
+     * - `const char *`: the mark's first byte; null when there is none, whose error is kept.
+     *
+     * Cost:
+     * A `Str::find`.
+     */
+    const char *_find(const char *p, Str mark) {
+        size_t at = (Str){ p, (size_t)(self._end - p) }.find(mark);
+
+        if (at == NOT_FOUND) {
+            self._unexpected(self._end);
+
+            return nullptr;
+        }
+
+        return p + at;
+    }
+
+    /**
+     * Keeps a text in which only line endings can need decoding.
+     *
+     * Parameters:
+     * - `kind`: its kind.
+     * - `name`: its name, or an empty text.
+     * - `p`: its first byte.
+     * - `end`: the byte after it.
+     * - `next`: the byte after its closing mark.
+     *
+     * Returns:
+     * - `Kind`: `kind`.
+     *
+     * Cost:
+     * A `Str::find_byte` and six stores.
+     */
+    Kind _keep(Kind kind, Str name, const char *p, const char *end, const char *next) {
+        self.name = name;
+        self.raw = (Str){ p, (size_t)(end - p) };
+        self.escaped = self.raw.find_byte('\r') != NOT_FOUND;
+        self._at = next;
+
+        return kind;
+    }
+
+    /**
+     * Reads a comment, a CDATA section, an instruction or a document type.
+     *
+     * Parameters:
+     * - `p`: its `<`, before a `!` or `?`.
+     *
+     * Returns:
+     * - `Kind`: its kind, `TEXT` for a CDATA section, or `END` on a failure.
+     *
+     * Cost:
+     * A few compares, and a `_find` and a `_keep` over its bytes; for a document type, a `_doctype`.
+     */
+    [[gnu::noinline]] Kind _other(const char *p) {
+        if (p[1] == '?') {
+            return self._instruction(p);
+        }
+
+        bool more = self._end - p > 2;    // a byte after the `<!`
+
+        if (more && p[2] == '[' && self.depth > 0) {
+            if (!self._expect(p, "<![CDATA[")) {
+                return END;
+            }
+
+            const char *start = p + 9;    // 9: the bytes of `<![CDATA[`
+            const char *close = self._find(start, "]]>");
+
+            if (close == nullptr) {
+                return END;
+            }
+
+            self.cdata = true;
+
+            return self._keep(TEXT, "", start, close, close + 3);
+        }
+
+        if (more && p[2] == 'D' && !self._rooted && !self._typed) {
+            return self._doctype(p);
+        }
+
+        if (!self._expect(p, "<!--")) {
+            return END;
+        }
+
+        const char *close = self._find(p + 4, "--");
+
+        if (close == nullptr || !self._expect(close, "-->")) {    // the first `--` must be its end
+            return END;
+        }
+
+        return self._keep(COMMENT, "", p + 4, close, close + 3);
+    }
+
+    /**
+     * Reads a processing instruction.
+     *
+     * Parameters:
+     * - `p`: its `<?`.
+     *
+     * Returns:
+     * - `Kind`: `INSTRUCTION`, or `END` on a failure.
+     *
+     * Cost:
+     * A `scan::name_end`, a few compares, and a `_find` and a `_keep` over its bytes.
+     */
+    Kind _instruction(const char *p) {
+        const char *name = p + 2;
+        const char *q = scan::name_end(name, self._end);
+
+        if (q == name || q >= self._end) {
+            return self._unexpected(q);
+        }
+
+        Str target = { name, (size_t)(q - name) };
+
+        if (ascii::equals_ignore_case(target, "xml")) {    // a declaration that is not at the start
+            return self._unexpected(p);
+        }
+
+        const char *start = scan::skip_space(q, self._end);
+
+        if (start == q && !self._expect(q, "?>")) {
+            return END;
+        }
+
+        const char *close = self._find(start, "?>");
+
+        return close == nullptr ? END : self._keep(INSTRUCTION, target, start, close, close + 2);
+    }
+
+    /**
+     * Steps over a quoted text of a document type.
+     *
+     * Parameters:
+     * - `p`: where its opening quote must be.
+     *
+     * Returns:
+     * - `const char *`: the byte after its closing quote; null on a failure, which is kept.
+     *
+     * Cost:
+     * C's `memchr` over its bytes.
+     */
+    const char *_quoted(const char *p) {
+        if (p >= self._end || (*p != '"' && *p != '\'')) {
+            self._unexpected(p);
+
+            return nullptr;
+        }
+
+        const char *close = memchr(p + 1, *p, (size_t)(self._end - p) - 1);
+
+        if (close == nullptr) {
+            self._unexpected(self._end);
+
+            return nullptr;
+        }
+
+        return close + 1;
+    }
+
+    /**
+     * Steps over the declarations of a document type. It knows only what may hide their end: a quoted text, a comment,
+     * an instruction, and whether it is inside a `<! … >`.
+     *
+     * Parameters:
+     * - `p`: the byte after their `[`.
+     *
+     * Returns:
+     * - `const char *`: the byte after their `]`; null on a failure, which is kept.
+     *
+     * Cost:
+     * O(n) in their bytes: a few compares each.
+     */
+    const char *_declarations(const char *p) {
+        bool inside = false;    // a declaration, from its `<` to its `>`
+
+        while (p < self._end && (*p != ']' || inside)) {
+            Str rest = { p, (size_t)(self._end - p) };
+
+            if (*p == '"' || *p == '\'') {
+                p = self._quoted(p);
+            } else if (rest.starts_with("<!--")) {
+                p = self._find(p + 4, "-->");
+                p = p == nullptr ? nullptr : p + 3;
+            } else if (rest.starts_with("<?")) {
+                p = self._find(p + 2, "?>");
+                p = p == nullptr ? nullptr : p + 2;
+            } else if ((*p == '<' && inside) || (*p == '>' && !inside)) {
+                self._unexpected(p);
+                p = nullptr;
+            } else {
+                inside = *p == '<' || (inside && *p != '>');
+                p++;
+            }
+
+            if (p == nullptr) {
+                return nullptr;
+            }
+        }
+
+        if (p >= self._end) {
+            self._unexpected(p);
+
+            return nullptr;
+        }
+
+        return p + 1;
+    }
+
+    /**
+     * Reads a document type declaration.
+     *
+     * Parameters:
+     * - `p`: its `<`.
+     *
+     * Returns:
+     * - `Kind`: `DOCTYPE`, or `END` on a failure.
+     *
+     * Cost:
+     * O(n) in its bytes: a few compares each for its declarations.
+     */
+    Kind _doctype(const char *p) {
+        if (!self._expect(p, "<!DOCTYPE")) {
+            return END;
+        }
+
+        const char *name = scan::skip_space(p + 9, self._end);    // 9: the bytes of `<!DOCTYPE`
+        const char *q = scan::name_end(name, self._end);
+
+        if (q == name || name == p + 9) {
+            return self._unexpected(name);
+        }
+
+        const char *next = scan::skip_space(q, self._end);
+
+        if (next < self._end && next != q && (*next == 'P' || *next == 'S')) {
+            size_t texts = *next == 'P' ? 2 : 1;    // a public identifier and an address, or only the address
+
+            if (!self._expect(next, texts == 2 ? "PUBLIC" : "SYSTEM")) {
+                return END;
+            }
+
+            next += 6;    // the bytes of either word
+
+            for (; texts > 0; texts--) {
+                const char *text = scan::skip_space(next, self._end);
+                next = text == next ? nullptr : self._quoted(text);
+
+                if (next == nullptr) {
+                    return self._unexpected(text);    // for the space that is missing; an error of _quoted's is kept
+                }
+            }
+
+            next = scan::skip_space(next, self._end);
+        }
+
+        if (next < self._end && *next == '[') {
+            next = self._declarations(next + 1);
+
+            if (next == nullptr) {
+                return END;
+            }
+
+            next = scan::skip_space(next, self._end);
+        }
+
+        if (next >= self._end || *next != '>') {
+            return self._unexpected(next);
+        }
+
+        self._typed = true;
+
+        return self._keep(DOCTYPE, (Str){ name, (size_t)(q - name) }, name, next, next + 1);
+    }
+
+    /**
+     * A step before or after the root element, where only spaces, comments, instructions and one document type stand.
+     *
+     * Returns:
+     * - `Kind`: what was read; `ELEMENT` for the root, and `END` at the end of the text or on a failure.
+     *
+     * Cost:
+     * A `scan::skip_space`, a few compares and what `_other` or `_element` costs.
+     */
+    [[gnu::noinline]] Kind _outside() {
+        const char *p = scan::skip_space(self._at, self._end);
+
+        if (p >= self._end && self._rooted) {
+            self._at = p;
+            self._clear();
+
+            return END;
+        }
+
+        if (p >= self._end || *p != '<') {
+            return self._unexpected(p);
+        }
+
+        if (p + 1 >= self._end || p[1] == '/') {    // an end tag with no element open
+            return self._unexpected(p + 1);
+        }
+
+        if (p[1] == '!' || p[1] == '?') {
+            return self._other(p);
+        }
+
+        if (self._rooted) {
+            return self._unexpected(p);
+        }
+
+        self._rooted = true;
+
+        return self._element(p);
+    }
+
+    /**
+     * The step of `next()`, without its store of `kind`.
+     *
+     * Returns:
+     * - `Kind`: what was read.
+     *
+     * Cost:
+     * What `next()` costs, but for a store.
+     */
+    inline Kind _step() {
+        while (self._in_tag) {
+            [[inline]] self.attribute();
+        }
+
+        self.cdata = false;
+
+        if (self._empty) {
+            self._empty = false;
+
+            return self._close(self._tag, self._at);
+        }
+
+        if (self.depth == 0) {
+            return self._outside();
+        }
+
+        const char *p = self._at;
+        const char *end = self._end;
+
+        if (p >= end) {
+            return self._unexpected(p);
+        }
+
+        if (*p != '<') {
+            [[inline]] Kind k = self._read_text(p);
+
+            return k;
+        }
+
+        if (p + 1 >= end) {
+            return self._unexpected(p + 1);
+        }
+
+        if (p[1] == '/') {
+            [[inline]] Kind k = self._read_end_tag(p);
+
+            return k;
+        }
+
+        if (p[1] == '!' || p[1] == '?') {
+            return self._other(p);
+        }
+
+        [[inline]] Kind k = self._element(p);
+
+        return k;
+    }
+
+    /**
+     * Reads the next start or end of an element, text, comment, instruction or document type, and says which. The
+     * fields then describe it until the next step. It first reads and checks the attributes of the last start tag that
+     * the program left. A text that is only spaces is reported inside the root and not outside it. The XML declaration
+     * is not reported.
+     *
+     * Returns:
+     * - `Kind`: what was read; `END` at the end of the text, and from the first error on.
+     *
+     * Cost:
+     * O(n) in the bytes read: texts and values 16 a step, names one at a time. No memory is allocated.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::xml { Kind, Reader };
+     *
+     * Reader r = Reader::over("<p>one <b>two</b></p>");
+     * Kind k = r.next();
+     * assert(k == xml::ELEMENT && r.name == "p");
+     *
+     * k = r.next();
+     * assert(k == xml::TEXT && r.raw == "one ");
+     *
+     * k = r.next();
+     * assert(k == xml::ELEMENT && r.name == "b" && r.depth == 2);
+     * ```
+     */
+    [[discardable]] Kind next() {
+        [[inline]] Kind k = self._step();
+        self.kind = k;
+
+        return k;
+    }
+
+    /**
+     * Reads on to the next element directly inside an open one, and passes everything else: texts, comments, and what
+     * is left of deeper elements. All of it is checked. `child(0)` finds the root.
+     *
+     * Parameters:
+     * - `level`: the level of the open element, which is its `depth`: 1 for the root's children. The element that this
+     *   finds is at `level + 1`.
+     *
+     * Returns:
+     * - `bool`: true with `kind` `ELEMENT` and `name` the child's name; false when the open element has ended, when no
+     *   element is open at `level`, and after a failure.
+     *
+     * Cost:
+     * What the steps of `next()` to that element cost.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::types { size_t };
+     * import std::xml { Reader };
+     *
+     * Reader r = Reader::over("<shops><shop><nut/><fig/><nut/></shop><shop><fig/></shop></shops>");
+     * size_t with_figs = 0;
+     * r.child(0);    // shops, at level 1
+     *
+     * while (r.child(1)) {
+     *     while (r.child(2)) {
+     *         if (r.name == "fig") {
+     *             with_figs++;
+     *             break;    // the loop around this one passes the rest of the shop
+     *         }
+     *     }
+     * }
+     *
+     * assert(with_figs == 2);
+     * ```
+     */
+    [[discardable]] bool child(size_t level) {
+        while (self.depth >= level) {
+            Kind k = self.next();
+
+            if (k == END || (k == ELEMENT && self.depth == level + 1)) {
+                return k == ELEMENT;
+            }
+        }
+
+        return false;    // the element at `level` has ended
+    }
+
+    /**
+     * Reads the rest of the innermost open element, checked, and gives the whole element as it stands in the text.
+     * After an `ELEMENT` that is the element just found.
+     *
+     * Returns:
+     * - `Str`: the element from its `<` to its last `>`, a view into the text; empty when no element is open, and after
+     *   a failure.
+     *
+     * Cost:
+     * What the steps of `next()` over the element cost.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Str };
+     * import std::xml { Reader };
+     *
+     * Reader r = Reader::over("<post><title>Pears</title><body>Eat <b>one</b>.</body></post>");
+     * Str body = "";
+     * r.child(0);
+     *
+     * while (r.child(1)) {
+     *     body = r.name == "body" ? r.skip() : body;
+     * }
+     *
+     * assert(body == "<body>Eat <b>one</b>.</body>");
+     * ```
+     */
+    [[discardable]] Str skip() {
+        if (self.depth == 0) {
+            return "";
+        }
+
+        size_t level = self.depth;
+        const char *start = self._open[level - 1] - 1;    // the `<` before its name
+
+        while (self.depth >= level) {
+            if (self.next() == END) {
+                return "";
+            }
+        }
+
+        return (Str){ start, (size_t)(self._at - start) };
+    }
+
+    /**
+     * Reads the rest of the innermost open element, which must hold only text, and gives that text, decoded. Comments
+     * and instructions in it are left out, and CDATA sections joined to the text around them. Spaces at its start and
+     * end stay, which `ascii::trim` removes.
+     *
+     * Parameters:
+     * - `arena`: where the text is decoded or joined when it does not stand in one piece in the input; without room for
+     *   the bytes that it takes there, the program aborts.
+     *
+     * Returns:
+     * - `Str`: the text, valid UTF-8: a view of the input when it is one piece with nothing to decode, else a copy,
+     *   valid as long as the arena's allocation. It is empty after a failure, which is `WRONG_TYPE` for an element
+     *   inside, at its `<`, and when no element is open.
+     *
+     * Cost:
+     * What the steps of `next()` to the element's end cost. Only a text that is decoded or joined is copied: an
+     * `Arena::alloc`, a few `Arena::grow_top`s for each piece, and O(n) in its bytes.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::mem::arena { Arena };
+     * import std::string { Str };
+     * import std::xml { Reader };
+     *
+     * Arena arena, arena::Error e = Arena::reserve(1 << 20);
+     * defer arena.release();
+     * assert(!e.failed());
+     *
+     * Reader r = Reader::over("<name>Smith &amp; <!-- since 1950 -->Sons</name>");
+     * r.child(0);
+     * Str name = r.take_text(&arena);
+     *
+     * assert(name == "Smith & Sons");
+     * ```
+     */
+    Str take_text(Arena *arena) {
+        if (self.depth == 0) {
+            self._fail(error::WRONG_TYPE, self._at);
+
+            return "";
+        }
+
+        Str whole = "";
+        char *out = nullptr;    // where `whole` lies in the arena, once it does
+
+        for (Kind k = self.next(); k != ELEMENT_END; k = self.next()) {
+            if (k == ELEMENT) {
+                self._fail(error::WRONG_TYPE, self._tag.data - 1);    // the `<` before its name
+            }
+
+            if (k == ELEMENT || k == END) {
+                return "";
+            }
+
+            if (k != TEXT || self.raw.len == 0) {
+                continue;
+            }
+
+            if (whole.len == 0 && !self.escaped) {
+                whole = self.raw;
+
+                continue;
+            }
+
+            size_t room = whole.len + self.raw.len;    // the most that decoding can need
+
+            if (out == nullptr) {
+                out = arena.alloc(room);
+                memcpy(out, whole.data, whole.len);
+            } else {
+                arena.grow_top(out, room);
+            }
+
+            whole = (Str){ out, whole.len + scan::decode(self.raw, false, self.cdata, out + whole.len) };
+            arena.grow_top(out, whole.len);    // gives back what decoding did not need
+        }
+
+        return whole;
+    }
+
+    /**
+     * Whether a `&` in `raw` stands for itself, which it does everywhere but in an attribute and a text outside CDATA.
+     *
+     * Returns:
+     * - `bool`: whether it does.
+     *
+     * Cost:
+     * Three compares.
+     */
+    bool _verbatim() const {
+        return self.kind != ATTRIBUTE && (self.kind != TEXT || self.cdata);
+    }
+
+    /**
+     * Whether the last value, text, comment or instruction is a text once it is decoded.
+     *
+     * Parameters:
+     * - `text`: the text to compare with, as a program writes it, without references.
+     *
+     * Returns:
+     * - `bool`: whether they are equal.
+     *
+     * Cost:
+     * A compare of the lengths and a `memcmp`; O(n) in `raw`'s bytes when it holds something to decode.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::xml { Reader };
+     *
+     * Reader r = Reader::over("<a title='Q&amp;A'/>");
+     * r.child(0);
+     * r.attribute();
+     *
+     * assert(r.is("Q&A"));
+     * assert(r.raw != "Q&A");    // `raw` still holds the reference
+     * ```
+     */
+    bool is(Str text) const {
+        return self.escaped ? scan::decodes_to(self.raw, self.kind == ATTRIBUTE, self._verbatim(), text)
+                            : self.raw == text;
+    }
+
+    /**
+     * The last value, text, comment or instruction, decoded.
+     *
+     * Parameters:
+     * - `arena`: where a text with references or line endings to change is decoded; without room for its raw text, the
+     *   program aborts.
+     *
+     * Returns:
+     * - `Str`: the text, valid UTF-8: `raw` itself when nothing changes, valid as long as the input, else a copy, valid
+     *   as long as the arena's allocation.
+     *
+     * Cost:
+     * A test for a text that decoding does not change; else an `Arena::alloc` of its length and O(n) in its bytes.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::mem::arena { Arena };
+     * import std::xml { Reader };
+     *
+     * Arena arena, arena::Error e = Arena::reserve(1 << 20);
+     * defer arena.release();
+     * assert(!e.failed());
+     *
+     * Reader r = Reader::over("<a href='/find?a=1&amp;b=2'/>");
+     * r.child(0);
+     * r.attribute();
+     *
+     * assert(r.text(&arena) == "/find?a=1&b=2");
+     * ```
+     */
+    Str text(Arena *arena) const {
+        if (!self.escaped) {
+            return self.raw;
+        }
+
+        char *out = arena.alloc(self.raw.len);
+        size_t len = scan::decode(self.raw, self.kind == ATTRIBUTE, self._verbatim(), out);
+        arena.grow_top(out, len);    // gives back what decoding did not need
+
+        return (Str){ out, len };
+    }
+
+    /**
+     * Appends the last value, text, comment or instruction, decoded, to a builder.
+     *
+     * Parameters:
+     * - `out`: the builder, which keeps `OUT_OF_MEMORY` when it cannot grow. The document may lie in its text only when
+     *   it needs no growth, as for `Builder::append`.
+     *
+     * Cost:
+     * A `Builder::append`; for a text that decoding changes, room for its undecoded length and O(n) in its bytes.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Builder };
+     * import std::xml { Kind, Reader };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Reader r = Reader::over("<p>Eat <b>one</b> pear &amp; two nuts.</p>");
+     *
+     * for (Kind k = r.next(); k != xml::END; k = r.next()) {
+     *     if (k == xml::TEXT) {
+     *         r.append_to(&text);
+     *     }
+     * }
+     *
+     * assert(text.as_str() == "Eat one pear & two nuts.");
+     * ```
+     */
+    void append_to(Builder *out) const {
+        if (!self.escaped) {
+            out.append(self.raw);
+
+            return;
+        }
+
+        char *at = out.spare(self.raw.len);
+
+        if (at != nullptr) {
+            out.commit(scan::decode(self.raw, self.kind == ATTRIBUTE, self._verbatim(), at));
+        }
+    }
+
+    /**
+     * `name` without its namespace prefix.
+     *
+     * Returns:
+     * - `Str`: what follows the first `:` of `name`, or all of it when there is none.
+     *
+     * Cost:
+     * A `Str::find_byte` over the name.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::xml { Reader };
+     *
+     * Reader r = Reader::over("<svg:rect xmlns:svg='http://www.w3.org/2000/svg'/>");
+     * r.child(0);
+     *
+     * assert(r.name == "svg:rect" && r.local_name() == "rect");
+     * ```
+     */
+    Str local_name() const {
+        size_t len = self._prefix_len();
+
+        return len == self.name.len ? self.name : self.name.slice_from(len + 1);
+    }
+
+    /**
+     * Whether the element or attribute that was read last is in a namespace. It looks for the `xmlns` attribute that
+     * declares its prefix in the start tags of the open elements, from the innermost out. An element without a prefix
+     * is in the default namespace, which `xmlns` declares, and an attribute without one is in none.
+     *
+     * Parameters:
+     * - `uri`: the namespace's name, compared byte by byte; an empty text asks whether the name is in no namespace.
+     *
+     * Returns:
+     * - `bool`: whether it is; false for any `uri` when the prefix is not declared, and after a step that gave neither
+     *   an element nor an attribute. The declarations themselves, `xmlns` and `xmlns:…`, are not told apart.
+     *
+     * Cost:
+     * O(n) in the bytes of the start tags that it reads again: up to the one with the declaration, or all open ones.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::xml { Reader };
+     *
+     * Reader r = Reader::over("<a:feed xmlns:a='http://www.w3.org/2005/Atom'><a:entry/></a:feed>");
+     * r.child(0);
+     * r.child(1);
+     *
+     * assert(r.local_name() == "entry" && r.in_namespace("http://www.w3.org/2005/Atom"));
+     * ```
+     */
+    bool in_namespace(Str uri) const {
+        if (self.kind != ELEMENT && self.kind != ELEMENT_END && self.kind != ATTRIBUTE) {
+            return false;
+        }
+
+        size_t len = self._prefix_len();
+        bool prefixed = len < self.name.len;
+        Str prefix = prefixed ? self.name.slice(0, len) : "";
+
+        if (prefix == "xml") {    // which needs no declaration
+            return uri == "http://www.w3.org/XML/1998/namespace";
+        }
+
+        // After an ELEMENT_END, the slot above the open elements still holds the one that ended.
+        Str start = prefixed ? "xmlns:" : "xmlns";
+        size_t level = !prefixed && self.kind == ATTRIBUTE ? 0 : self.depth + (self.kind == ELEMENT_END);
+
+        while (level > 0) {
+            level--;
+            Str value, bool found = scan::find_attribute(self._open[level], self._end, start, prefix);
+
+            if (found) {
+                return scan::decodes_to(value, true, false, uri);
+            }
+        }
+
+        return !prefixed && uri.len == 0;
+    }
+
+    /**
+     * The length of `name`'s namespace prefix.
+     *
+     * Returns:
+     * - `size_t`: the bytes before the first `:`, or all of the name's when there is none.
+     *
+     * Cost:
+     * A `Str::find_byte` over the name.
+     */
+    size_t _prefix_len() const {
+        size_t colon = self.name.find_byte(':');
+
+        return colon == NOT_FOUND ? self.name.len : colon;
+    }
+
+    /**
+     * The first error so far. `finish()` finds those in the rest of the text too.
+     *
+     * Returns:
+     * - `Error`: the error, whose place `offset()` gives, or success.
+     *
+     * Cost:
+     * One load.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::xml { Reader };
+     *
+     * Reader r = Reader::over("<a>x & y</a>");
+     *
+     * while (r.next() != xml::END) {}
+     *
+     * assert(r.error().is(error::INVALID_ESCAPE, error::STD));    // a lone `&` must be written `&amp;`
+     * ```
+     */
+    Error error() const {
+        return self._error;
+    }
+
+    /**
+     * Where the reader is in the text: after a failure the place of the error, else the byte after what was read last.
+     * `Str::line_and_column` turns it into a line and a column.
+     *
+     * Returns:
+     * - `size_t`: the byte's index in the text, a byte order mark included.
+     *
+     * Cost:
+     * Two loads and a subtraction.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Str };
+     * import std::types { size_t };
+     * import std::xml { Reader };
+     *
+     * Str text = "<list>\n  <item></itme>\n</list>";
+     * Reader r = Reader::over(text);
+     * xml::Error e = r.finish();
+     * size_t line, size_t column = text.line_and_column(r.offset());
+     *
+     * assert(e.failed() && line == 2 && column == 11);    // the end tag's name
+     * ```
+     */
+    size_t offset() const {
+        return (size_t)(self._at - self._text);
+    }
+
+    /**
+     * Reads and checks the rest of the text, and gives the reader's first error. Every program calls it: without it, a
+     * broken document looks like a short one.
+     *
+     * Returns:
+     * - `Error`: success; or the first error, in `error::STD`. For the text that is `INVALID_ENCODING`,
+     *   `INVALID_SYNTAX`, `INVALID_ESCAPE`, `UNEXPECTED_END`, `MISMATCHED_TAG`, `DUPLICATE_KEY`, `TOO_MANY` or
+     *   `TOO_DEEP`, and `WRONG_TYPE` for an element inside one whose text `take_text` was to give.
+     *
+     * Cost:
+     * What the steps of `next()` over the rest of the text cost.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::xml { Reader };
+     *
+     * Reader r = Reader::over("<list><item></list>");
+     * r.child(0);    // finds the root, before the mistake
+     * xml::Error e = r.finish();
+     *
+     * assert(e.is(error::MISMATCHED_TAG, error::STD));
+     * ```
+     */
+    [[discardable]] Error finish() {
+        while (self.next() != END) {}
+
+        return self._error;
+    }
+}

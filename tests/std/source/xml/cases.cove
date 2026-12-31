@@ -1,0 +1,272 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// The texts that xml_test reads by each of the reader's paths, with the error that each must give and where.
+import std::error {
+    DUPLICATE_KEY, INVALID_ENCODING, INVALID_ESCAPE, INVALID_SYNTAX, MISMATCHED_TAG, UNEXPECTED_END
+};
+import std::slice { Slice };
+import std::string { Str };
+import std::types { int32_t, size_t };
+
+// Importers get the types of a case's fields, and Slice, what all() returns.
+export { Str, Slice, int32_t, size_t };
+
+/** A text, and what reading all of it must give. */
+struct Case {
+    Str text;
+    int32_t code;     // 0 for a well-formed document, else its first error's code in error::STD
+    size_t offset;    // the error's byte; for a well-formed document, the text's length
+}
+
+/** The cases. */
+static const Case CASES[] = {
+    // Whole documents.
+    { "<a/>", 0, 4 },
+    { "<a></a>", 0, 7 },
+    { "<a ></a >", 0, 9 },
+    { "<a />", 0, 5 },
+    { "<a\n>x</a\t\r\n>", 0, 12 },
+    { "\xEF\xBB\xBF<a/>", 0, 7 },    // a byte order mark
+    { " <!-- c --> <?p?>\n<a/>\n<?p q?><!---->\n", 0, 38 },
+    { "<?a:b?><é/>", 0, 12 },
+    { "<é b·='1'><名前>ü</名前></é>", 0, 36 },
+    { "<a><b><c/></b><b></b>t</a>", 0, 26 },
+    { "<a:b xmlns:a='u' a:c=\"v\"/>", 0, 26 },
+    { "<_-.9/>", 0, 7 },
+    { "<a>🍐</a>", 0, 11 },
+
+    // Characters.
+    { "<a>\xFF</a>", INVALID_ENCODING, 3 },
+    { "\xFF\xFE<\x00" "a\x00/\x00>\x00", INVALID_ENCODING, 0 },    // UTF-16
+    { "<a>\xED\xA0\x80</a>", INVALID_ENCODING, 3 },
+    { "<a>\x01</a>", INVALID_SYNTAX, 3 },
+    { "<a>\x00</a>", INVALID_SYNTAX, 3 },
+    { "<a>\x0C</a>", INVALID_SYNTAX, 3 },
+    { "<a \x0B" "b='1'/>", INVALID_SYNTAX, 3 },
+    { "<a>\x7F\xC2\x85</a>", 0, 10 },
+    { "<a>\xEF\xBF\xBE</a>", INVALID_SYNTAX, 3 },
+    { "<a>\xEF\xBF\xBF</a>", INVALID_SYNTAX, 3 },
+    { "<a>\xEF\xBF\xBD\xEF\xBE\xBF</a>", 0, 13 },
+    { "<a>01234567890123456789012345678901234567890123456789012345"
+      "67890123456789\xEF\xBF\xBF" "0123456789012345678901234567890123456789012345678901234567890123456789</a>", INVALID_SYNTAX, 73 },
+    { "<a>01234567890123456789012345678901234567890123456789012345"
+      "678901234567890123456789\x1F" "0123456789012345678901234567890123456789012345678901234567890123456789</a>", INVALID_SYNTAX, 83 },
+    { "<a b='\x01'/>", INVALID_SYNTAX, 6 },
+    { "<!--\x01--><a/>", INVALID_SYNTAX, 4 },
+    { "<a/>\x01", INVALID_SYNTAX, 4 },
+
+    // The root.
+    { "", UNEXPECTED_END, 0 },
+    { "  \n", UNEXPECTED_END, 3 },
+    { "<!-- c -->", UNEXPECTED_END, 10 },
+    { "<a>", UNEXPECTED_END, 3 },
+    { "<a>x", UNEXPECTED_END, 4 },
+    { "<a><b></b>", UNEXPECTED_END, 10 },
+    { "<", UNEXPECTED_END, 1 },
+    { "<a", UNEXPECTED_END, 2 },
+    { "<a/><b/>", INVALID_SYNTAX, 4 },
+    { "<a/>x", INVALID_SYNTAX, 4 },
+    { "x<a/>", INVALID_SYNTAX, 0 },
+    { "</a>", INVALID_SYNTAX, 1 },
+    { "<a/></a>", INVALID_SYNTAX, 5 },
+    { "<a></a></a>", INVALID_SYNTAX, 8 },
+    { "<a/><", UNEXPECTED_END, 5 },
+    { "&lt;<a/>", INVALID_SYNTAX, 0 },
+    { "<![CDATA[x]]><a/>", INVALID_SYNTAX, 0 },
+    { "<a/><![CDATA[x]]>", INVALID_SYNTAX, 4 },
+
+    // Tags and names.
+    { "<1/>", INVALID_SYNTAX, 1 },
+    { "<a>< b/></a>", INVALID_SYNTAX, 4 },
+    { "<a><-b/></a>", INVALID_SYNTAX, 4 },
+    { "< a/>", INVALID_SYNTAX, 1 },
+    { "<a·/>", 0, 6 },
+    { "<·a/>", INVALID_SYNTAX, 1 },
+    { "<a×/>", INVALID_SYNTAX, 2 },
+    { "<a></b>", MISMATCHED_TAG, 5 },
+    { "<ab></a>", MISMATCHED_TAG, 6 },
+    { "<a></ab>", MISMATCHED_TAG, 5 },
+    { "<a-></a>", MISMATCHED_TAG, 6 },
+    { "<a></a->", MISMATCHED_TAG, 5 },
+    { "<a><b></a></b>", MISMATCHED_TAG, 8 },
+    { "<é></e>", MISMATCHED_TAG, 6 },
+    { "<aé></aé >", 0, 12 },
+    { "<aé></a>", MISMATCHED_TAG, 7 },
+    { "<a></a >", 0, 8 },
+    { "<a></a b>", INVALID_SYNTAX, 7 },
+    { "<a></ a>", INVALID_SYNTAX, 5 },
+    { "<a></>", INVALID_SYNTAX, 5 },
+    { "<a></a/>", INVALID_SYNTAX, 6 },
+    { "<a b='1'></a b='1'>", INVALID_SYNTAX, 13 },    // an end tag that repeats the start tag's attributes
+    { "<a b></a b>", INVALID_SYNTAX, 4 },
+    { "<a><b/ ></a>", INVALID_SYNTAX, 5 },
+    { "<a/ >", INVALID_SYNTAX, 2 },
+    { "<a$/>", INVALID_SYNTAX, 2 },
+    { "<a></a", UNEXPECTED_END, 6 },
+    { "<a></", UNEXPECTED_END, 5 },
+    { "<a/", UNEXPECTED_END, 3 },
+    { "<a></a\n", UNEXPECTED_END, 7 },
+    { "<a></ab", UNEXPECTED_END, 7 },
+
+    // Attributes.
+    { "<a b=\"1\" c = '2'\n\td='\"'/>", 0, 25 },
+    { "<a b='x>y'/>", 0, 12 },
+    { "<a b=\"it's\"/>", 0, 13 },
+    { "<a b=''/>", 0, 9 },
+    { "<a b=']]>'/>", 0, 12 },
+    { "<a b=1/>", INVALID_SYNTAX, 5 },
+    { "<a b/>", INVALID_SYNTAX, 4 },
+    { "<a b =/>", INVALID_SYNTAX, 6 },
+    { "<a b='1'c='2'/>", INVALID_SYNTAX, 8 },
+    { "<a b=\"<\"/>", INVALID_SYNTAX, 6 },
+    { "<a ='1'/>", INVALID_SYNTAX, 3 },
+    { "<a b='1' 2='3'/>", INVALID_SYNTAX, 9 },
+    { "<a b='1", UNEXPECTED_END, 7 },
+    { "<a b='1' ", UNEXPECTED_END, 9 },
+    { "<a b=", UNEXPECTED_END, 5 },
+    { "<a b", UNEXPECTED_END, 4 },
+    { "<a b='1'", UNEXPECTED_END, 8 },
+    { "<a b='1' b='2'/>", DUPLICATE_KEY, 9 },
+    { "<a b='1' c='2' b='3'></a>", DUPLICATE_KEY, 15 },
+    { "<a b='1' B='2' bb='3'/>", 0, 23 },
+    { "<a><b c='1'/><b c='1'/></a>", 0, 27 },
+    { "<a b='c=\"1\"' c='2'/>", 0, 20 },
+    { "<a b='&lt;' b='1'/>", DUPLICATE_KEY, 12 },
+
+    // Texts and references.
+    { "<a>x > y ]] ]>]]&gt;</a>", 0, 24 },
+    { "<a>a]]>b</a>", INVALID_SYNTAX, 4 },
+    { "<a>]]]></a>", INVALID_SYNTAX, 4 },
+    { "<a>]]></a>", INVALID_SYNTAX, 3 },
+    { "<a>&lt;&gt;&amp;&quot;&apos;&#65;&#x41;&#xe9;&#x10FFFF;&#00000000065;</a>", 0, 73 },
+    { "<a>&nbsp;</a>", INVALID_ESCAPE, 3 },
+    { "<a>a & b</a>", INVALID_ESCAPE, 5 },
+    { "<a>&#0;</a>", INVALID_ESCAPE, 3 },
+    { "<a>&#;</a>", INVALID_ESCAPE, 3 },
+    { "<a>&#x;</a>", INVALID_ESCAPE, 3 },
+    { "<a>&#X41;</a>", INVALID_ESCAPE, 3 },
+    { "<a>&;</a>", INVALID_ESCAPE, 3 },
+    { "<a>&LT;</a>", INVALID_ESCAPE, 3 },
+    { "<a>&lt</a>", INVALID_ESCAPE, 3 },
+    { "<a>&#65</a>", INVALID_ESCAPE, 3 },
+    { "<a>&#xD800;</a>", INVALID_ESCAPE, 3 },
+    { "<a>&#xFFFF;</a>", INVALID_ESCAPE, 3 },
+    { "<a>&#x1F;</a>", INVALID_ESCAPE, 3 },
+    { "<a>&#99999999999999999999;</a>", INVALID_ESCAPE, 3 },
+    { "<a>&#4294967361;</a>", INVALID_ESCAPE, 3 },    // 65 after 32 bits overflow
+    { "<a>&", UNEXPECTED_END, 4 },
+    { "<a>&am", UNEXPECTED_END, 6 },
+    { "<a>&#6", UNEXPECTED_END, 6 },
+    { "<a>&#x", UNEXPECTED_END, 6 },
+    { "<a b='&#x110000;'/>", INVALID_ESCAPE, 6 },
+    { "<a b='x&y;'/>", INVALID_ESCAPE, 7 },
+    { "<a b='&quot;&#10;'/>", 0, 20 },
+
+    // Comments, CDATA sections and instructions.
+    { "<a><!-- <b> & ]]> --></a>", 0, 25 },
+    { "<!-- a -- b --><a/>", INVALID_SYNTAX, 7 },
+    { "<!-- a ---><a/>", INVALID_SYNTAX, 7 },
+    { "<!--->x--><a/>", 0, 14 },
+    { "<!--", UNEXPECTED_END, 4 },
+    { "<!-- a --", UNEXPECTED_END, 9 },
+    { "<!-", UNEXPECTED_END, 3 },
+    { "<!- a --><a/>", INVALID_SYNTAX, 0 },
+    { "<a><![CDATA[<b>&c]]]]></a>", 0, 26 },
+    { "<a><![CDATA[]]></a>", 0, 19 },
+    { "<a><![CDATA[x]]</a>", UNEXPECTED_END, 19 },
+    { "<a><![CDATA", UNEXPECTED_END, 11 },
+    { "<a><![cdata[x]]></a>", INVALID_SYNTAX, 3 },
+    { "<a><!b></a>", INVALID_SYNTAX, 3 },
+    { "<a><?p <b> & ?></a>", 0, 19 },
+    { "<a><?p!?></a>", INVALID_SYNTAX, 6 },
+    { "<a><? p?></a>", INVALID_SYNTAX, 5 },
+    { "<?p", UNEXPECTED_END, 3 },
+    { "<?p x?", UNEXPECTED_END, 6 },
+    { "<a><?xml?></a>", INVALID_SYNTAX, 3 },
+    { "<a><?XmL x?></a>", INVALID_SYNTAX, 3 },
+    { "<a><?xml-x?></a>", 0, 16 },
+    { "<?xml-stylesheet href='a'?><a/>", 0, 31 },
+    { "<?xmlé?><a/>", 0, 13 },
+    { "<?xmlé x?><a/>", 0, 15 },
+    { "<?p$?><a/>", INVALID_SYNTAX, 3 },
+
+    // The declaration.
+    { "<?xml version=\"1.0\"?><a/>", 0, 25 },
+    { "<?xml version = '1.0' encoding='utf-8' standalone='yes' ?><a/>", 0, 62 },
+    { "\xEF\xBB\xBF<?xml version='1.0' standalone='no'?><a/>", 0, 44 },
+    { "<?xml version='1.0' encoding='us-ascii'?><a/>", 0, 45 },
+    { "<?xml version=\"1.1\"?><a/>", 0, 25 },
+    { "<?xml version=\"2.0\"?><a/>", INVALID_SYNTAX, 15 },
+    { "<?xml version='1.'?><a/>", INVALID_SYNTAX, 15 },
+    { "<?xml version='1.0a'?><a/>", INVALID_SYNTAX, 15 },
+    { "<?xml version=''?><a/>", INVALID_SYNTAX, 15 },
+    { "<?xml encoding=\"UTF-8\"?><a/>", INVALID_SYNTAX, 6 },
+    { "<?xml?><a/>", INVALID_SYNTAX, 5 },
+    { "<?xml ?><a/>", INVALID_SYNTAX, 6 },
+    { "<?xml version='1.0'><a/>", INVALID_SYNTAX, 19 },
+    { "<?xml version='1.0'encoding='UTF-8'?><a/>", INVALID_SYNTAX, 19 },
+    { "<?xml version='1.0' standalone='yes' encoding='UTF-8'?><a/>", INVALID_SYNTAX, 37 },
+    { "<?xml version='1.0' standalone='maybe'?><a/>", INVALID_SYNTAX, 32 },
+    { "<?xml version='1.0' x='y'?><a/>", INVALID_SYNTAX, 20 },
+    { "<?xml version='1.0' version='1.0'?><a/>", INVALID_SYNTAX, 20 },
+    { "<?xml version='1.0' encoding=''?><a/>", INVALID_SYNTAX, 30 },
+    { "<?xml version='1.0' encoding='-8'?><a/>", INVALID_SYNTAX, 30 },
+    { "<?xml version='1.0' encoding='UTF 8'?><a/>", INVALID_SYNTAX, 30 },
+    { "<?xml version='&#49;.0'?><a/>", INVALID_SYNTAX, 15 },
+    { "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a/>", INVALID_ENCODING, 30 },
+    { "<?xml version='1.0' encoding='UTF-16'?><a/>", INVALID_ENCODING, 30 },
+    { "<?xml version='1.0' encoding='ISO-8859-1'?><a>\xE9</a>", INVALID_ENCODING, 30 },
+    { "<?xml version='1.0' encoding='\xFF'?><a/>", INVALID_ENCODING, 30 },
+    { "<?xml version='1.0' encoding='U\xFF'?><a/>", INVALID_ENCODING, 31 },
+    { "<?xml version='\xFF" "1.0", INVALID_ENCODING, 15 },
+    { "<?xml version='\xC3", INVALID_ENCODING, 15 },
+    { "<?xml version='1.0\x01", INVALID_SYNTAX, 18 },
+    { "<?xml\xFF?><a/>", INVALID_ENCODING, 5 },
+    { "<?xml version='1.0' \xC3", INVALID_ENCODING, 20 },
+    { "<?xml version='1.0'\xEF\xBF\xBF?><a/>", INVALID_SYNTAX, 19 },
+    { " <?xml version=\"1.0\"?><a/>", INVALID_SYNTAX, 1 },
+    { "<a/><?xml version=\"1.0\"?>", INVALID_SYNTAX, 4 },
+    { "<?xml", UNEXPECTED_END, 5 },
+    { "<?xml version='1.0'?", UNEXPECTED_END, 20 },
+    { "<?xml version='1.0'?>", UNEXPECTED_END, 21 },
+    { "<?xml version='1.0\x01'?><a/>", INVALID_SYNTAX, 18 },
+
+    // Document types.
+    { "<!DOCTYPE a><a/>", 0, 16 },
+    { "<!DOCTYPE a ><b/>", 0, 17 },    // which root it names is not checked
+    { "<!DOCTYPE a SYSTEM \"a.dtd\"><a/>", 0, 31 },
+    { "<!DOCTYPE plist PUBLIC \"-//A//DTD 1.0//EN\" 'http://a/b.dtd' [] ><plist/>", 0, 72 },
+    { "<!DOCTYPE a [ <!-- ' ]> --> <?x ]>?> <!ELEMENT a ANY> %p; <!ATTLIST a b CDATA \"]>\"> ] ><a/>", 0, 91 },
+    { "<!DOCTYPE a[<!ENTITY b 'c'>]><a/>", 0, 33 },
+    { "<!DOCTYPE a [<!ENTITY b \"c\">]><a>&b;</a>", INVALID_ESCAPE, 33 },
+    { "<!DOCTYPE a foo><a/>", INVALID_SYNTAX, 12 },
+    { "<!DOCTYPE a PUBLIC \"x\"><a/>", INVALID_SYNTAX, 22 },
+    { "<!DOCTYPE a PUBLIC \"x\"\"y\"><a/>", INVALID_SYNTAX, 22 },
+    { "<!DOCTYPE a SYSTEM><a/>", INVALID_SYNTAX, 18 },
+    { "<!DOCTYPE a SYSTEM x><a/>", INVALID_SYNTAX, 19 },
+    { "<!DOCTYPE><a/>", INVALID_SYNTAX, 9 },
+    { "<!DOCTYPEa><a/>", INVALID_SYNTAX, 9 },
+    { "<!DOCTYPE 1><a/>", INVALID_SYNTAX, 10 },
+    { "<!DOCTYPE a><a/><!DOCTYPE a>", INVALID_SYNTAX, 16 },
+    { "<!DOCTYPE a><!DOCTYPE a><a/>", INVALID_SYNTAX, 12 },
+    { "<a><!DOCTYPE a></a>", INVALID_SYNTAX, 3 },
+    { "<!DOCTYPE a [<!ELEMENT <]><a/>", INVALID_SYNTAX, 23 },
+    { "<!DOCTYPE a [ > ]><a/>", INVALID_SYNTAX, 14 },
+    { "<!DOCTYPE a [] x><a/>", INVALID_SYNTAX, 15 },
+    { "<!DOCTYPE a [<!-- ]><a/>", UNEXPECTED_END, 24 },
+    { "<!DOCTYPE a [<?x ]><a/>", UNEXPECTED_END, 23 },
+    { "<!DOCTYPE a ['", UNEXPECTED_END, 14 },
+    { "<!DOCTYPE a [", UNEXPECTED_END, 13 },
+    { "<!DOCTYPE a", UNEXPECTED_END, 11 },
+    { "<!DOCT", UNEXPECTED_END, 6 },
+    { "<!DOCTYPE a PUB", UNEXPECTED_END, 15 },
+    { "<!DOCTYPE a SYSTEM 'x", UNEXPECTED_END, 21 },
+    { "<!doctype a><a/>", INVALID_SYNTAX, 0 },
+};
+
+/** Every case. */
+Slice<const Case> all() {
+    return CASES;
+}

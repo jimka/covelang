@@ -1,0 +1,575 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::xml's API (docs/std/xml.md): Reader, by its steps and by its helpers. The texts are copied into blocks of
+// their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
+import std::error {
+    Error, DUPLICATE_KEY, INVALID_ENCODING, INVALID_SYNTAX, STD, TOO_DEEP, TOO_MANY, UNEXPECTED_END,
+    WRONG_TYPE
+};
+import std::fmt;
+import std::mem::arena { Arena };
+import std::string { Str, Builder };
+import std::test;
+import std::text::ascii;
+import std::text::utf8 { Utf8 };
+import std::types;
+import std::xml {
+    Kind, Reader, ATTRIBUTE, COMMENT, DOCTYPE, ELEMENT, ELEMENT_END, END, INSTRUCTION, MAX_ATTRIBUTES,
+    MAX_DEPTH, TEXT
+};
+import std::libc::stdlib { free, malloc };
+import std::libc::string as cstring { memcpy };    // `as`, since std::string binds `string`
+import xml::cases { Case, Slice };
+
+enum : size_t {
+    WIDEST = 40,        // the longest text and tail tried near the input's end: past two 16-byte steps
+    ARENA = 1 << 20,    // enough for every text that a test decodes
+};
+
+/** A copy of `text` in a block of its exact size, which the caller frees. */
+static Str exact_copy(Str text) {
+    char *block = malloc(text.len);
+
+    if (text.len > 0) {
+        memcpy(block, text.data, text.len);
+    }
+
+    return (Str){ block, text.len };
+}
+
+/** Frees what exact_copy gave. */
+static void drop(Str copy) {
+    free((void *)(uintptr_t)copy.data);    // through a uintptr_t, since a Str's bytes are const
+}
+
+/** An arena for decoded texts, which the caller releases. */
+static Arena make_arena() {
+    Arena arena, Error e = Arena::reserve(ARENA);
+    test::succeeded(e);
+
+    return arena;
+}
+
+/** Checks a reader's error and its place. */
+static void check_end(const Reader *r, Error e, int32_t code, size_t offset, Str text) {
+    test::checkf(e.is(code, code == 0 ? 0 : STD), "%.*s: got %s", (int)text.len, text.data, e.message());
+    test::checkf(r.offset() == offset, "%.*s: ended at %zu, not %zu", (int)text.len, text.data, r.offset(), offset);
+}
+
+/** Checks what reading all of a text gives, by finish() alone. */
+static void check_text(Str text, int32_t code, size_t offset) {
+    Str copy = exact_copy(text);
+    defer drop(copy);
+    Reader r = Reader::over(copy);
+    check_end(&r, r.finish(), code, offset, text);
+}
+
+[[test]] void every_case_by_steps() {
+    Slice<const Case> all = cases::all();
+
+    for (size_t i = 0; i < all.len; i++) {
+        Str text = exact_copy(all[i].text);
+        defer drop(text);
+        Reader r = Reader::over(text);
+
+        while (r.next() != END) {}
+
+        check_end(&r, r.error(), all[i].code, all[i].offset, all[i].text);
+        test::check(r.next() == END && r.kind == END && r.name == "" && r.raw == "" && !r.escaped && !r.cdata);
+        test::check(!r.attribute() && !r.child(0) && r.skip() == "");    // the end stays the end
+        check_end(&r, r.finish(), all[i].code, all[i].offset, all[i].text);
+    }
+}
+
+/** Checks that is(), text() and append_to() agree on what the reader read last. */
+static void check_decoded(const Reader *r, Arena *arena, Builder *out) {
+    out.clear();
+    r.append_to(out);
+    Str text = r.text(arena);
+    test::equal_text(out.as_str(), text);
+    test::check(r.is(text));
+    test::check(r.escaped || (text.data == r.raw.data && text.len == r.raw.len));
+    test::check(!r.is("no such text"));
+}
+
+[[test]] void every_case_by_attributes() {
+    Slice<const Case> all = cases::all();
+    Arena arena = make_arena();
+    defer arena.release();
+    Builder out = {};
+    defer out.free();
+
+    for (size_t i = 0; i < all.len; i++) {
+        Str text = exact_copy(all[i].text);
+        defer drop(text);
+        Reader r = Reader::over(text);
+
+        for (Kind k = r.next(); k != END; k = r.next()) {
+            test::check(k == r.kind);
+            check_decoded(&r, &arena, &out);
+            test::check(!r.in_namespace("no such name"));
+
+            while (r.attribute()) {
+                test::check(r.kind == ATTRIBUTE);
+                check_decoded(&r, &arena, &out);
+                test::check(!r.in_namespace("no such name"));
+            }
+        }
+
+        check_end(&r, r.finish(), all[i].code, all[i].offset, all[i].text);
+    }
+}
+
+[[test]] void every_case_by_skip() {
+    Slice<const Case> all = cases::all();
+
+    for (size_t i = 0; i < all.len; i++) {
+        Str text = exact_copy(all[i].text);
+        defer drop(text);
+        Reader r = Reader::over(text);
+
+        if (r.child(0)) {
+            Str root = r.skip();
+            test::check(root.len == 0 || (root.starts_with("<") && root.ends_with(">")));
+        }
+
+        check_end(&r, r.finish(), all[i].code, all[i].offset, all[i].text);
+    }
+}
+
+[[test]] void every_case_by_finish() {
+    Slice<const Case> all = cases::all();
+
+    for (size_t i = 0; i < all.len; i++) {
+        check_text(all[i].text, all[i].code, all[i].offset);
+    }
+}
+
+[[test]] void every_truncation_ends_at_the_end() {
+    static const Str SAMPLES[] = {
+        "<?xml version=\"1.0\" encoding='utf-8' standalone=\"no\"?>\n<!-- a -->\n<?go x y?><a b=\"1\" c = '2'>t&amp;"
+        "&#x41;&#65;<b/>]]<!--c--><![CDATA[x<]]><d e='&lt;' >u</d ></a>\n<!--e-->",
+        "<!DOCTYPE plist PUBLIC \"-//A//D 1.0//EN\" 'http://a/b.dtd'><plist version=\"1.0\"><k>v</k></plist>",
+        "<!DOCTYPE a SYSTEM 'x' [ <!-- ' ]> --> <?x ]>?> <!ELEMENT a ANY> <!ATTLIST a b CDATA \"]>\"> ] ><a b=\"1\"></a>",
+        "\xEF\xBB\xBF<é:a xmlns:é='ü' é:b = \"v\"\r\n>ä\r\n&quot;&apos;&gt;<é:b/></é:a \n><?ö ß?>",
+    };
+
+    for (size_t i = 0; i < sizeof(SAMPLES) / sizeof(SAMPLES[0]); i++) {
+        size_t complete = 0;
+
+        for (size_t len = 0; len <= SAMPLES[i].len; len++) {
+            Str text = exact_copy(SAMPLES[i].slice(0, len));
+            defer drop(text);
+            Utf8 valid, bool whole = utf8::validate(text);
+            Reader r = Reader::over(text);
+            Error e = r.finish();
+
+            if (whole && !e.failed()) {
+                complete++;
+                test::check(r.offset() == len && text.find("</") != string::NOT_FOUND);
+            } else {
+                // A byte order mark that is cut is a text cut inside a character too.
+                check_end(&r, e, whole ? UNEXPECTED_END : INVALID_ENCODING, valid.bytes.len, text);
+            }
+        }
+
+        test::check(complete > 0);
+    }
+}
+
+/** Appends an attribute whose name has len bytes: `n`, then `x`s, but for the byte `at`, which is `other`. */
+static void append_attribute(Builder *out, size_t len, size_t at, char other) {
+    out.append_byte(' ');
+
+    for (size_t i = 0; i < len; i++) {
+        out.append_byte(i == at ? other : i == 0 ? 'n' : 'x');
+    }
+
+    out.append("=''");
+}
+
+[[test]] void repeated_attributes_are_found_everywhere() {
+    static const size_t COUNTS[] = { 2, 8, 256 };
+    Builder out = {};
+    defer out.free();
+
+    for (size_t c = 0; c < 3; c++) {
+        for (size_t len = 1; len <= 20; len++) {           // 20: past two words
+            for (size_t tail = 0; tail <= 20; tail++) {    // from where a word cannot be loaded to where it can
+                out.clear();
+                out.append("<a");
+                append_attribute(&out, len, len, '-');
+
+                for (size_t i = 2; i < COUNTS[c]; i++) {
+                    out.append(" m");
+                    out.append_uint(i);
+                    out.append("=\"\"");
+                }
+
+                size_t place = out.len() + 1;
+                append_attribute(&out, len, len, '-');
+                Str text = out.as_str();
+                size_t cut = text.len - 3;    // the text ends right after the name, or up to 20 bytes later
+                out.append("/>                  ");
+                text = out.as_str().slice(0, cut + tail);
+                Str copy = exact_copy(text);
+                defer drop(copy);
+                Reader r = Reader::over(copy);
+                Error e = r.finish();
+
+                if (tail < 3) {    // the value has not ended
+                    check_end(&r, e, UNEXPECTED_END, text.len, text);
+                } else {
+                    check_end(&r, e, DUPLICATE_KEY, place, text);
+                }
+            }
+        }
+    }
+}
+
+[[test]] void names_that_differ_in_one_byte_are_no_repeats() {
+    Builder out = {};
+    defer out.free();
+
+    for (size_t len = 1; len <= 20; len++) {
+        for (size_t at = 0; at < len; at++) {
+            for (size_t tail = 0; tail <= 10; tail++) {
+                out.clear();
+                out.append("<a");
+                append_attribute(&out, len, len, '-');
+                append_attribute(&out, len, at, 'y');
+                append_attribute(&out, len + 1, len, 'z');
+                out.append("/>");
+
+                for (size_t i = 0; i < tail; i++) {
+                    out.append_byte(' ');
+                }
+
+                check_text(out.as_str(), 0, out.len());
+            }
+        }
+    }
+}
+
+[[test]] void attributes_have_a_limit() {
+    Builder out = {};
+    defer out.free();
+    out.append("<a");
+
+    for (size_t i = 0; i < MAX_ATTRIBUTES; i++) {
+        out.append(" n");
+        out.append_uint(i);
+        out.append("='1'");
+    }
+
+    size_t place = out.len() + 1;
+    out.append("/>");
+    check_text(out.as_str(), 0, out.len());
+
+    Builder more = {};
+    defer more.free();
+    more.append(out.as_str().slice(0, place - 1));
+    more.append(" last='1'/>");
+    check_text(more.as_str(), TOO_MANY, place);
+}
+
+[[test]] void nesting_has_a_limit() {
+    Builder out = {};
+    defer out.free();
+
+    for (size_t depth = MAX_DEPTH; depth <= MAX_DEPTH + 1; depth++) {
+        out.clear();
+
+        for (size_t i = 0; i < depth; i++) {
+            out.append("<a>");
+        }
+
+        for (size_t i = 0; i < depth; i++) {
+            out.append("</a>");
+        }
+
+        check_text(out.as_str(), depth > MAX_DEPTH ? TOO_DEEP : 0, depth > MAX_DEPTH ? 3 * MAX_DEPTH : out.len());
+    }
+}
+
+/** What one step must give. */
+struct Step {
+    Kind kind;
+    Str name;
+    Str raw;
+    size_t depth;
+    bool escaped;
+    bool cdata;
+}
+
+[[test]] void steps_fill_the_fields() {
+    static const Step STEPS[] = {
+        { DOCTYPE, "a", "a SYSTEM 'x'", 0, false, false },
+        { COMMENT, "", " c\r", 0, true, false },
+        { ELEMENT, "a", "", 1, false, false },
+        { ATTRIBUTE, "b", "1&lt;", 1, true, false },
+        { ATTRIBUTE, "c", "", 1, false, false },
+        { TEXT, "", "x\t&amp;", 1, true, false },
+        { ELEMENT, "e", "", 2, false, false },
+        { ELEMENT_END, "e", "", 1, false, false },
+        { TEXT, "", "<&]", 1, false, true },
+        { INSTRUCTION, "go", "to  it ", 1, false, false },
+        { INSTRUCTION, "p", "", 1, false, false },
+        { TEXT, "", " ", 1, false, false },
+        { COMMENT, "", "", 1, false, false },
+        { ELEMENT, "f", "", 2, false, false },
+        { TEXT, "", "&#65;", 2, true, false },
+        { ELEMENT_END, "f", "", 1, false, false },
+        { ELEMENT_END, "a", "", 0, false, false },
+        { INSTRUCTION, "q", "r", 0, false, false },
+    };
+    Reader r = Reader::over("<?xml version='1.0'?> <!DOCTYPE a SYSTEM 'x'><!-- c\r-->\n<a b='1&lt;' c=\"\">x\t&amp;<e/>"
+                            "<![CDATA[<&]]]><?go   to  it ?><?p ?> <!----><f>&#65;</f></a > <?q r?>\n");
+
+    for (size_t i = 0; i < sizeof(STEPS) / sizeof(STEPS[0]); i++) {
+        if (STEPS[i].kind == ATTRIBUTE) {
+            test::check(r.attribute());
+        } else {
+            r.next();
+        }
+
+        test::checkf(r.kind == STEPS[i].kind && r.depth == STEPS[i].depth, "step %zu", i);
+        test::equal_text(r.name, STEPS[i].name);
+        test::equal_text(r.raw, STEPS[i].raw);
+        test::checkf(r.escaped == STEPS[i].escaped && r.cdata == STEPS[i].cdata, "step %zu", i);
+    }
+
+    test::check(r.next() == END);
+    test::succeeded(r.finish());
+}
+
+[[test]] void after_the_last_attribute_the_fields_are_the_elements() {
+    Reader r = Reader::over("<a b='&lt;'><c/></a>");
+    test::check(!r.attribute());    // no tag yet
+    r.next();
+    test::check(r.attribute() && r.name == "b" && r.escaped);
+    test::check(!r.attribute() && r.name == "a" && r.raw == "" && !r.escaped && r.kind == ELEMENT && r.depth == 1);
+    test::check(!r.attribute());
+    r.next();
+    test::check(r.name == "c" && !r.attribute() && r.name == "c" && r.kind == ELEMENT && r.depth == 2);
+    test::succeeded(r.finish());
+}
+
+[[test]] void texts_and_values_near_the_end_are_exact() {
+    char text[3 * WIDEST + 32];    // 32: more than the tags take
+
+    for (size_t len = 0; len <= WIDEST; len++) {
+        for (size_t tail = 0; tail <= WIDEST; tail++) {
+            Builder out = Builder::over(text);
+            out.append("<a b='");
+
+            for (size_t i = 0; i < len; i++) {
+                out.append_byte((char)('a' + i % 26));
+            }
+
+            out.append("'>");
+
+            for (size_t i = 0; i < len; i++) {
+                out.append_byte((char)('a' + i % 26));
+            }
+
+            out.append("</a>");
+            size_t end = out.len();
+
+            for (size_t i = 0; i < tail; i++) {
+                out.append_byte(' ');
+            }
+
+            test::succeeded(out.error());
+            Str copy = exact_copy(out.as_str());
+            defer drop(copy);
+            Reader r = Reader::over(copy);
+            r.next();
+            test::check(r.attribute() && r.raw == copy.slice(6, 6 + len));    // 6: the bytes of `<a b='`
+            r.next();
+            test::check(len == 0 ? r.kind == ELEMENT_END : r.raw == copy.slice(end - 4 - len, end - 4));
+            check_end(&r, r.finish(), 0, copy.len, copy);
+        }
+    }
+}
+
+[[test]] void a_loop_over_children_may_be_left_early() {
+    Reader r = Reader::over("<c><s><host>h</host><port>1</port><x/></s>text<s/></c>");
+    size_t outer = 0;
+    size_t inner = 0;
+    test::check(!r.child(1) && r.offset() == 0);    // before the root there is no level 1
+    test::check(r.child(0) && r.name == "c" && r.depth == 1);
+
+    while (r.child(1)) {
+        test::check(r.name == "s" && r.depth == 2);
+        outer++;
+
+        while (r.child(2)) {
+            inner++;
+
+            if (r.name == "port") {
+                break;
+            }
+        }
+    }
+
+    test::equal<size_t>(outer, 2);
+    test::equal<size_t>(inner, 2);
+    test::check(!r.child(1) && !r.child(1) && !r.child(0));
+    test::succeeded(r.finish());
+}
+
+[[test]] void child_goes_on_from_where_next_came_to() {
+    Reader r = Reader::over("<a><b><c><d/></c><c/></b><e/></a>");
+
+    for (int i = 0; i < 4; i++) {
+        r.next();
+    }
+
+    test::check(r.name == "d" && r.depth == 4);
+    test::check(r.child(1) && r.name == "e" && r.depth == 2);
+    test::check(!r.child(2) && r.kind == ELEMENT_END && r.name == "e" && r.depth == 1);
+    test::check(!r.child(1) && r.kind == ELEMENT_END && r.name == "a" && r.depth == 0);
+    test::succeeded(r.finish());
+}
+
+/** Checks take_text on the root of a text. */
+static void check_take_text(Str text, Str wanted, bool view) {
+    Str copy = exact_copy(text);
+    defer drop(copy);
+    Arena arena = make_arena();
+    defer arena.release();
+    Reader r = Reader::over(copy);
+    test::check(r.child(0));
+    Str got = r.take_text(&arena);
+    test::equal_text(got, wanted);
+    test::checkf(got.len == 0 || view == (got.data >= copy.data && got.data < copy.data + copy.len), "%.*s",
+                 (int)text.len, text.data);
+    test::check(r.kind == ELEMENT_END && r.depth == 0);
+    test::succeeded(r.finish());
+}
+
+[[test]] void take_text_joins_the_pieces() {
+    check_take_text("<a>x &lt; <!--c-->y<![CDATA[<&]]>\r\nz</a>", "x < y<&\nz", false);
+    check_take_text("<a>80</a>", "80", true);
+    check_take_text("<a b='1'>80</a>", "80", true);
+    check_take_text("<a/>", "", true);
+    check_take_text("<a></a>", "", true);
+    check_take_text("<a><!--c--><?p?></a>", "", true);
+    check_take_text("<a><!--c-->80<?p?></a>", "80", true);
+    check_take_text("<a><![CDATA[8 & 0]]></a>", "8 & 0", true);
+    check_take_text("<a><![CDATA[]]>80<![CDATA[]]></a>", "80", true);
+    check_take_text("<a><![CDATA[&lt;\r\n]]>&#13;</a>", "&lt;\n\r", false);
+    check_take_text("<a>a<!---->b</a>", "ab", false);
+}
+
+[[test]] void take_text_refuses_an_element() {
+    Arena arena = make_arena();
+    defer arena.release();
+    Reader r = Reader::over("<a>x<b/></a>");
+    test::check(r.child(0) && r.take_text(&arena) == "");
+    check_end(&r, r.finish(), WRONG_TYPE, 4, "an element in a text");
+
+    r = Reader::over("<a>x</a>");
+    test::check(r.take_text(&arena) == "");
+    check_end(&r, r.finish(), WRONG_TYPE, 0, "no element is open");
+
+    r = Reader::over("<a>x");
+    test::check(r.child(0) && r.take_text(&arena) == "");
+    check_end(&r, r.finish(), UNEXPECTED_END, 4, "a text that is cut");
+}
+
+[[test]] void skip_gives_the_whole_element() {
+    Reader r = Reader::over("<c> <s/><t a='1' b='2'><u>x</u></t><v ><w><x/></w>y</v ></c>");
+    test::check(r.skip() == "");    // none is open
+    test::check(r.child(0) && r.child(1) && r.skip() == "<s/>");
+    test::check(r.kind == ELEMENT_END && r.name == "s" && r.depth == 1);
+    test::check(r.child(1) && r.attribute() && r.skip() == "<t a='1' b='2'><u>x</u></t>");
+    test::check(r.child(1) && r.child(2) && r.child(3) && r.skip() == "<x/>");
+    test::check(r.skip() == "<w><x/></w>" && r.skip() == "<v ><w><x/></w>y</v >");
+    test::check(r.skip().ends_with("</c>") && r.depth == 0);
+    test::succeeded(r.finish());
+}
+
+[[test]] void comments_and_instructions_hold_no_references() {
+    Arena arena = make_arena();
+    defer arena.release();
+    Reader r = Reader::over("<!DOCTYPE a [\r\n<!ENTITY b '&#65;'>]><a><!--\r\n&lt;--><?p &lt;\r?><![CDATA[&lt;\r]]></a>");
+    r.next();
+    test::check(r.text(&arena) == "a [\n<!ENTITY b '&#65;'>]");
+    r.next();
+    r.next();
+    test::check(r.text(&arena) == "\n&lt;" && r.is("\n&lt;"));
+    r.next();
+    test::check(r.text(&arena) == "&lt;\n");
+    r.next();
+    test::check(r.text(&arena) == "&lt;\n" && r.cdata);
+    test::succeeded(r.finish());
+}
+
+[[test]] void a_reader_of_utf8_ignores_the_declared_encoding() {
+    Utf8 text, bool ok = utf8::validate("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a/>");
+    test::check(ok);
+    Reader r = Reader::over_utf8(text);
+    check_end(&r, r.finish(), 0, 47, text.bytes);
+
+    text, ok = utf8::validate("<a>\x01</a>");
+    r = Reader::over_utf8(text);
+    check_end(&r, r.finish(), INVALID_SYNTAX, 3, "a forbidden character");
+
+    r = Reader::over((Str){});    // a null pointer
+    check_end(&r, r.finish(), UNEXPECTED_END, 0, "no text");
+}
+
+/** Checks which of the names a, b and none the thing just read is in. */
+static void check_namespace(const Reader *r, Str local, Str uri) {
+    static const Str URIS[] = { "u", "v&w", "", "http://www.w3.org/XML/1998/namespace" };
+    test::equal_text(r.local_name(), local);
+
+    for (size_t i = 0; i < sizeof(URIS) / sizeof(URIS[0]); i++) {
+        test::checkf(r.in_namespace(URIS[i]) == (URIS[i] == uri), "%.*s in '%.*s'", (int)r.name.len, r.name.data,
+                     (int)URIS[i].len, URIS[i].data);
+    }
+}
+
+[[test]] void namespaces_are_looked_up_from_the_inside_out() {
+    Reader r = Reader::over("<a xmlns='u' b='1' p:c='2' xml:lang='en' q:d='3' xmlns:p=\"v&amp;w\"><p:e xmlns:p='u'>"
+                            "<p:f xmlns=''><g/></p:f></p:e>t<p:h/><q:i/></a>");
+    Str none = "undeclared";
+    r.next();
+    check_namespace(&r, "a", "u");    // before its attributes are read
+    test::check(r.attribute() && r.name == "xmlns");
+    test::check(r.attribute());
+    check_namespace(&r, "b", "");
+    test::check(r.attribute());
+    check_namespace(&r, "c", "v&w");
+    test::check(r.attribute());
+    check_namespace(&r, "lang", "http://www.w3.org/XML/1998/namespace");
+    test::check(r.attribute());
+    check_namespace(&r, "d", none);
+    test::check(r.attribute() && !r.attribute());
+    check_namespace(&r, "a", "u");    // and after
+    test::check(r.child(1));
+    check_namespace(&r, "e", "u");
+    test::check(r.child(2));
+    check_namespace(&r, "f", "u");
+    test::check(r.child(3));
+    check_namespace(&r, "g", "");
+    test::check(!r.child(3));
+    check_namespace(&r, "f", "u");    // its end tag
+    test::check(!r.child(2));
+    check_namespace(&r, "e", "u");
+    r.next();
+    test::check(r.kind == TEXT && !r.in_namespace("") && !r.in_namespace("u"));
+    test::check(r.child(1));
+    check_namespace(&r, "h", "v&w");
+    r.next();
+    check_namespace(&r, "h", "v&w");
+    test::check(r.child(1));
+    check_namespace(&r, "i", none);
+    test::check(!r.child(1));
+    check_namespace(&r, "a", "u");
+    test::succeeded(r.finish());
+}
