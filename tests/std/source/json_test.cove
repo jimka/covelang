@@ -2,20 +2,21 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::json's API (docs/std/json.md): Reader, by its steps and by its helpers. The texts are
-// copied into blocks of their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
+// std::json's API (docs/std/json.md): Reader, by its steps and by its helpers, and Writer. The texts
+// are copied into blocks of their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
 import std::error {
-    Error, INVALID_ENCODING, INVALID_SYNTAX, OUT_OF_RANGE, STD, TOO_DEEP, UNEXPECTED_END, WRONG_TYPE
+    Error, INVALID_ENCODING, INVALID_SYNTAX, OUT_OF_MEMORY, OUT_OF_RANGE, STD, TOO_DEEP, UNEXPECTED_END, WRONG_TYPE
 };
 import std::json {
-    Kind, Reader, END, KEY, OBJECT, OBJECT_END, ARRAY, ARRAY_END, STRING, NUMBER, BOOLEAN, NULL_VALUE
+    Kind, Reader, Writer, END, KEY, OBJECT, OBJECT_END, ARRAY, ARRAY_END, STRING, NUMBER, BOOLEAN, NULL_VALUE
 };
+import std::mem;
 import std::mem::arena { Arena };
 import std::string { Str, Builder };
 import std::test;
 import std::text::utf8;
 import std::types;
-import std::libc::math { signbit };
+import std::libc::math { signbit, NAN, INFINITY };
 import std::libc::stdlib { free, malloc, strtod };
 import std::libc::string as cstring { memcpy };    // `as`, since std::string binds `string`
 import json::cases { Case, Slice };
@@ -611,4 +612,398 @@ static void check_number(Str text, int64_t i, int32_t int_code, uint64_t u, int3
     utf8::Utf8 unset = {};
     r = Reader::over_utf8(unset);
     check_end(&r, r.finish(), UNEXPECTED_END, 0, "null");
+}
+
+/** Writes `{"a":[1,true,null],"b":{}}`, and the writer's pieces after each call to `sink` when that is not null. */
+static void write_sample(Writer *w, Builder *out, Builder *sink) {
+    for (int step = 0; step < 10; step++) {
+        switch (step) {
+        case 0:
+            w.begin_object();
+            break;
+        case 1:
+            w.key("a");
+            break;
+        case 2:
+            w.begin_array();
+            break;
+        case 3:
+            w.write_int(1);
+            break;
+        case 4:
+            w.write_bool(true);
+            break;
+        case 5:
+            w.write_null();
+            break;
+        case 6:
+            w.end_array();
+            break;
+        case 7:
+            w.key("b");
+            break;
+        case 8:
+            w.begin_object();
+            w.end_object();
+            break;
+        default:
+            w.end_object();
+            break;
+        }
+
+        if (sink != nullptr) {
+            sink.append(out.as_str());
+            out.clear();
+        }
+    }
+}
+
+static const Str COMPACT = "{\"a\":[1,true,null],\"b\":{}}";
+static const Str INDENTED = "{\n  \"a\": [\n    1,\n    true,\n    null\n  ],\n  \"b\": {}\n}";
+
+[[test]] void writes_compact_and_indented() {
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    write_sample(&w, &out, nullptr);
+    test::succeeded(w.finish());
+    test::equal_text(out.as_str(), COMPACT);
+
+    out.clear();
+    w = Writer::over(&out, .indent = 2);
+    write_sample(&w, &out, nullptr);
+    test::succeeded(w.finish());
+    test::equal_text(out.as_str(), INDENTED);
+}
+
+[[test]] void the_builder_may_be_emptied_between_calls() {
+    Builder out = {};
+    defer out.free();
+    Builder all = {};
+    defer all.free();
+    Writer w = Writer::over(&out, .indent = 2);
+    write_sample(&w, &out, &all);
+    test::succeeded(w.finish());
+    test::equal_text(all.as_str(), INDENTED);
+}
+
+[[test]] void writes_each_type() {
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    w.begin_array();
+    w.write_int(INT64_MIN);
+    w.write_uint(UINT64_MAX);
+    w.write_double(100.0);
+    w.write_double(0.1);
+    w.write_double(-0.0);
+    w.write_float(0.1f);
+    w.write_bool(false);
+    w.write_str("a/é");
+    w.write_raw("[1, 2]");
+    w.write_str("");
+    w.end_array();
+    test::succeeded(w.finish());
+
+    test::equal_text(out.as_str(),
+                     "[-9223372036854775808,18446744073709551615,100,0.1,-0,0.1,false,\"a/é\",[1, 2],\"\"]");
+}
+
+[[test]] void writes_the_escapes_of_the_rules() {
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    w.write_str("\" \\ \b \f \n \r \t \x01 \x1f \x7f /");
+    test::succeeded(w.finish());
+    test::equal_text(out.as_str(), "\"\\\" \\\\ \\b \\f \\n \\r \\t \\u0001 \\u001f \x7f /\"");
+}
+
+/** Writes `text` as a value and as a key, and checks that both read back as it. */
+static void check_round_trip(Str text) {
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    w.begin_object();
+    w.key(text);
+    w.write_str(text);
+    w.end_object();
+    test::succeeded(w.finish());
+
+    Arena arena, Error e = Arena::reserve(1 << 16);    // 64 KiB: more than the texts take
+    defer arena.release();
+    test::succeeded(e);
+    Reader r = Reader::over(out.as_str());
+    r.enter_object();
+    test::check(r.key());
+    test::equal_text(r.text(&arena), text);
+    test::equal_text(r.take_text(&arena), text);
+    test::check(!r.key());
+    test::succeeded(r.finish());
+}
+
+[[test]] void each_ascii_byte_reads_back() {
+    char all[128];
+
+    for (int c = 0; c < 128; c++) {
+        all[c] = (char)c;
+        check_round_trip((Str){ &all[c], 1 });
+    }
+
+    check_round_trip((Str){ all, sizeof(all) });
+}
+
+// A control character, whose escape is the longest, at each place of each length, for every step and tail of the loop.
+[[test]] void an_escape_at_each_place_reads_back() {
+    char text[WIDEST];
+
+    for (size_t len = 0; len <= WIDEST; len++) {
+        for (size_t at = 0; at <= len; at++) {    // at `len`, no escape
+            for (size_t i = 0; i < len; i++) {
+                text[i] = i == at ? "\"\\\x01"[len % 3] : (char)('a' + i % 26);    // 26: the letters
+            }
+
+            check_round_trip((Str){ text, len });
+        }
+    }
+}
+
+[[test]] void a_fixed_buffer_fills_to_its_last_byte() {
+    char buf[128];    // more than the texts and their terminators take
+
+    for (uint32_t indent = 0; indent <= 2; indent += 2) {
+        Str whole = indent == 0 ? COMPACT : INDENTED;
+
+        for (size_t size = 1; size <= whole.len + 1; size++) {    // 1: Builder::over's terminator
+            Builder out = Builder::over((Slice<char>){ buf, size }, &mem::failing);
+            Writer w = Writer::over(&out, indent);
+            write_sample(&w, &out, nullptr);
+            Error e = w.finish();
+            bool fits = size == whole.len + 1;
+            test::check(fits ? !e.failed() : e.is(OUT_OF_MEMORY, STD));
+            test::check(fits ? out.as_str() == whole : whole.starts_with(out.as_str()));
+        }
+    }
+
+    // The same with an escape, where the first estimate of the size does not fit.
+    for (size_t size = 1; size <= 10; size++) {    // 10: the text's 9 bytes and the terminator
+        Builder out = Builder::over((Slice<char>){ buf, size }, &mem::failing);
+        Writer w = Writer::over(&out);
+        w.write_str("a\x01");
+        test::check(size == 10 ? !w.finish().failed() : w.finish().is(OUT_OF_MEMORY, STD));
+        test::equal_text(out.as_str(), size == 10 ? "\"a\\u0001\"" : "");
+    }
+}
+
+// The builder's own text, escaped into the room after it: exactly as much room as that takes, which is less than the
+// most it could, and in both layouts.
+[[test]] void writes_a_text_of_its_own_builder_that_need_not_grow() {
+    static const Str text = "a \"b\" of 24 bytes or so\n";
+
+    for (uint32_t indent = 0; indent <= 2; indent += 2) {
+        Builder out = {};
+        defer out.free();
+        out.append(text);
+        out.reserve(text.len + 128);    // 128: more than it takes escaped, and less than six bytes for each
+        Writer w = Writer::over(&out, indent);
+        w.begin_array();
+        w.write_str(out.as_str().slice(0, text.len));
+        w.write_raw(out.as_str().slice(2, 5));    // the text's `"b"`
+        w.end_array();
+        test::succeeded(w.finish());
+        test::equal_text(out.as_str().slice(0, text.len), text);
+
+        Reader r = Reader::over(out.as_str().slice_from(text.len));
+        Builder decoded = {};
+        defer decoded.free();
+        r.enter_array();
+        test::check(r.item() && r.next() == STRING);
+        r.append_to(&decoded);
+        test::equal_text(decoded.as_str(), text);
+        test::check(r.item() && r.next() == STRING && r.is("b"));
+        test::succeeded(r.finish());
+    }
+}
+
+/** Checks that a write failed with `code`, and what stands before it; then frees the builder. */
+static void check_failed_write(Writer *w, Builder *out, int32_t code, Str written) {
+    test::check(w.finish().is(code, STD));
+    test::equal_text(out.as_str(), written);
+    out.free();
+}
+
+[[test]] void what_json_cannot_hold_fails_the_builder() {
+    static const double none[] = { NAN, INFINITY, -INFINITY };
+
+    for (size_t i = 0; i < 3; i++) {
+        Builder out = {};
+        Writer w = Writer::over(&out);
+        w.write_double(none[i]);
+        check_failed_write(&w, &out, OUT_OF_RANGE, "");
+        Builder narrow = {};
+        w = Writer::over(&narrow);
+        w.write_float((float)none[i]);
+        check_failed_write(&w, &narrow, OUT_OF_RANGE, "");
+    }
+
+    Builder text = {};
+    Writer w = Writer::over(&text);
+    w.write_str("eight ok \377");
+    check_failed_write(&w, &text, INVALID_ENCODING, "");
+
+    Builder object = {};
+    w = Writer::over(&object);
+    w.begin_object();
+    w.key("\200");
+    w.write_int(1);
+    w.end_object();
+    check_failed_write(&w, &object, INVALID_ENCODING, "{");    // what came after the failure wrote nothing
+}
+
+[[test]] void writes_to_the_deepest_level() {
+    for (size_t levels = json::MAX_DEPTH; levels <= json::MAX_DEPTH + 1; levels++) {
+        Builder out = {};
+        defer out.free();
+        Writer w = Writer::over(&out);
+
+        // Objects and arrays in a period that no word of 64 bits repeats, so that a wrong bit of a level is an assert.
+        for (size_t i = 0; i < levels; i++) {
+            if (i % 3 == 0) {
+                w.begin_object();
+                w.key("k");
+            } else {
+                w.begin_array();
+            }
+        }
+
+        w.write_null();
+
+        for (size_t i = levels; i-- > 0;) {
+            if (i % 3 == 0) {
+                w.end_object();
+            } else {
+                w.end_array();
+            }
+        }
+
+        if (levels == json::MAX_DEPTH) {
+            test::succeeded(w.finish());
+            Reader r = Reader::over(out.as_str());
+            test::succeeded(r.finish());
+        } else {
+            test::check(w.finish().is(TOO_DEEP, STD));
+        }
+    }
+}
+
+/** Starts a writer in the state that a misuse test needs, and skips the test in a build without asserts. */
+static Writer writer_with_asserts(Builder *out) {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    return Writer::over(out);
+}
+
+[[test]] void a_value_without_a_key_is_refused() {
+    Builder out = {};
+    Writer w = writer_with_asserts(&out);
+    w.begin_object();
+    test::expect_abort("a value needs a key in an object, and a document has one value");
+    w.write_int(1);
+}
+
+[[test]] void a_string_without_a_key_is_refused() {
+    Builder out = {};
+    Writer w = writer_with_asserts(&out);
+    w.begin_object();
+    test::expect_abort("a value needs a key in an object, and a document has one value");
+    w.write_str("x");
+}
+
+[[test]] void a_second_value_at_the_top_is_refused() {
+    Builder out = {};
+    Writer w = writer_with_asserts(&out);
+    w.write_int(1);
+    test::expect_abort("a value needs a key in an object, and a document has one value");
+    w.write_int(2);
+}
+
+[[test]] void a_key_in_an_array_is_refused() {
+    Builder out = {};
+    Writer w = writer_with_asserts(&out);
+    w.begin_array();
+    test::expect_abort("a key belongs in an object, and a value must follow it");
+    w.key("x");
+}
+
+[[test]] void an_end_that_does_not_match_is_refused() {
+    Builder out = {};
+    Writer w = writer_with_asserts(&out);
+    w.begin_array();
+    test::expect_abort("end_object() closes an object, and its last key needs a value");
+    w.end_object();
+}
+
+[[test]] void an_end_of_nothing_is_refused() {
+    Builder out = {};
+    Writer w = writer_with_asserts(&out);
+    test::expect_abort("end_array() closes an array");
+    w.end_array();
+}
+
+[[test]] void finish_with_something_open_is_refused() {
+    Builder out = {};
+    Writer w = writer_with_asserts(&out);
+    w.begin_array();
+    test::expect_abort("an object or array is still open");
+    (void)w.finish();
+}
+
+[[test]] void a_text_of_a_builder_that_must_grow_is_refused() {
+    Builder out = {};
+    Writer w = writer_with_asserts(&out);
+    w.write_raw("\"some text to fill the first block of the builder\"");
+    Writer next = Writer::over(&out);
+    test::expect_abort("the text lies in the builder's memory, which this write changes");
+    next.write_str(out.as_str());
+}
+
+// Nothing may grow the builder before the test, a line break neither.
+[[test]] void a_text_that_a_line_break_moves_is_refused() {
+    Builder out = {};
+    Writer w = Writer::over(&out, .indent = 2);
+    (void)writer_with_asserts(&out);
+    w.begin_array();
+    out.append("some text to fill the first block of the builder");
+
+    while (out.len() < out.capacity()) {
+        out.append_byte('.');
+    }
+
+    test::expect_abort("the text lies in the builder's memory, which this write changes");
+    w.write_str(out.as_str());
+}
+
+[[test]] void a_raw_text_of_a_builder_that_must_grow_is_refused() {
+    Builder out = {};
+    Writer w = writer_with_asserts(&out);
+    w.begin_array();
+    out.append("some text to fill the first block of the builder");
+
+    while (out.len() < out.capacity()) {
+        out.append_byte('.');
+    }
+
+    test::expect_abort("the text lies in the builder's memory, which this write changes");
+    w.write_raw(out.as_str());
+}
+
+// Its length is measured, then writing changes the bytes that were measured.
+[[test]] void a_text_in_the_room_of_the_builder_is_refused() {
+    static char buf[40];
+    memcpy(buf + 8, "\"\"\"\"\"\"\"\"\"\"", 10);
+    Builder out = Builder::over(buf, &mem::failing);
+    Writer w = writer_with_asserts(&out);
+    test::expect_abort("the text lies in the builder's memory, which this write changes");
+    w.write_str((Str){ buf + 8, 10 });
 }

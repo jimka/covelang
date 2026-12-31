@@ -28,15 +28,17 @@
 // std::json::tree knows the grammar too, in a loop of its own, since a tree over this reader measured 1.2 to 1.7 times
 // slower (docs/rationale/json.md). tests/std/source/json/tree_test.cove compares the two on every change of one byte.
 import std::error { Error };
+import std::fmt;
 import std::json::scan;
 import std::json::stop;
+import std::json::stop::portable;
 import std::libc::assert;
-import std::libc::math { isinf };
+import std::libc::math { isfinite, isinf };
 import std::libc::string as cstring { memcpy, memset };    // `as`, since std::string binds `string`
 import std::mem::arena { Arena };
 import std::string { Str, Builder };
 import std::text::utf8 { Utf8 };
-import std::types { size_t, int32_t, int64_t, uint32_t, uint64_t, INT64_MAX };
+import std::types { size_t, int32_t, int64_t, uint32_t, uint64_t, uintptr_t, INT64_MAX };
 
 // Importers get the types of the API: Error, those of texts and where they are decoded, and the number types.
 export { Str, Utf8, Error, Arena, Builder, size_t, int64_t, uint32_t, uint64_t };
@@ -1577,5 +1579,925 @@ impl Reader {
         while (self.next() != END) {}
 
         return self._error;
+    }
+}
+
+/**
+ * How many bytes a text takes inside a JSON string.
+ *
+ * Parameters:
+ * - `text`: the text.
+ *
+ * Returns:
+ * - `size_t`: its bytes with each escape at its full length, without quotes.
+ *
+ * Cost:
+ * O(n) in `text`'s bytes: a few compares and adds each, which the C compiler does many at a time.
+ */
+static size_t escaped_length(Str text) {
+    size_t len = text.len;
+
+    for (size_t i = 0; i < text.len; i++) {
+        char c = text.data[i];
+        bool control = (unsigned char)c < ' ';
+        bool short_control = c == '\b' || c == '\t' || c == '\n' || c == '\f' || c == '\r';
+        // A backslash and a letter add one byte, and `\u001f` adds five.
+        len += (size_t)(c == '"' || c == '\\' || short_control) + (size_t)(control && !short_control) * 5;
+    }
+
+    return len;
+}
+
+/**
+ * Writes the escape of one byte.
+ *
+ * Parameters:
+ * - `out`: where it goes, at most 6 bytes.
+ * - `c`: a quote, a backslash or a control character.
+ *
+ * Returns:
+ * - `char *`: the byte after the escape.
+ *
+ * Cost:
+ * A compare, a load and two stores, or six for a control character without a letter of its own.
+ */
+[[gnu::noinline]] static char *write_escape(char *out, char c) {
+    // The letter after the backslash for each control character, `u` where it has none of its own.
+    static const char LETTERS[] = "uuuuuuuubtnufruuuuuuuuuuuuuuuuuu";
+    static const char HEX_DIGITS[] = "0123456789abcdef";
+    char letter = (unsigned char)c < ' ' ? LETTERS[(unsigned char)c] : c;
+    out[0] = '\\';
+    out[1] = letter;
+
+    if (letter != 'u') {
+        return out + 2;
+    }
+
+    memcpy(out + 2, "00", 2);             // no byte here is above 0x1F, so two digits are 0
+    out[4] = HEX_DIGITS[c >> 4 & 0xF];    // then the high four bits and the low four
+    out[5] = HEX_DIGITS[c & 0xF];
+
+    return out + 6;
+}
+
+/**
+ * Writes a text as a JSON string, with its quotes.
+ *
+ * Parameters:
+ * - `out`: where it goes, with room for `escaped_length(text) + 2` bytes.
+ * - `text`: the text.
+ *
+ * Returns:
+ * - `char *`: the byte after the closing quote.
+ *
+ * Cost:
+ * O(n) in `text`'s bytes: a load, a store and a `stop::first_stop` per 16; for the last 15, two of each with a
+ * `portable::_stops`, or with an escape or at most 3 bytes, a compare and a store each; per escape, a `write_escape`.
+ */
+static inline char *write_quoted(char *out, Str text) {
+    const char *p = text.data;
+    size_t left = text.len;
+    *out++ = '"';
+
+    while (left >= 16) {    // 16: the bytes first_stop reads
+        // The whole block, though only its plain start counts: the bytes left take at least as much room again.
+        memcpy(out, p, 16);
+        size_t plain = stop::first_stop(p);
+        out += plain;
+        p += plain;
+        left -= plain;
+
+        if (plain != 16) {
+            out = write_escape(out, *p);
+            p++;
+            left--;
+        }
+    }
+
+    if (left >= 8) {    // the first 8 and the last 8 of the bytes left, which may overlap
+        uint64_t first = fmt::_read_eight(p);
+        uint64_t last = fmt::_read_eight(p + left - 8);
+
+        if ((portable::_stops(first) | portable::_stops(last)) == 0) {
+            memcpy(out, &first, 8);
+            memcpy(out + left - 8, &last, 8);
+            out += left;
+            left = 0;
+        }
+    } else if (left >= 4) {    // and the same with 4 bytes, tested as one word
+        uint32_t first;
+        uint32_t last;
+        memcpy(&first, p, 4);
+        memcpy(&last, p + left - 4, 4);
+
+        if (portable::_stops((uint64_t)first << 32 | last) == 0) {
+            memcpy(out, &first, 4);
+            memcpy(out + left - 4, &last, 4);
+            out += left;
+            left = 0;
+        }
+    }
+
+    for (; left > 0; left--) {
+        char c = *p++;
+
+        if (c == '"' || c == '\\' || (unsigned char)c < ' ') {
+            out = write_escape(out, c);
+        } else {
+            *out++ = c;
+        }
+    }
+
+    *out = '"';
+
+    return out + 1;
+}
+
+/**
+ * Whether a text is UTF-8.
+ *
+ * Parameters:
+ * - `text`: the text.
+ *
+ * Returns:
+ * - `bool`: whether it is.
+ *
+ * Cost:
+ * O(n) in `text`'s bytes: a load and an or per 8, and a `utf8::validate` for a text with a byte outside ASCII.
+ */
+static inline bool is_utf8(Str text) {
+    uint64_t seen = 0;
+    size_t i = 0;
+
+    for (; text.len - i >= 8; i += 8) {    // 8: the bytes _read_eight reads
+        seen |= fmt::_read_eight(text.data + i);
+    }
+
+    for (; i < text.len; i++) {
+        seen |= (unsigned char)text.data[i];
+    }
+
+    if ((seen & 0x8080808080808080) == 0) {    // the top bit of each byte: only ASCII
+        return true;
+    }
+
+    _, bool valid = utf8::validate(text);
+
+    return valid;
+}
+
+/**
+ * A writer of one JSON document into a `string::Builder`. It writes the commas, colons, quotes and line breaks, and
+ * escapes texts. Each object and array is opened by a `begin_` function and closed by the `end_` function of its kind,
+ * and in an object each value follows a `key`. A call in a wrong order is a mistake and fails an `assert`.
+ *
+ * It writes nothing after a failure, which the builder keeps and `finish()` returns. The writer holds no memory and no
+ * place in the builder, so between two calls a program may write the builder's text to a file and `clear()` it. As for
+ * `Builder::append`, a text that a call is given may lie in that builder's own text only when the builder needs no
+ * growth, which `reserve` can ensure, and never in the room after it.
+ *
+ * Example:
+ * ```cove
+ * import std::json { Writer };
+ * import std::libc::assert;
+ * import std::string { Builder };
+ *
+ * Builder text = {};
+ * defer text.free();
+ * Writer w = Writer::over(&text);
+ * w.begin_object();
+ * w.key("sizes");
+ * w.begin_array();
+ * w.write_int(80);
+ * w.write_double(2.5);
+ * w.end_array();
+ * w.end_object();
+ * json::Error e = w.finish();
+ *
+ * assert(!e.failed());
+ * assert(text.as_str() == "{\"sizes\":[80,2.5]}");
+ * ```
+ */
+struct Writer {
+    Builder *_out;                        // where the text goes
+    uint32_t _indent;                     // the spaces per level, 0 for one line without spaces
+    uint32_t _depth;                      // the open objects and arrays
+    bool _comma;                          // whether something was written at this level, so that a comma comes next
+    bool _after_key;                      // whether a key was written last, so that its value comes next
+    uint64_t _objects[MAX_DEPTH / 64];    // a bit per open level, 1 for an object; only the asserts read it
+}
+
+impl Writer {
+    /**
+     * A writer into a builder, which the program keeps and frees. Several documents may follow each other in one
+     * builder, each by a writer of its own.
+     *
+     * Parameters:
+     * - `out`: the builder, whose text the writer appends to; it must outlive the writer.
+     * - `indent`: the spaces per level, for one member or item per line; 0, the default, for one line without any.
+     *
+     * Returns:
+     * - `Self`: a writer with nothing written.
+     *
+     * Cost:
+     * Stores of the writer's fields, 88 bytes.
+     *
+     * Example:
+     * ```cove
+     * import std::json { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text, .indent = 2);
+     * w.begin_object();
+     * w.key("port");
+     * w.write_int(80);
+     * w.end_object();
+     *
+     * assert(text.as_str() == "{\n  \"port\": 80\n}");
+     * ```
+     */
+    static inline Self over(Builder *out, uint32_t indent = 0) {
+        return (Self){ ._out = out, ._indent = indent };
+    }
+
+    /**
+     * Whether the innermost open level is an object, for the asserts.
+     *
+     * Returns:
+     * - `bool`: true in an object, false in an array and outside both.
+     *
+     * Cost:
+     * A compare, a load and two shifts.
+     */
+    bool _in_object() const {
+        uint32_t level = self._depth - 1;    // wraps outside both, which the compare then rejects
+
+        return level < MAX_DEPTH && (self._objects[level / 64] >> level % 64 & 1) != 0;    // 64: the bits of a word
+    }
+
+    /**
+     * Whether a value may be written now, for the asserts: after a key in an object, anywhere in an array, and once
+     * outside both. Levels past `MAX_DEPTH`, where the builder has failed, allow everything.
+     *
+     * Returns:
+     * - `bool`: whether it may.
+     *
+     * Cost:
+     * What `_in_object` costs, and two compares.
+     */
+    bool _takes_value() const {
+        return self._depth > MAX_DEPTH || (self._depth == 0 ? !self._comma : self._in_object() == self._after_key);
+    }
+
+    /**
+     * The bytes before a key or value: none after a key, else a comma after another item and an indented line's start.
+     *
+     * Returns:
+     * - `size_t`: how many, for `_put_before`.
+     *
+     * Cost:
+     * Three compares, and a multiply when lines are asked for.
+     */
+    inline size_t _size_before() const {
+        bool line = self._indent != 0 && self._depth != 0 && !self._after_key;
+
+        return (size_t)self._comma + (line ? 1 + (size_t)self._indent * self._depth : 0);
+    }
+
+    /**
+     * Writes the comma, the line break and the indent that come before a key, a value or a closing bracket.
+     *
+     * Parameters:
+     * - `out`: where they go, with room for `size` bytes, and for one when it is 0.
+     * - `size`: the bytes, 0 for nothing.
+     * - `comma`: whether the first is a comma. What is left of `size` after it is a line break and its indent.
+     *
+     * Returns:
+     * - `char *`: the byte after them.
+     *
+     * Cost:
+     * A store, an add and a compare; for a line, a `memset` and a store.
+     */
+    [[discardable]] static inline char *_put_before(char *out, size_t size, bool comma) {
+        *out = ',';    // what follows takes its place when there is no comma
+        char *line = out + comma;
+        size -= comma;
+
+        if (size != 0) {
+            memset(line, ' ', size);
+            *line = '\n';
+        }
+
+        return line + size;
+    }
+
+    /**
+     * Appends what `_put_before` writes.
+     *
+     * Parameters:
+     * - `size`: its size, not 0.
+     * - `comma`: its comma.
+     *
+     * Cost:
+     * A `Builder::spare` and a `_put_before`.
+     */
+    [[gnu::noinline]] void _break_line(size_t size, bool comma) {
+        char *out = self._out.spare(size);
+
+        if (out != nullptr) {
+            Self::_put_before(out, size, comma);
+            self._out.commit(size);
+        }
+    }
+
+    /**
+     * Writes what comes before a value.
+     *
+     * Cost:
+     * What `_size_before` costs, two stores, and a `Builder::append_byte` or a `_break_line`; an `assert` of the order.
+     */
+    inline void _before_value() {
+        assert(self._takes_value() && "a value needs a key in an object, and a document has one value");
+        size_t size = self._size_before();
+
+        if (size == 1) {    // a comma, since a line has an indent
+            self._out.append_byte(',');
+        } else if (size != 0) {
+            self._break_line(size, self._comma);
+        }
+
+        self._comma = true;
+        self._after_key = false;
+    }
+
+    /**
+     * Whether a write leaves a text's bytes as they are, for the asserts: they lie outside the builder's memory, or in
+     * what it holds already while it need not grow.
+     *
+     * Parameters:
+     * - `text`: the text.
+     * - `size`: the bytes that the write makes room for.
+     *
+     * Returns:
+     * - `bool`: whether it does.
+     *
+     * Cost:
+     * Six loads and a few adds and compares.
+     */
+    bool _may_read(Str text, size_t size) const {
+        const Builder *out = self._out;
+        size_t at = (uintptr_t)text.data - (uintptr_t)out.as_str().data;    // past the capacity for one before it
+
+        return text.len == 0 || at >= out.capacity() ||
+               (at + text.len <= out.len() && size <= out.capacity() - out.len());
+    }
+
+    /**
+     * Writes a text as a JSON string after what comes before it, or on a failure nothing. It makes room for all of that
+     * at once, so that nothing grows the builder between the `assert` and the reading of the text.
+     *
+     * Parameters:
+     * - `text`: the text, valid UTF-8.
+     * - `key`: whether it is a key, which a colon follows.
+     *
+     * Cost:
+     * What `_size_before`, `_put_before` and `write_quoted` cost; an `escaped_length` when room is short.
+     */
+    void _quote(Str text, bool key) {
+        Builder *out = self._out;
+        size_t before = self._size_before();
+        bool comma = self._comma;
+        self._comma = !key;
+        self._after_key = key;
+
+        // 2: the quotes; then the colon and its space.
+        size_t around = before + 2 + (size_t)key + (size_t)(key && self._indent != 0);
+        size_t size = 6 * text.len + around;    // the most that escapes take, `\u001f` for each byte
+
+        if (out.capacity() - out.len() < size) {
+            size = escaped_length(text) + around;    // exactly, so that a fixed buffer fills to its last byte
+        }
+
+        assert(self._may_read(text, size) && "the text lies in the builder's memory, which this write changes");
+
+        char *start = out.spare(size);
+
+        if (start == nullptr) {
+            return;
+        }
+
+        [[inline]] char *p = Self::_put_before(start, before, comma);
+        [[inline]] p = write_quoted(p, text);
+
+        if (key) {
+            *p++ = ':';
+
+            if (self._indent != 0) {
+                *p++ = ' ';
+            }
+        }
+
+        out.commit((size_t)(p - start));
+    }
+
+    /**
+     * Opens an object or array.
+     *
+     * Parameters:
+     * - `object`: whether it is an object.
+     *
+     * Cost:
+     * What `_before_value` costs, a `Builder::append_byte` and a few bit operations and stores.
+     */
+    inline void _begin(bool object) {
+        self._before_value();
+
+        if (self._depth < MAX_DEPTH) {
+            uint64_t bit = (uint64_t)1 << self._depth % 64;    // 64: the bits of a word
+            uint64_t word = self._objects[self._depth / 64];
+            self._objects[self._depth / 64] = object ? word | bit : word & ~bit;
+        } else {
+            self._out.fail(error::from_std(error::TOO_DEEP));
+        }
+
+        self._out.append_byte(object ? '{' : '[');
+        self._depth++;
+        self._comma = false;
+    }
+
+    /**
+     * Closes an object or array.
+     *
+     * Parameters:
+     * - `bracket`: its closing bracket.
+     *
+     * Cost:
+     * Two compares, two stores, a `Builder::append_byte` and at most a `_break_line`.
+     */
+    inline void _end(char bracket) {
+        self._depth--;
+
+        if (self._comma && self._indent != 0) {
+            self._break_line(1 + (size_t)self._indent * self._depth, false);
+        }
+
+        self._out.append_byte(bracket);
+        self._comma = true;
+    }
+
+    /**
+     * Starts an object. Its members follow, a `key` and a value each, then `end_object`. A level past `MAX_DEPTH` fails
+     * the builder with `TOO_DEEP`.
+     *
+     * Cost:
+     * At most two appends to the builder.
+     *
+     * Example:
+     * ```cove
+     * import std::json { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.begin_object();
+     * w.key("empty");
+     * w.begin_object();
+     * w.end_object();
+     * w.end_object();
+     *
+     * assert(text.as_str() == "{\"empty\":{}}");
+     * ```
+     */
+    void begin_object() {
+        self._begin(true);
+    }
+
+    /**
+     * Ends the object that was started last and is still open, which debug builds assert.
+     *
+     * Cost:
+     * At most two appends to the builder.
+     *
+     * Example:
+     * ```cove
+     * import std::json { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.begin_object();
+     * w.end_object();
+     *
+     * assert(text.as_str() == "{}");
+     * ```
+     */
+    void end_object() {
+        assert((self._depth > MAX_DEPTH || self._in_object()) && !self._after_key &&
+               "end_object() closes an object, and its last key needs a value");
+
+        self._end('}');
+    }
+
+    /**
+     * Starts an array. Its items follow, then `end_array`. A level past `MAX_DEPTH` fails the builder with `TOO_DEEP`.
+     *
+     * Cost:
+     * At most two appends to the builder.
+     *
+     * Example:
+     * ```cove
+     * import std::json { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.begin_array();
+     *
+     * for (int i = 1; i <= 3; i++) {
+     *     w.write_int(i * i);
+     * }
+     *
+     * w.end_array();
+     *
+     * assert(text.as_str() == "[1,4,9]");
+     * ```
+     */
+    void begin_array() {
+        self._begin(false);
+    }
+
+    /**
+     * Ends the array that was started last and is still open, which debug builds assert.
+     *
+     * Cost:
+     * At most two appends to the builder.
+     *
+     * Example:
+     * ```cove
+     * import std::json { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text, .indent = 4);
+     * w.begin_array();
+     * w.end_array();
+     *
+     * assert(text.as_str() == "[]");    // on one line, since it is empty
+     * ```
+     */
+    void end_array() {
+        assert((self._depth > MAX_DEPTH || (self._depth > 0 && !self._in_object())) && "end_array() closes an array");
+        self._end(']');
+    }
+
+    /**
+     * `key` for a name that is known to be UTF-8.
+     *
+     * Parameters:
+     * - `name`: the key.
+     *
+     * Cost:
+     * What `key` costs, without its check.
+     */
+    void _key_unchecked(Str name) {
+        assert((self._depth > MAX_DEPTH || (self._in_object() && !self._after_key)) &&
+               "a key belongs in an object, and a value must follow it");
+
+        self._quote(name, true);
+    }
+
+    /**
+     * Writes a member's key, whose value comes next, in an object, which debug builds assert. A repeat is not found.
+     *
+     * Parameters:
+     * - `name`: the key; one that is not UTF-8 fails the builder with `INVALID_ENCODING`.
+     *
+     * Cost:
+     * What `write_str` costs.
+     *
+     * Example:
+     * ```cove
+     * import std::json { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.begin_object();
+     * w.key("on");
+     * w.write_bool(true);
+     * w.key("off");
+     * w.write_bool(false);
+     * w.end_object();
+     *
+     * assert(text.as_str() == "{\"on\":true,\"off\":false}");
+     * ```
+     */
+    void key(Str name) {
+        if (!is_utf8(name)) {
+            self._out.fail(error::from_std(error::INVALID_ENCODING));
+        }
+
+        self._key_unchecked(name);
+    }
+
+    /**
+     * `write_str` for a text that is known to be UTF-8.
+     *
+     * Parameters:
+     * - `text`: the text.
+     *
+     * Cost:
+     * What `write_str` costs, without its check.
+     */
+    void _write_str_unchecked(Str text) {
+        assert(self._takes_value() && "a value needs a key in an object, and a document has one value");
+        self._quote(text, false);
+    }
+
+    /**
+     * Writes a string. Only what JSON demands is escaped: a quote, a backslash and the control characters below 0x20,
+     * so `/` and `é` stay as they are.
+     *
+     * Parameters:
+     * - `text`: the text, which may hold zero bytes; one that is not UTF-8 fails the builder with `INVALID_ENCODING`.
+     *
+     * Cost:
+     * O(n) in `text`'s bytes: a copy, 16 a step, and a test for bytes outside ASCII, 8 a step; for a text with such
+     * bytes, a `utf8::validate`.
+     *
+     * Example:
+     * ```cove
+     * import std::json { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.write_str("a \"café\"\n");
+     *
+     * assert(text.as_str() == "\"a \\\"café\\\"\\n\"");
+     * ```
+     */
+    void write_str(Str text) {
+        if (!is_utf8(text)) {
+            self._out.fail(error::from_std(error::INVALID_ENCODING));
+        }
+
+        self._write_str_unchecked(text);
+    }
+
+    /**
+     * Writes a signed integer.
+     *
+     * Parameters:
+     * - `value`: the integer. A reader that holds numbers as doubles, as JavaScript does, rounds one beyond 2^53.
+     *
+     * Cost:
+     * A `Builder::append_int`, and at most one more append to the builder.
+     *
+     * Example:
+     * ```cove
+     * import std::json { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.write_int(-40);
+     *
+     * assert(text.as_str() == "-40");
+     * ```
+     */
+    void write_int(int64_t value) {
+        self._before_value();
+        self._out.append_int(value);
+    }
+
+    /**
+     * Writes an unsigned integer.
+     *
+     * Parameters:
+     * - `value`: the integer. A reader that holds numbers as doubles, as JavaScript does, rounds one beyond 2^53.
+     *
+     * Cost:
+     * A `Builder::append_uint`, and at most one more append to the builder.
+     *
+     * Example:
+     * ```cove
+     * import std::json { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     * import std::types { UINT64_MAX };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.write_uint(UINT64_MAX);
+     *
+     * assert(text.as_str() == "18446744073709551615");
+     * ```
+     */
+    void write_uint(uint64_t value) {
+        self._before_value();
+        self._out.append_uint(value);
+    }
+
+    /**
+     * Writes a `double`, as the shortest number that reads back as the same one, so 100.0 is `100`.
+     *
+     * Parameters:
+     * - `value`: the number; an infinity or a NaN, which JSON cannot hold, fails the builder with `OUT_OF_RANGE`.
+     *
+     * Cost:
+     * A `Builder::append_double`, a compare, and at most one more append to the builder.
+     *
+     * Example:
+     * ```cove
+     * import std::json { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.write_double(0.1);
+     *
+     * assert(text.as_str() == "0.1");
+     * ```
+     */
+    void write_double(double value) {
+        if (!isfinite(value)) {
+            self._out.fail(error::from_std(error::OUT_OF_RANGE));
+        }
+
+        self._before_value();
+        self._out.append_double(value);
+    }
+
+    /**
+     * Writes a `float`, as the shortest number that reads back as the same `float`. `write_double` of the same value
+     * would write the digits of the `double` that it converts to.
+     *
+     * Parameters:
+     * - `value`: the number; an infinity or a NaN, which JSON cannot hold, fails the builder with `OUT_OF_RANGE`.
+     *
+     * Cost:
+     * A `Builder::append_float`, a compare, and at most one more append to the builder.
+     *
+     * Example:
+     * ```cove
+     * import std::json { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.write_float(0.1f);
+     *
+     * assert(text.as_str() == "0.1");    // write_double would write 0.10000000149011612
+     * ```
+     */
+    void write_float(float value) {
+        if (!isfinite(value)) {
+            self._out.fail(error::from_std(error::OUT_OF_RANGE));
+        }
+
+        self._before_value();
+        self._out.append_float(value);
+    }
+
+    /**
+     * Writes `true` or `false`.
+     *
+     * Parameters:
+     * - `value`: which.
+     *
+     * Cost:
+     * At most two appends to the builder.
+     *
+     * Example:
+     * ```cove
+     * import std::json { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.write_bool(1 < 2);
+     *
+     * assert(text.as_str() == "true");
+     * ```
+     */
+    void write_bool(bool value) {
+        self._before_value();
+        self._out.append(value ? "true" : "false");
+    }
+
+    /**
+     * Writes `null`.
+     *
+     * Cost:
+     * At most two appends to the builder.
+     *
+     * Example:
+     * ```cove
+     * import std::json { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.write_null();
+     *
+     * assert(text.as_str() == "null");
+     * ```
+     */
+    void write_null() {
+        self._before_value();
+        self._out.append("null");
+    }
+
+    /**
+     * Writes a value that is JSON already, such as what `Reader::skip` gave, as it is.
+     *
+     * Parameters:
+     * - `json`: the value's text, which is not checked: one that is no JSON makes the document invalid.
+     *
+     * Cost:
+     * A `Builder::append`, and at most one more append to the builder.
+     *
+     * Example:
+     * ```cove
+     * import std::json { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.begin_object();
+     * w.key("price");
+     * w.write_raw("19.90");    // the digits as a customer wrote them, which a double would shorten
+     * w.end_object();
+     *
+     * assert(text.as_str() == "{\"price\":19.90}");
+     * ```
+     */
+    void write_raw(Str json) {
+        assert(self._may_read(json, self._size_before() + json.len) &&
+               "the text lies in the builder's memory, which this write changes");
+
+        self._before_value();
+        self._out.append(json);
+    }
+
+    /**
+     * Ends the document, and gives the builder's first failure. Debug builds assert that nothing is left open.
+     *
+     * Returns:
+     * - `Error`: `INVALID_ENCODING`, `OUT_OF_RANGE` or `TOO_DEEP` for a value that JSON cannot hold, `OUT_OF_MEMORY`
+     *   when the builder could not grow, any failure that the builder kept before, or success.
+     *
+     * Cost:
+     * A load, and an `assert`.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::json { Writer };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder text = {};
+     * defer text.free();
+     * Writer w = Writer::over(&text);
+     * w.write_double(__builtin_inf());
+     * json::Error e = w.finish();
+     *
+     * assert(e.is(error::OUT_OF_RANGE, error::STD));
+     * ```
+     */
+    Error finish() {
+        assert(self._depth == 0 && "an object or array is still open");
+
+        return self._out.error();
     }
 }
