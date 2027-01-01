@@ -59,7 +59,7 @@ enum Gx : typeof(((Box<Late> *)nullptr).v + 0) { GX = 1 }
 enum Late { LATE = 3000000000 }
 COVE
 check() {
-    "$COVE" check "$@" 2>&1 | grep -E ': (error|warning):' || true
+    "$COVE" check --no-warn-missing-docs "$@" 2>&1 | grep -E ': (error|warning):' || true
 }
 converts() {
     echo "source/main.cove:$1: error: argument 1 of 'take_int' has type '$2', and its [[exact]] parameter of type \

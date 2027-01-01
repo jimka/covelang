@@ -44,6 +44,17 @@ The code between the braces is the function's **body**. `return` ends the functi
 
 `print_row` calls `to_fahrenheit`, and `main` calls `print_row` three times. The functions of a file may come in any order.
 
+## Saying what a function does
+
+A comment from `/**` to `*/`, right above a function, is its **doc comment**. It tells a reader what the function does:
+
+```cove
+/** Converts a temperature from Celsius to Fahrenheit. */
+double to_fahrenheit(double celsius) {
+```
+
+If you use VS Code, it shows this text when you point at the function's name. It also marks each function without a doc comment with a warning, except `main`. The programs in this book leave the comments out to stay short, and they run all the same.
+
 Three details of the numbers:
 
 - `print_row(0)` gives a whole number where a `double` is wanted. Cove converts it for you.

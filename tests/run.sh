@@ -610,7 +610,8 @@ check_error() {
 }
 
 # A program of tests/diagnostics: `cove emit` must print exactly the diagnostic lines of its expected.txt, and
-# `cove check` the same. $1 is its directory.
+# `cove check` the same, without the warnings at functions without a doc comment, which it alone gives
+# (tests/project/test_missing_docs.sh). $1 is its directory.
 check_diagnostic() {
     local dir=$1 flags status actual should_fail
     flags=$(cat "$dir/flags" 2>/dev/null)
@@ -623,7 +624,7 @@ check_diagnostic() {
     grep -q ': error: ' "$dir/expected.txt" && should_fail=1
 
     # `cove check` prints no C, so what printing finds is found another way (settle_macro_calls).
-    "$COVE" check "$dir/main.cove" $flags >/dev/null 2>"$work/checked"
+    "$COVE" check --no-warn-missing-docs "$dir/main.cove" $flags >/dev/null 2>"$work/checked"
 
     if [ "$actual" == "$(cat "$dir/expected.txt")" ] && [ $((status != 0)) -eq $should_fail ] &&
         [ $status -lt $FIRST_SIGNAL_STATUS ] && cmp -s "$work/stderr" "$work/checked"; then
@@ -740,7 +741,7 @@ check_doc() {
         if [[ $path == *_test.cove ]]; then
             rm -rf "$work/doc-project" && mkdir -p "$work/doc-project/source" && cp -r "$tree/." "$work/doc-project/source"
             printf '[project]\nname = "doc"\n' >"$work/doc-project/cove.project"
-            (cd "$work/doc-project" && "$COVE" check --tests -Werror) </dev/null >/dev/null 2>"$work/stderr"
+            (cd "$work/doc-project" && "$COVE" check --tests -Werror --no-warn-missing-docs) </dev/null >/dev/null 2>"$work/stderr"
         elif grep -q '^int main(' "$file"; then
             "$COVE" build "$file" --root "$tree" -d "$work/doc-c" -o "$work/doc-exe" -Werror "${STRICT_C[@]}" </dev/null >/dev/null 2>"$work/stderr"
         else

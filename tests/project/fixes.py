@@ -162,7 +162,7 @@ def write(path, text):
 def check(text, *options, **env):
     """The diagnostics of `text` as main.cove, each `(line, fixes)`, a fix `(title, edits)`, and the whole stderr."""
     write("main.cove", text)
-    run = subprocess.run([COVE, "check", *options, "main.cove"], capture_output=True, text=True,
+    run = subprocess.run([COVE, "check", "--no-warn-missing-docs", *options, "main.cove"], capture_output=True, text=True,
                          env={**os.environ, **env})
     found = []
 

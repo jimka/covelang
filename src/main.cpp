@@ -44,6 +44,7 @@
 #include "sema/check.h"
 #include "sema/collect.h"
 #include "sema/extract.h"
+#include "sema/fixes.h"
 #include "sema/index.h"
 #include "sema/module_names.h"
 #include "sema/names.h"
@@ -175,6 +176,7 @@ struct Options {
     bool warnings_as_errors = false;
     bool warn_c_names = false;
     bool warn_unused_imports = false;
+    bool no_warn_missing_docs = false;
     bool release = false;
     bool no_debug_info = false;
     int jobs = 0;
@@ -320,6 +322,8 @@ constexpr auto OPTIONS = std::to_array<Option>({
     {"--warn-unused-imports", "", "emit check build run test query", OptionMode::Any, "",
      set_flag<&Options::warn_unused_imports>,
      "warn at each import, list entry or { * } the source's modules do not use"},
+    {"--no-warn-missing-docs", "", "check", OptionMode::Any, "", set_flag<&Options::no_warn_missing_docs>,
+     "check: no warnings at the functions of the source's modules without a doc comment"},
     {"-j", "N", "build run test", OptionMode::Any, "",
      [](Options &opts, const std::string &text) { set_number("'-j' needs a positive number", text, opts.jobs); },
      "compile N C files at once in a build, run or test (default: one per core)"},
@@ -730,9 +734,10 @@ rlimit deepen_stack() {
  * parse the file-scope expressions and the bodies, resolve and type-check every module, asking
  * libclang a Cove enum's underlying type when it is first needed, report the names resolution could not place, asking
  * libclang about those no header declares, print the C and write it into `c_dir`, which settles the names in macro
- * calls' arguments, then find the unused imports for the warning or the index that asks. Each stage runs only if the
- * previous one succeeded, except that `check_only` goes on past function bodies with a syntax error, and that a name's
- * finding stops only the printing.
+ * calls' arguments, then find the unused imports for the warning or the index that asks, and in `cove check` warn at the
+ * functions without a doc comment. Each stage runs only if the previous one succeeded, except that `check_only` goes on past
+ * function bodies with a syntax error, that a name's finding stops only the printing, and that the warnings at
+ * functions need only the resolved names.
  *
  * @param opts - the command line, of which these change what runs:
  * `check` goes on past syntax errors in function bodies, and writes no C;
@@ -827,6 +832,11 @@ bool generate_c(cove::Program &program, const Options &opts, const cove::CcComma
 
     for (size_t i = 0; program.warn_unused_imports && i < unused.size(); i++) {
         cove::warning(unused[i].loc, cove::unused_import_message(unused[i]) + " (warn_unused_imports)");
+    }
+
+    // A missing doc comment is one whatever errors the check found, so the warnings stay while the user types.
+    if (program.warn_missing_docs && resolved) {
+        cove::warn_missing_docs(program);
     }
 
     // -Werror makes those warnings errors.
@@ -1331,6 +1341,9 @@ bool generate_program(const Options &opts, const cove::Project &project, BuildTa
     // Either the command line or the project turns the warnings on; nothing turns the project's off.
     program.warn_c_names = opts.warn_c_names || project.warn_c_names;
     program.warn_unused_imports = opts.warn_unused_imports || project.warn_unused_imports;
+
+    // `cove check` alone warns at these, unless the command line or the project turns the warnings off.
+    program.warn_missing_docs = opts.command == "check" && project.warn_missing_docs && !opts.no_warn_missing_docs;
 
     // Only a project has test files (spec 7.8).
     program.project_build = opts.entry.empty();

@@ -420,7 +420,7 @@ int f(Color c) {
 rewrite|source/main.cove|47|58|Add the missing cases\t92\t92\t    case BLUE:\\n        break;\\n
 ```
 
-There is also one for each declaration of a module or a trait, and each function of an inherent impl, that has no doc comment and can take one above it ([Adding a doc comment](../editors/refactoring.md#adding-a-doc-comment)). It is placed on the declaration's name, and its edit inserts the comment's layout. In the file above, `f` has this one:
+There is also one for each declaration of a module or a trait, and each function of an inherent impl, that has no doc comment and can take one above it ([Adding a doc comment](../editors/refactoring.md#adding-a-doc-comment)). It is placed on the declaration's name, and its edit inserts the comment's layout. A function that [`warn_missing_docs`](projects.md#coveproject) warns at has one only with those warnings off, since the warning has the same edit as a [fix](#fixes). With them off, `f` in the file above has this one:
 
 ```text
 rewrite|source/main.cove|30|31|Add a doc comment\t26\t26\t/**\\n *\\n *\\n * Parameters:\\n * - `c`:\\n *\\n * Returns:\\n * - `int`:\\n */\\n

@@ -33,7 +33,7 @@ int main() {
 }
 COVE
 check() {
-    "$COVE" check 2>&1 | grep -E ': (error|warning|note):' || true
+    "$COVE" check --no-warn-missing-docs 2>&1 | grep -E ': (error|warning|note):' || true
 }
 caches() {
     stamps "$(header_cache)" | grep '\.answers '

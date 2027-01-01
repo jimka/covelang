@@ -119,7 +119,7 @@ def unescaped(field):
 def rewrites(text, wanted=CASES, name=None):
     """The edits of each `rewrite` line of `text` titled `wanted` and offered at `name`, if given."""
     write("main.cove", text)
-    run = subprocess.run([COVE, "check", "--index", "main.cove"], capture_output=True, text=True, check=True)
+    run = subprocess.run([COVE, "check", "--index", "--no-warn-missing-docs", "main.cove"], capture_output=True, text=True, check=True)
     assert not run.stderr, run.stderr
     found = []
 
@@ -242,10 +242,25 @@ os.makedirs("tested/source")
 write("tested/cove.project", '[project]\nname = "tested"\n')
 write("tested/source/a_test.cove", "import std::bench;\nimport std::test;\n\n[[test]] void adds() {\n    test::check(true);\n}\n\n"
       "[[bench]] void runs(bench::Bench *b) {\n    b.run(1);\n}\n\nstatic int helps() {\n    return 1;\n}\n")
-run = subprocess.run([COVE, "check", "--tests", "--index"], capture_output=True, text=True, cwd="tested")
+run = subprocess.run([COVE, "check", "--tests", "--index", "--no-warn-missing-docs"], capture_output=True, text=True, cwd="tested")
 # Its helper alone has a line, and std, outside the source root, none.
 offered = [line[1] for line in rows(run.stdout) if line[0] == "rewrite"]
 assert offered == ["source/a_test.cove"], (offered, run.stderr)
+
+# A function's warning has the edits as its fix, which its `rewrite` line then does not repeat; a
+# type keeps its `rewrite` line, a function whose layout cannot be written warns without a fix, and a test has neither.
+write("tested/source/b_test.cove", "struct Kept {\n    int a;\n}\n\nint unnamed(int);\n")
+run = subprocess.run([COVE, "check", "--tests", "--index"], capture_output=True, text=True, cwd="tested")
+said = [line for line in run.stderr.splitlines() if "warning: " in line or line.startswith("fix\t")]
+at = open("tested/source/a_test.cove").read().index("static int helps")
+warned = [line.split("warning: ")[1] for line in said if "warning: " in line]
+assert sorted(warned) == [f"'{name}' has no doc comment (warn_missing_docs)" for name in ("helps", "unnamed")], said
+fixed, = (unescaped(line) for line in said if line.startswith("fix\t"))
+assert fixed == f"fix\t{DOC}\t{at}\t{at}\t" + layout(returns=["int"]), fixed
+assert said.index(next(line for line in said if "'helps'" in line)) + 1 == said.index(
+    next(line for line in said if line.startswith("fix\t"))), said
+offered = [line[1] for line in rows(run.stdout) if line[0] == "rewrite"]
+assert offered == ["source/b_test.cove"], offered
 
 # The layout is the one the API reference's generator checks, once it has its texts and a cost.
 lines = [line[2:].strip() for line in layout(["s", "...args"], ["int", "const Str *"], types=["T"]).splitlines()[1:-1]]

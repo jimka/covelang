@@ -130,7 +130,7 @@ fails "source/main.cove:4:30: error: '[a:b]' needs 'import rows;' (spec 7.14)" "
 sed -i '1a import rows;' source/main.cove
 fails "source/main.cove:5:30: error: '[a:b]' needs 'import std::slice;' (spec 7.14)" "$COVE" build
 sed -i '2a import std::slice;' source/main.cove
-warnings=$("$COVE" check 2>&1)
+warnings=$("$COVE" check --no-warn-missing-docs 2>&1)
 [ -z "$warnings" ]
 "$COVE" run
 

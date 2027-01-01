@@ -179,7 +179,8 @@ std::string apply_key(const std::string &section, const std::string &key, const 
                                            {"profile.release.asserts", &project.release.asserts},
                                            {"profile.release.debug_info", &project.release.debug_info},
                                            {"build.warn_c_names", &project.warn_c_names},
-                                           {"build.warn_unused_imports", &project.warn_unused_imports}};
+                                           {"build.warn_unused_imports", &project.warn_unused_imports},
+                                           {"build.warn_missing_docs", &project.warn_missing_docs}};
 
     std::string package = package_name(section);
 

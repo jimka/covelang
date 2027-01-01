@@ -119,6 +119,13 @@ void offer_impl(const Program &program, const Module &module, const Loc &loc, co
                 const std::vector<const SemType *> &trait_args);
 
 /**
+ * Warn at each function of the source root's modules without a doc comment, with the fix that adds one without its
+ * texts (docs/build/projects.md, warn_missing_docs): methods and traits' functions too, but not `main`, a test or
+ * benchmark, nor a trait impl's function, which has the trait's.
+ */
+void warn_missing_docs(const Program &program);
+
+/**
  * Write `module`'s `rewrite` lines, those of its section (docs/build/editor-index.md): edits an editor offers where no
  * error stands.
  */

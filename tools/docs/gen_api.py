@@ -229,7 +229,7 @@ def run_check(cove: str, cwd: str, *args: str) -> str:
         GenError: with cove's diagnostics, and the signal that ended cove if one did, when the check fails.
     """
     env = dict(os.environ, COVE_HOME=str(LIB))
-    run = subprocess.run([cove, "check", "--index", *args], cwd=cwd, env=env, capture_output=True, text=True)
+    run = subprocess.run([cove, "check", "--index", "--no-warn-missing-docs", *args], cwd=cwd, env=env, capture_output=True, text=True)
 
     if run.returncode != 0:
         ended = f"\ncove ended by signal {-run.returncode}" if run.returncode < 0 else ""
