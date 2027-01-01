@@ -20,6 +20,17 @@ User decisions, 2027-01-01, on `plans/implemented/fmt-split-and-blank-lines.md`:
 - No blank line is added next to preprocessor lines, or lines that `#if` skips.
 - A `goto` label gets its own line, as `case` does.
 
+User decisions, 2027-01-01, on `plans/implemented/sort-imports.md`:
+
+- The order of module imports stops having a meaning ([c-headers.md](c-headers.md)).
+- Sorted imports are five sections with one blank line between them: `std` modules, `ext` modules, other modules, `import c` lines, export lines. Each is in order, except that `import c` lines keep the order they were written in. The names inside `{ }` are sorted too.
+- `cove fmt --sort-imports` is opt-in. Formatting never sorts by default.
+- The order is alphanumerical: uppercase before lowercase, and a run of digits by its value, as in `A`, `B`, `a`, `b`, `int8_t`, `int16_t`.
+- A `/* */` comment belongs to the group of imports below it, a `//` comment to the adjacent line. The style decides, not the number of lines.
+- `lib/` is sorted in a commit of its own; `tests/` is left alone.
+
+The editor's commands are in [editor-support.md](editor-support.md), and what goes with a removed import in [unused-imports.md](unused-imports.md).
+
 ## Plan choices
 
 Not the user's; open to change (cove-fmt, 2026-12-18). The user approved the plan seeing the first five.
@@ -49,6 +60,18 @@ Plan choices of fmt-split-and-blank-lines, 2027-01-01:
 - `[[doc(abs)]]; int z = 0; // c`, in which both the doc statement and `z` have the comment, leaves it to the doc statement; `z` loses it.
 - A blank line asked for above an item goes above the comment lines directly over it. None is asked for above the first item of a block or after a label, or above a `case` or `default` label.
 - `tools/style_check.py` keeps its nine rules, as `fmt/std` reads only what a build for the host reads.
+
+Plan choices of sort-imports, 2027-01-01:
+
+- `--only-imports` stops after the import pre-pass, so it works where the code does not parse; of the two options the last one given wins.
+- Export lines come in the order modules, C headers, lists. Lists are not merged, and no list is broken or joined.
+- A list with a comment before the line's `;` keeps its order, as Cove cannot tell whether the comment is about one name or several.
+- A heading goes to the top of the section that holds the line below it. A `//` comment with a blank line or a heading below it is a heading too, and keeps that blank line.
+- The comments above the first import that may be about the file stay: the one that starts the file, every `//` and every `/** */`, with what stands above them. Another first import gets a blank line below them.
+- A `/* */` comment before an import on its source line is that import's, also after another import's `;`, as `cove fmt` splits such a line before the comment.
+- End-of-line comments do not line up across the end of the import section, also in plain `cove fmt`, so that no option moves a comment that another wrote.
+- The modules of an import cycle follow the order of names too, where they followed their bytes.
+- The sorted section is laid out by the `Formatter` like any other lines.
 
 ## Known gaps
 

@@ -6,6 +6,8 @@ One VS Code extension with no dependencies, packaged as a local `.vsix`; debuggi
 
 Editor support (user decisions, 2026-11-26): one VS Code extension with no dependencies (no npm at run or build time) holding the language definition, a generated standalone TextMate grammar (semantic colours later, from the editor index, met since the editor-accuracy-index plan, 2026-12-01: the grammar colours only what it can tell without resolving names, and every other name has its semantic colour or none), breakpoints in `.cove` files for cpptools and CodeLLDB, a problem matcher, gdb and LLDB printers for std types and a gdb frame decorator for Cove names; debugging through `#line` with existing debuggers, no debug adapter and no DWARF rewriting; not published, only packaged as a local `.vsix`, with the name `cove` and publisher `covelang` (id `covelang.cove`) kept as placeholders; a saved file of a library (a project without `source/main.cove`) checks the test build, and a library that has nothing to check degrades quietly, documented rather than detected.
 
+Organize Imports and Sort Imports (user decisions, 2027-01-01, `plans/implemented/sort-imports.md`): sorting is an editor command. Organize Imports removes unused imports and sorts, and replaces the action "Remove all unused imports"; Sort Imports only sorts. When the program has errors, Organize Imports still sorts and removes nothing.
+
 ## Plan choices
 
 Plan choices, not the user's: `editors/vscode/` and `tools/vscode/`, the grammar generated from the lexer's `KEYWORDS` and committed with a `make test` check, packaging with Python's `zipfile`, `extensionKind` workspace, check on save and 300 ms after an edit, with `--tests` for a test file and each check replacing its build's diagnostics (per build since the editor-index-gaps plan, 2026-11-29), a failure without a located diagnostic shown once per target until a check succeeds or fails otherwise, the scripts added through debug configuration providers only while the extension is active, printers for `Str`, `String`, `List`, `SmallList` and `Error`.
@@ -15,6 +17,8 @@ From the editor-accuracy-debugger plan (2026-12-01), not the user's: the debugge
 From the editor-accuracy plan (2026-12-01), not the user's: a status bar item of the active document's index, `$(history) Cove: earlier index` while a check keeps an earlier one, naming the body that does not parse or saying that the check stopped before name resolution, `$(warning) Cove: incomplete index` when the build has no earlier one, and `$(circle-slash) Cove: not in any build` for a file under `source/` that no build loads, each opening the Problems view; each file shows every build's diagnostics, each once (editor-index.md).
 
 From the diagnostic-fixes plan (2026-12-24), not the user's: one provider, `fixes.js`, offers every fix cove prints ([Diagnostics](diagnostics.md)), with no code per message, preferred when it is its diagnostic's only one, and only while the document is the text the check read; of a diagnostic both builds report, the last check's is shown, whose fixes are the newest.
+
+From the sort-imports plan (2027-01-01), not the user's: both actions are always offered and run cove only when chosen, as `cove fmt --print FILE --only-imports --unsaved` on the editor's text, with one edit; their kinds are `source.organizeImports` and `source.sortImports`, neither below the other, so that Shift+Alt+O finds one action; the quick fix of one import does not sort.
 
 ## Known gaps
 

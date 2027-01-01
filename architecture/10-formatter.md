@@ -1,6 +1,6 @@
 # 10. Formatter
 
-**Formatter** (`src/format/`): `format_program` picks the modules a run formats, in a project those under the source root and with `--libraries` the others, else the entry, and `format_module` gives each one's text, or an error, through a `Formatter`.
+**Formatter** (`src/format/`): `format_program` picks the modules a run formats, in a project those under the source root and with `--libraries` the others, else the entry, and `format_module` gives each one's text, or an error, through a `Formatter`, and sorts its imports when `FormatRequest::imports` says so.
 
 ## Pieces and token marks
 
@@ -20,7 +20,7 @@ An added `{` goes on the body's head line. An added `}` waits in `_closes` for t
 
 ## Comments
 
-`place_comment` keeps comments' text. A comment at the end of a line stays after its token (`OutLine::comment`), and `align_comments` lines up those of consecutive lines, four columns past the longest code, unless that passes 120 columns. Comments after it on the line move with it.
+`place_comment` keeps comments' text. A comment at the end of a line stays after its token (`OutLine::comment`), and `align_comments` lines up those of consecutive lines, four columns past the longest code, unless that passes 120 columns, but not across the end of the import section (`_code`), where the sort may put a blank line or move a line away. Comments after it on the line move with it.
 
 Such a comment goes on the output line of the declaration it documents. The parser marks the last token of each signature that the index looks for a comment at (`TokenMark::signature_end`, [stage 2](2-parser.md)), and `end_signature` keeps in `Documented`, for the line of the file at hand, the output line of the signature whose item starts first, as `Indexer::docs` chooses. Without one the comment goes on the last line, unless that line ends a signature (`OutLine::signs`), which only happens when a `{` or `{}` joined it: then it goes on a line of its own, with a blank line below it (`blank_above`), and documents nothing. A second comment for one line, after an `else` that joined, does the same.
 
@@ -29,6 +29,10 @@ A comment before a token that starts a line starts that line. A line of comments
 ## Blank lines
 
 `OutLine::blank` is a blank line above a line. `blank_above` keeps the file's, except at the start and after a block's `{`. The others need no look ahead, as they are set on lines already written. When an item ends, `end_item` knows whether it is over several lines, and `ask_blank` puts a blank line above it and the comment lines over it; `start_item` puts one below it, and between the last import and the first export line. A `return` asks for one above its item. `Frame::first` is the line above which none is asked for, the first of its block or after its last label, and none is asked for next to a raw line.
+
+## Sorting imports
+
+`sort_imports` works on a file's text, the formatted one or, for `--only-imports`, the file's own. It scans the import section, takes `sorted_imports` of it ([stage 1](1-import-pre-pass.md)), and lays that out with a `Formatter` over a `Module` that holds only those lines. Such a module needs no token marks, as each of its lines stands alone already. Then it puts the text above and below back, with one blank line before the code. Its own check compares the section's tokens and comments before and after, in any order (`parts_of`, which `reads_same` uses too).
 
 ## Checking and writing the result
 

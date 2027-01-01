@@ -259,5 +259,6 @@ A write that fails is an error with status 1, `cannot write '<path>': <reason>`,
 
 ## `cove fmt`
 
-- `cove fmt` (`Options::format`, a `FormatRequest` of `--check`, `--print` and `--libraries`; `check_mode_options` rejects `--check` with `--print`, and `--unsaved` without `--print`) loads, in a project, every module of `source/` (`load_source_root`, [stage 1](1-import-pre-pass.md)), keeping its files' list (`find_test_files`), with `is_test_file` set by `is_test_module`, and runs `generate_c`, which for `fmt` skips `collect_tests` and, after the bodies, sets `Program::formatted` when no error was reported and calls `format_program` ([stage 10](10-formatter.md));
-- `run_program` adds `nothing is formatted: cove fmt needs a program that parses` when it is not set.
+- `cove fmt` (`Options::format`, a `FormatRequest` of `--check`, `--print`, `--sort-imports`, `--only-imports` and `--libraries`; `check_mode_options` rejects `--check` with `--print`, and `--unsaved` without `--print`) loads, in a project, every module of `source/` (`load_source_root`, [stage 1](1-import-pre-pass.md)), keeping its files' list (`find_test_files`), with `is_test_file` set by `is_test_module`, and runs `generate_c`, which for `fmt` skips `collect_tests` and, after the bodies, sets `Program::formatted` when no error was reported and calls `format_program` ([stage 10](10-formatter.md));
+- with `--only-imports` (`ImportOrder::Only`), `generate_program` calls `format_program` once the modules are loaded, before anything below the imports is read;
+- `run_program` adds `nothing is formatted: cove fmt needs a program that parses` when it is not set, or the note of `--only-imports`.
