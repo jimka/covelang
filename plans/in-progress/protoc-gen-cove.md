@@ -416,3 +416,25 @@ All of it is testable without a person looking.
 [^enum-bug]: `struct Order { slice::Slice<Colour> colours; }` followed by `enum Colour : int32_t { RED, }` gives the C
     error "enumeration previously declared with nonfixed underlying type". The generic struct's copy names the enum
     before its definition.
+
+---
+
+## Implementation Notes
+
+What differs from the plan, and why:
+
+- **The keywords are compared with `src/lex/lexer.cpp`, not `src/lex/words.h`.** The Docker test stage has that file, so CI makes the comparison too. It also lists the words of C that Cove refuses, and one of them, `register`, can be a field's name. The prototype did not know it.
+- **A module's name changes only for a keyword.** The prototype also changed the names that a generated module imports, so `message.proto` became the module `message_`. The plan's table names keywords alone.
+- **A message or enum named `d`, `e`, `end`, `from`, `m`, `p` or `to` gets `_2`.** A generated function has parameters and variables of these names beside the message's type, and the prototype's module did not compile. The rule is one list, `LOCALS` in `names.cove`, read only by `take_type`, and holds in every module.
+- **A declaration with a comment above and one beside it gets both,** with a blank line between. The prototype dropped the second. `put_doc` is the one place that reads a schema's comments.
+- **Two more refusals than the plan lists,** besides the request's own faults: an edition, a feature's value or a field's type that the plugin does not know. A file's name with a `__` is refused as well, since Cove takes none.
+- **A `double`'s or `float`'s default has a point.** The prototype wrote `-0.0` as the integer `-0`, which is 0. A `?` in the default of a `bytes` field is escaped too, as `??=` is a trigraph.
+- **Carriage returns and blanks at the end of a comment's line are dropped.** Cove refuses the first, and a `.proto` file with CRLF lines gave a module that it did not take.
+- **Extensions declared inside a message** are named at the top of the module too, as those outside are.
+- **`default_value` is `bytes` in `schema.proto`,** a `string` in Google's file. The default of a proto2 `string` can hold bytes that are not UTF-8, and the request could then not be read. The bytes on the wire are the same.
+- **`tests/protobuf/unpack.cove` is a new file,** a small program that takes a module out of a response, so that the check needs no Python.
+- **The conformance program decodes and encodes each message on both paths** and reports a difference as an error, so one run tests both. It skips the two binary tests of the edition `UNSTABLE`, which the plugin refuses, and a message type that it does not have is an error, not a skip.
+- **A field named like a C macro in capitals is left to `cove`,** which refuses it in the generated module.
+- **The enums do not all come first.** An enum inside a message stands behind that message, as the model lists them, since a struct may now hold a `Slice` of a later enum. `feature/later-enum` fixed the compiler's fault that the plan names.
+- **The rows use `__builtin_offsetof`,** not the macro `offsetof`. Cove asks libclang about each call of a macro, and a large module took several times as long to check with a cold cache.
+- **A comment without a word is no comment.** `index_comments` leaves it out, so no doc comment starts with blank lines.
