@@ -938,28 +938,173 @@ static void check_written(Slice<const Str> texts, Str expected, char delimiter =
     test::succeeded(w.finish());    // never reached
 }
 
-[[test]] void a_row_without_a_field_is_refused() {
-    if (!test::debug_checks()) {
-        test::skip("asserts are off");
+/**
+ * Makes the call that a letter names: `i`, `s`, `q` and `e` for a field that is a number, a text, a text that needs
+ * quotes and an empty one, `n` for the row's end, `w` for write_row() of no texts, and `.` for finish().
+ */
+static void make_call(Writer *w, char call) {
+    switch (call) {
+    case 'i':
+        w.write_int(7);
+        break;
+    case 's':
+        w.write_str("s");
+        break;
+    case 'q':
+        w.write_str("\",");
+        break;
+    case 'e':
+        w.write_str("");
+        break;
+    case 'n':
+        w.end_row();
+        break;
+    case 'w':
+        w.write_row((Slice<const Str>){ nullptr, 0 });
+        break;
+    default:
+        (void)w.finish();
+        break;
     }
-
-    Builder out = {};
-    Writer w = Writer::over(&out);
-    test::expect_abort("a row has at least one field");
-    w.end_row();
 }
 
-[[test]] void a_row_that_is_not_ended_is_refused() {
-    if (!test::debug_checks()) {
-        test::skip("asserts are off");
+/** Makes the calls that a text names, a letter each. */
+static void make_calls(Writer *w, Str calls) {
+    for (size_t i = 0; i < calls.len; i++) {
+        make_call(w, calls[i]);
     }
+}
 
+/** Calls in a right order, then one in a wrong place. */
+struct Mistake {
+    Str before;     // the right ones, a letter each, as for make_call
+    char wrong;     // the wrong one
+    Str message;    // what its assert says
+}
+
+static const Mistake MISTAKES[] = {
+    { "", 'n', "a row has at least one field" },
+    { "in", 'n', "a row has at least one field" },
+    { "sn", 'w', "a row has at least one field" },
+    { "ins", '.', "the last row must be ended" },
+    { "e", '.', "the last row must be ended" },
+};
+
+/** Makes a mistake, which must fail its assert, or without asserts the builder, which then gets nothing more. */
+static void check_mistake(size_t which) {
+    const Mistake *m = &MISTAKES[which];
     Builder out = {};
     defer out.free();
     Writer w = Writer::over(&out);
-    w.write_int(1);
-    test::expect_abort("the last row must be ended");
-    test::succeeded(w.finish());
+    make_calls(&w, m->before);
+    test::succeeded(out.error());
+    Str kept = out.as_str();
+
+    if (test::debug_checks()) {
+        test::expect_abort(m->message);
+        make_call(&w, m->wrong);
+
+        return;
+    }
+
+    make_call(&w, m->wrong);
+    test::check(out.error().is(INVALID_SYNTAX, STD));    // before finish(), which finds more
+    test::equal_text(out.as_str(), kept);
+    make_calls(&w, "isqen");
+    test::check(w.finish().is(INVALID_SYNTAX, STD));
+    test::equal_text(out.as_str(), kept);
+}
+
+[[test]] void a_row_without_a_field_is_refused() {
+    check_mistake(0);
+}
+
+[[test]] void a_second_end_of_a_row_is_refused() {
+    check_mistake(1);
+}
+
+[[test]] void a_row_of_no_texts_is_refused() {
+    check_mistake(2);
+}
+
+[[test]] void finishing_an_open_row_is_refused() {
+    check_mistake(3);
+}
+
+[[test]] void finishing_a_row_of_an_empty_text_is_refused() {
+    check_mistake(4);
+}
+
+/** Checks that a reader finds in `text` the rows and fields of the calls that wrote it. */
+static void check_read_back(Str text, Str calls) {
+    Field fields[6];    // 6: the most calls
+    Reader r = Reader::over(text, fields, .uneven = true);
+    size_t at = 0;
+
+    while (r.next_row()) {
+        for (size_t i = 0; i < r.row.len; i++) {
+            char call = calls[at];
+            at++;
+            test::check(r.row[i].is(call == 'i' ? "7" : call == 's' ? "s" : call == 'q' ? "\"," : ""));
+        }
+
+        test::check(calls[at] == 'n');
+        at++;
+    }
+
+    test::succeeded(r.finish());
+    test::equal(at, calls.len);
+}
+
+// Every order of up to six calls: finish() gives success for those that end each row after a field, and for no other.
+[[test]] void every_order_is_right_or_refused() {
+    static const Str CALLS = "isqen";
+    Builder out = {};
+    defer out.free();
+    size_t orders = 1;
+
+    for (size_t len = 0; len <= 6; len++) {    // 6: two rows of two fields
+        for (size_t n = 0; n < orders; n++) {
+            char letters[6];
+            size_t rest = n;
+            char last = 'n';
+            bool right = true;
+
+            for (size_t i = 0; i < len; i++) {
+                letters[i] = CALLS[rest % CALLS.len];
+                rest /= CALLS.len;
+                right = right && (letters[i] != 'n' || last != 'n');
+                last = letters[i];
+            }
+
+            right = right && last == 'n';
+
+            if (!right && test::debug_checks()) {
+                continue;    // an assert would end the test
+            }
+
+            Str calls = { letters, len };
+            out.clear();
+            Writer w = Writer::over(&out);
+            make_calls(&w, calls);
+            Error e = w.finish();
+            test::checkf(right ? !e.failed() : e.is(INVALID_SYNTAX, STD), "%.*s", (int)len, letters);
+
+            if (right) {
+                check_read_back(out.as_str(), calls);
+            }
+        }
+
+        orders *= CALLS.len;
+    }
+}
+
+[[test]] void finish_after_a_failure_may_leave_the_row_open() {
+    char buffer[4];    // less than the text takes
+    Builder out = Builder::over(buffer, &mem::failing);
+    Writer w = Writer::over(&out);
+    w.write_str("a text");
+    test::check(w.finish().is(OUT_OF_MEMORY, STD));
 }
 
 [[test]] void a_text_in_the_builders_memory_is_refused() {

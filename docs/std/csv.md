@@ -370,11 +370,12 @@ id,name,weight
 - `.delimiter` chooses the byte between fields. `.crlf = true` ends rows in a carriage return and a line feed, as
   RFC 4180 says. A line feed alone is the default, since every common program reads it.
 - The builder keeps the first failure, and `w.finish()` returns it.
-- A row without a field, or a `finish()` in the middle of a row, fails an `assert`. The writer does not compare the
-  lengths of the rows.
+- A row without a field, or a `finish()` in the middle of a row, fails an `assert`. Without asserts, as in a release
+  build, it fails the builder with `INVALID_SYNTAX`, and `w.finish()` returns that.
+- The writer does not compare the lengths of the rows.
 - A text that is written may not lie in the writer's own builder. A debug build asserts it.
 - The writer keeps no place in the builder. A program that writes a large file can write the builder's text out and
-  `clear()` it between two rows.
+  `clear()` it between two rows. It must test `out.error()` first, since `clear()` forgets a failure.
 
 ### Formulas in spreadsheets
 

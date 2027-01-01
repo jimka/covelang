@@ -1423,9 +1423,11 @@ static inline void copy_text(char *out, Str text) {
  * the delimiter, a `"` or a line end. Two more texts are, so that a `Reader` gives back what was written: the only
  * field of a row when it is empty, since an empty line is no row, and a first field that starts with a byte order mark.
  *
- * It keeps its first error in the builder. Nothing is written after that, and `finish()` returns it.
+ * It writes nothing after a failure, which the builder keeps and `finish()` returns. Calls in a wrong order are
+ * mistakes of the program and fail an `assert`; without asserts they fail the builder with `INVALID_SYNTAX`.
  *
  * A program that writes more than it wants in memory takes the text out of the builder between two rows and clears it.
+ * That forgets a failure too, so test the builder's `error()` first.
  *
  * A spreadsheet runs a field that starts with `=`, `+`, `-` or `@` as a formula, and quotes do not prevent it. The
  * writer does not change such a text, since every other program would then read another text. Where the texts come from
@@ -1496,6 +1498,21 @@ impl Writer {
                delimiter != '-' && delimiter != '.' && "a writer's delimiter is no part of a number");
 
         return (Self){ ._out = out, ._delimiter = delimiter, ._crlf = crlf };
+    }
+
+    /**
+     * Fails the builder with `INVALID_SYNTAX` when a call comes in a wrong order, which the caller asserts first.
+     *
+     * Parameters:
+     * - `right`: whether its order is right.
+     *
+     * Cost:
+     * A test.
+     */
+    inline void _require(bool right) const {
+        if (__builtin_expect(!right, 0)) {
+            self._out.fail(error::from_std(error::INVALID_SYNTAX));
+        }
     }
 
     /**
@@ -1703,10 +1720,11 @@ impl Writer {
     }
 
     /**
-     * Ends the row, which must have a field; debug builds assert it.
+     * Ends the row, which must have a field. Debug builds assert it; without asserts, a row without one fails the
+     * builder with `INVALID_SYNTAX`.
      *
      * Cost:
-     * A test and one or two `Builder::append`s of at most 2 bytes.
+     * Two tests and one or two `Builder::append`s of at most 2 bytes.
      *
      * Example:
      * ```cove
@@ -1727,6 +1745,7 @@ impl Writer {
      */
     void end_row() {
         assert(self._open && "a row has at least one field");
+        self._require(self._open);
 
         if (self._blank) {
             self._out.append("\"\"");
@@ -1740,7 +1759,7 @@ impl Writer {
      * Writes a whole row of texts: `write_str` for each, then `end_row`.
      *
      * Parameters:
-     * - `texts`: the fields, at least one.
+     * - `texts`: the fields, at least one, as for `end_row`.
      *
      * Cost:
      * What those calls cost.
@@ -1769,14 +1788,16 @@ impl Writer {
     }
 
     /**
-     * The first error of the writing, once the last row was ended, which debug builds assert. The text stays in the
-     * builder.
+     * The first error of the writing, once the last row was ended. When there is none, debug builds assert that it was;
+     * without asserts, a row that is still open is `INVALID_SYNTAX`. Writing no row at all is right. The text stays in
+     * the builder.
      *
      * Returns:
-     * - `Error`: the builder's: `OUT_OF_MEMORY` when it could not grow, with the text up to there; else success.
+     * - `Error`: `INVALID_SYNTAX` for a call in a wrong order, `OUT_OF_MEMORY` when the builder could not grow, with
+     *   the text up to there, any failure that the builder kept before, or success.
      *
      * Cost:
-     * A load.
+     * A test and a load, and an `assert`.
      *
      * Example:
      * ```cove
@@ -1796,7 +1817,8 @@ impl Writer {
      * ```
      */
     Error finish() const {
-        assert(!self._open && "the last row must be ended");
+        assert((!self._open || self._out.error().failed()) && "the last row must be ended");
+        self._require(!self._open);
 
         return self._out.error();
     }
