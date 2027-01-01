@@ -363,15 +363,33 @@ static void check_failure(Str text, Str rows, int32_t code, size_t offset, size_
     test::equal<size_t>(r.offset(), 19);    // the end
 }
 
-[[test]] void a_quote_as_the_delimiter_is_refused() {
-    if (!test::debug_checks()) {
-        test::skip("asserts are off");
+[[test]] void a_delimiter_that_is_not_allowed_gives_no_row() {
+    if (test::debug_checks()) {
+        test::expect_abort("a delimiter is an ASCII byte that is no quote, line end or null");    // at the first
     }
 
-    test::expect_abort("a delimiter is an ASCII byte that is no quote, line end or null");
-    Field fields[1];
-    Reader r = Reader::over("a", fields, .delimiter = '"');
-    test::check(!r.next_row());    // never reached
+    static const Str WRONG = "\"\n\r\0\x80\xFF";
+
+    for (size_t i = 0; i < WRONG.len; i++) {
+        Field fields[4];
+        Reader r = Reader::over("\xEF\xBB\xBF" "a,b\nc,d\n", fields, .delimiter = WRONG[i]);
+        test::check(!r.next_row());
+        test::equal<size_t>(r.row.len, 0);
+        test::equal<size_t>(r.offset(), 0);
+        test::check(r.finish().is(INVALID_SYNTAX, STD));
+    }
+}
+
+[[test]] void a_wrong_delimiter_reads_nothing_from_a_source() {
+    if (test::debug_checks()) {
+        test::expect_abort("a delimiter is an ASCII byte that is no quote, line end or null");
+    }
+
+    char buffer[64];
+    Field fields[4];
+    Reader r = Reader::from(io::Fd::from_raw(-1), buffer, fields, .delimiter = '\n');    // a read would be EBADF
+    test::check(!r.next_row());
+    test::check(r.finish().is(INVALID_SYNTAX, STD));
 }
 
 [[test]] void uneven_with_a_count_is_refused() {
@@ -928,14 +946,22 @@ static void check_written(Slice<const Str> texts, Str expected, char delimiter =
 }
 
 [[test]] void a_writers_delimiter_is_no_part_of_a_number() {
-    if (!test::debug_checks()) {
-        test::skip("asserts are off");
+    if (test::debug_checks()) {
+        test::expect_abort("a writer's delimiter is no part of a number");
     }
 
-    Builder out = {};
-    test::expect_abort("a writer's delimiter is no part of a number");
-    Writer w = Writer::over(&out, .delimiter = '.');
-    test::succeeded(w.finish());    // never reached
+    static const Str WRONG = ".+-0eZ\"\n\r\0\x80";
+
+    for (size_t i = 0; i < WRONG.len; i++) {
+        Builder out = {};
+        defer out.free();
+        Writer w = Writer::over(&out, .delimiter = WRONG[i]);
+        w.write_double(1.5);
+        w.write_str("a");
+        w.end_row();
+        test::equal_text(out.as_str(), "");
+        test::check(w.finish().is(INVALID_SYNTAX, STD));
+    }
 }
 
 /**

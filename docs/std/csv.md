@@ -161,6 +161,9 @@ Other forms need an argument of `over` or `from`:
 A file from a spreadsheet in a country with a decimal comma often has `;` between its fields. A tab-separated file
 mostly has no quotes: `Reader::over(text, fields, .delimiter = '\t', .quotes = false)`.
 
+A delimiter that is not allowed is a mistake of the program and fails an `assert`. Without asserts, as in a release
+build, the reader gives no row, and `r.finish()` returns `INVALID_SYNTAX`.
+
 ## Errors and places
 
 The codes are [std::error](error.md)'s, in the domain `STD`:
@@ -168,6 +171,7 @@ The codes are [std::error](error.md)'s, in the domain `STD`:
 | Code | When | Its place |
 | --- | --- | --- |
 | `INVALID_SYNTAX` | a `"` inside an unquoted field, or a byte after a closing quote | that byte |
+| `INVALID_SYNTAX` | a `.delimiter` that is not allowed, without asserts | byte 0 |
 | `UNEXPECTED_END` | a quote that is never closed | the opening quote |
 | `WRONG_COUNT` | a row of another length, or a typed read of a column that the row lacks | the row's start |
 | `NO_ROOM` | a row with more fields than the array, or longer than the buffer | the row's start |
@@ -367,8 +371,10 @@ id,name,weight
 
 - A text is quoted when it holds the delimiter, a `"`, a line feed or a carriage return. So are an empty text that is a
   whole row, and a first field that starts with a byte order mark. The reader gives back every text as it was written.
-- `.delimiter` chooses the byte between fields. `.crlf = true` ends rows in a carriage return and a line feed, as
-  RFC 4180 says. A line feed alone is the default, since every common program reads it.
+- `.delimiter` chooses the byte between fields: one that a reader takes, and no letter, digit, `+`, `-` or `.`, which a
+  number may hold. Another is refused as a row without a field is, below.
+- `.crlf = true` ends rows in a carriage return and a line feed, as RFC 4180 says. A line feed alone is the default,
+  since every common program reads it.
 - The builder keeps the first failure, and `w.finish()` returns it.
 - A row without a field, or a `finish()` in the middle of a row, fails an `assert`. Without asserts, as in a release
   build, it fails the builder with `INVALID_SYNTAX`, and `w.finish()` returns that.
