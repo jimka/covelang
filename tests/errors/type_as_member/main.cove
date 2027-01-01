@@ -1,0 +1,12 @@
+// The struct has no such member, although a type of that name is visible.
+struct size {
+    int bytes;
+}
+
+struct Box {
+    int width;
+}
+
+int main() {
+    return (int)__builtin_offsetof(Box, size);
+}

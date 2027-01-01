@@ -18,6 +18,7 @@ Changes on `main` that are in no release yet. This website describes `main`. [Al
 - Cove warns about a function that passes its format and its arguments on to a `printf` or `scanf` function without declaring [`gnu::format`](spec/7-6-named-variadic-parameters.md#functions-that-pass-a-format-on), as Cove does not check its calls then. The warning names the attribute, and the editor inserts it. A build with `-Werror` fails until you write it.
 
 - A struct may hold a `Slice`, a `List` or another generic struct of an enum that is declared after it. That was an error of the C compiler.
+- `offsetof(Box, size)` names the member also where a type `size` is visible. That was an error.
 
 ### New in the standard library
 
