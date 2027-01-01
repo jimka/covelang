@@ -1,0 +1,914 @@
+// A function that passes its format and its arguments on, without gnu::format, is told to declare it (spec 7.6).
+import std::io;
+import std::string { Str };
+import std::types { size_t };
+import sink {
+    AllPass, BothWays, Changed, File, Leveled, ListRead, OneIgnores, OneWraps, OneWrapsList, OneWrapsLiteral,
+    OneWrapsWithin, OtherFormat, PassedThenRead, ReadAgain, ReadByBuiltin, ReadByCopy, ReadByGeneric, ReadByMacro,
+    ReadByOther, ReadByStart, ReadThenPassed, ReadUnnamed, ReadUntold, Sink, TwoTexts, Unknown
+};
+import c "assert.h";
+import c "log.h";
+import c "stdarg.h";
+import c "stdio.h";
+import c "time.h";
+
+// Told.
+
+void forwards(const char *format, ...args) {
+    io::printf(format, ...args);
+}
+
+int lists(const char *format, ...args) {
+    return vprintf(format, args);
+}
+
+int in_parentheses(const char *format, ...args) {
+    return vprintf((format), args);
+}
+
+int into_buffer(char *p, size_t n, const char *format, ...args) {
+    return vsnprintf(p, n, format, args);
+}
+
+int measured(char *p, size_t n, const char *format, ...args) {
+    va_list copy;
+    va_copy(copy, args);
+    int length = vsnprintf(nullptr, 0, format, copy);
+    va_end(copy);
+
+    return (size_t)length < n ? vsnprintf(p, n, format, args) : length;
+}
+
+int copied(const char *format, ...args) {
+    va_list copy;
+    va_copy(copy, args);
+    int length = vprintf(format, copy);
+    va_end(copy);
+
+    return length;
+}
+
+void copy_forwarded(const char *format, ...args) {
+    va_list copy;
+    va_copy(copy, args);
+    io::printf(format, ...copy);
+    va_end(copy);
+}
+
+int reads(const char *format, ...args) {
+    return vscanf(format, args);
+}
+
+int reads_text(const char *s, const char *format, ...args) {
+    return vsscanf(s, format, args);
+}
+
+int by_header(const char *format, ...args) {
+    return log_checked(format, args);
+}
+
+int asserted(const char *format, ...args) {
+    assert(format != nullptr);
+
+    return vprintf(format, args);
+}
+
+int in_one_branch(bool raw, const char *format, ...args) {
+    return raw ? puts(format) : vprintf(format, args);
+}
+
+int takes_list(const char *format, va_list args) {
+    return vprintf(format, args);
+}
+
+int generic<T>(T x, const char *format, va_list args) {
+    (void)x;
+
+    return vprintf(format, args);
+}
+
+int plain(const char *format, ...) {
+    va_list a;
+    va_start(a, format);
+    int length = vprintf(format, a);
+    va_end(a);
+
+    return length;
+}
+
+int plain_twice(const char *format, ...) {
+    va_list a;
+    va_start(a);
+    int length = vprintf(format, a);
+    va_end(a);
+    va_start(a);
+    length += vprintf(format, a);
+    va_end(a);
+
+    return length;
+}
+
+static int is_static(const char *format, ...args) {
+    return vprintf(format, args);
+}
+
+inline int is_inline(const char *format, ...args) {
+    return vprintf(format, args);
+}
+
+[[discardable]] int is_discardable(const char *format, ...args) {
+    return vprintf(format, args);
+}
+
+/** Its use. */
+int documented(const char *format, ...args) {
+    return vprintf(format, args);
+}
+
+struct Log {
+    int lines;
+}
+
+impl Log {
+    void method(int level, const char *format, ...args) {
+        self.lines += level;
+        io::printf(format, ...args);
+    }
+
+    static void of_type(const char *format, ...args) {
+        io::printf(format, ...args);
+    }
+}
+
+impl Sink for Log {
+    void put(int level, const char *format, ...args) {
+        self.lines += level;
+        io::printf(format, ...args);
+    }
+
+    void say(const char *format, ...args) {
+        self.lines++;
+        io::printf(format, ...args);
+    }
+}
+
+struct Quiet {
+    int lines;
+}
+
+impl Sink for Quiet {
+    [[gnu::format(printf, 3, 4)]] void put(int level, const char *format, ...args) {
+        self.lines += level;
+        io::printf(format, ...args);
+    }
+
+    void say(const char *format, ...args) {
+        self.lines++;
+        io::printf(format, ...args);
+    }
+}
+
+struct Pair<T> {
+    T value;
+    int count;
+}
+
+struct Prefixed {
+    File *inner;
+}
+
+impl OneWraps for Prefixed {
+    void put(const char *format, ...args) {
+        io::printf(">"
+                   " ");
+        OneWraps::put(self.inner, format, ...args);
+    }
+}
+
+impl OneWrapsList for Log {
+    void put(const char *format, va_list args) {
+        self.lines += vprintf(format, args);
+    }
+}
+
+impl<T: OneWrapsList> OneWrapsList for Pair<T> {
+    void put(const char *format, va_list args) {
+        self.count++;
+        self.value.put(format, args);
+    }
+}
+
+int again(int times, const char *format, ...args) {
+    va_list copy;
+    va_copy(copy, args);
+    int length = times > 1 ? again(times - 1, format, ...copy) : 0;
+    va_end(copy);
+
+    return length + vprintf(format, args);
+}
+
+int again_literal(int depth, const char *format, ...args) {
+    return depth > 0 ? again_literal(depth - 1, format, 5) : vprintf(format, args);
+}
+
+int again_local(int depth, const char *format, ...args) {
+    return depth > 0 ? again_local(depth - 1, format, depth) : vprintf(format, args);
+}
+
+int again_plain(int depth, const char *format, ...) {
+    if (depth > 0) {
+        return again_plain(depth - 1, format, 5);
+    }
+
+    va_list a;
+    va_start(a);
+    int length = vprintf(format, a);
+    va_end(a);
+
+    return length;
+}
+
+int again_default(const char *format, va_list args, int level = 0) {
+    return level > 0 ? again_default(format, args) : vprintf(format, args);
+}
+
+impl OneWrapsWithin for Log {
+    int put(const char *format, va_list args, int level) {
+        self.lines = level;
+
+        return vprintf(format, args);
+    }
+}
+
+impl OneWrapsWithin for Prefixed {
+    int put(const char *format, va_list args, int level) {
+        Log log = {};
+        self.inner.lines++;
+
+        return OneWrapsWithin::put(&log, format, args, level - 1);
+    }
+}
+
+impl OneWrapsLiteral for Log {
+    void put(const char *format, ...args) {
+        self.lines++;
+        io::printf(format, ...args);
+    }
+}
+
+impl OneWrapsLiteral for Prefixed {
+    void put(const char *format, ...args) {
+        Log log = {};
+        self.inner.lines++;
+        OneWrapsLiteral::put(&log, format, 5);
+        io::printf(format, ...args);
+    }
+}
+
+// Cove cannot tell the type of `line`.
+int with_line(const char *format, ...args) {
+    auto line = __LINE__;
+
+    return vprintf(format, args) + line;
+}
+
+// Its `void *` is the type of a va_list on RISC-V.
+int into_bytes(void *buffer, size_t n, const char *format, ...args) {
+    return buffer != nullptr ? vsnprintf(buffer, n, format, args) : 0;
+}
+
+impl AllPass for Log {
+    void put(const char *format, ...args) {
+        self.lines++;
+        io::printf(format, ...args);
+    }
+}
+
+impl OneIgnores for Log {
+    void put(const char *format, ...args) {
+        self.lines++;
+        io::printf(format, ...args);
+    }
+}
+
+impl OneIgnores for Quiet {
+    void put(const char *format, ...args) {
+        (void)format;
+        (void)args;
+    }
+}
+
+int ignores_in_part(bool raw, const char *format, ...args) {
+    if (raw) {
+        (void)args;
+
+        return puts(format);
+    }
+
+    return vprintf(format, args);
+}
+
+// Not told: its calls are checked.
+
+[[gnu::format(printf, 1, 2)]] int declared(const char *format, ...args) {
+    return vprintf(format, args);
+}
+
+[[gnu::format(scanf, 1, 0)]] int declared_list(const char *format, va_list args) {
+    return vscanf(format, args);
+}
+
+// Not told: the format may be another than the calls give, or another parameter's.
+
+int assigned(const char *format, ...args) {
+    format = "x";
+
+    return vprintf(format, args);
+}
+
+int stepped(const char *format, ...args) {
+    format++;
+
+    return vprintf(format, args);
+}
+
+(const char *, int) split(const char *format) {
+    return format, 1;
+}
+
+int destructured(const char *format, ...args) {
+    int n;
+    format, n = split(format);
+
+    return n + vprintf(format, args);
+}
+
+void reset(const char **format) {
+    *format = "";
+}
+
+int addressed(const char *format, ...args) {
+    reset(&format);
+
+    return vprintf(format, args);
+}
+
+int by_macro(const char *format, ...args) {
+    (void)NEXT(format);
+
+    return vprintf(format, args);
+}
+
+int named_by_macro(const char *format, ...args) {
+    return FORMAT_SET ? vprintf(format, args) : 0;
+}
+
+int literal(const char *format, ...args) {
+    return vprintf("%d", args) + (format != nullptr);
+}
+
+int offset(const char *format, ...args) {
+    return vprintf(format + 1, args);
+}
+
+int by_variable(const char *format, ...args) {
+    const char *text = format;
+
+    return vprintf(text, args);
+}
+
+int shadowed(const char *format, ...args) {
+    {
+        const char *text = format;
+
+        return vprintf(text, args);
+    }
+}
+
+int by_field(Str format, ...args) {
+    return vprintf(format.data, args);
+}
+
+int one_of_two(int n, const char *one, const char *many, ...args) {
+    return n == 1 ? vprintf(one, args) : vprintf(many, args);
+}
+
+// Not told: no attribute describes the arguments.
+
+int after_read(const char *format, ...args) {
+    int level = va_arg(args, int);
+
+    return level + vprintf(format, args);
+}
+
+int after_macro(const char *format, ...args) {
+    int level = FIRST_INT(args);
+
+    return level + vprintf(format, args);
+}
+
+int after_second_argument(const char *format, ...args) {
+    int level;
+    (void)TAKE_INT(level, args);
+
+    return level + vprintf(format, args);
+}
+
+int after_named(const char *format, ...args) {
+    int level = ARGS_INT();
+
+    return level + vprintf(format, args);
+}
+
+int after_copy(const char *format, ...args) {
+    int level = va_arg(args, int);
+    va_list copy;
+    va_copy(copy, args);
+    level += vprintf(format, copy);
+    va_end(copy);
+
+    return level;
+}
+
+int after_address(const char *format, ...) {
+    va_list a;
+    va_start(a);
+    int level = next_int(&a);
+    level += vprintf(format, a);
+    va_end(a);
+
+    return level;
+}
+
+int sum(int count, ...args) {
+    int total = 0;
+
+    for (int i = 0; i < count; i++) {
+        total += va_arg(args, int);
+    }
+
+    return total;
+}
+
+int sum_list(int count, va_list args) {
+    return count + va_arg(args, int);
+}
+
+int sums_or_prints(int count, const char *format, ...args) {
+    return count > 0 ? sum(count, ...args) : vprintf(format, args);
+}
+
+int sums_list_or_prints(int count, const char *format, ...args) {
+    return count > 0 ? sum_list(count, args) : vprintf(format, args);
+}
+
+int by_pointer(int (*read)(va_list args), const char *format, ...args) {
+    return read != nullptr ? read(args) : vprintf(format, args);
+}
+
+int other_literal(bool pair, const char *format, ...args) {
+    return pair ? vprintf("%s: %d\n", args) : vprintf(format, args);
+}
+
+int other_variable(bool pair, const char *format, ...args) {
+    const char *text = "%s: %d\n";
+
+    return pair ? vprintf(text, args) : vprintf(format, args);
+}
+
+int other_in_copy(bool pair, const char *format, ...args) {
+    va_list copy;
+    va_copy(copy, args);
+    int length = pair ? vprintf("%s: %d\n", copy) : vprintf(format, args);
+    va_end(copy);
+
+    return length;
+}
+
+#ifdef __x86_64__    // whose va_list parameter is a pointer
+(void *, int) rest() {
+    return nullptr, 1;
+}
+
+int list_destructured(const char *format, ...args) {
+    int n;
+    args, n = rest();
+
+    return n + vprintf(format, args);
+}
+#endif
+
+int after_pasted_name(const char *format, ...args) {
+    int level = READS(arg, args);
+
+    return level + vprintf(format, args);
+}
+
+int after_passed_macro(const char *format, ...args) {
+    int level = APPLY(va_arg, args);
+
+    return level + vprintf(format, args);
+}
+
+impl TwoTexts for Log {
+    int put(const char *one, const char *other, ...args) {
+        return self.lines + puts(other) + vprintf(one, args);
+    }
+}
+
+impl TwoTexts for Quiet {
+    int put(const char *one, const char *other, ...args) {
+        return self.lines + puts(one) + vprintf(other, args);
+    }
+}
+
+impl Leveled for Log {
+    int put(const char *format, ...args) {
+        return self.lines + vprintf(format, args);
+    }
+}
+
+impl Leveled for Quiet {
+    int put(const char *format, ...args) {
+        self.lines += va_arg(args, int);
+
+        return vprintf(format, args);
+    }
+}
+
+impl BothWays for Log {
+    int put(const char *format, ...args) {
+        return self.lines + vprintf(format, args);
+    }
+}
+
+impl BothWays for Quiet {
+    int put(const char *format, ...args) {
+        return self.lines + vscanf(format, args);
+    }
+}
+
+// Not told: the list read is of a type that Cove cannot tell, no local, or started by a macro.
+
+int reads_untold(const char *format, ...) {
+    __builtin_va_list a;
+    va_start(a);
+    int level = va_arg(a, int);
+    va_list b;
+    va_copy(b, a);
+    level += vprintf(format, b);
+    va_end(b);
+    va_end(a);
+
+    return level;
+}
+
+struct Holder {
+    va_list list;
+}
+
+int reads_field(const char *format, ...) {
+    Holder h;
+    __builtin_va_start(h.list, format);
+    int level = va_arg(h.list, int);
+    __builtin_va_end(h.list);
+    va_list a;
+    va_start(a, format);
+    level += vprintf(format, a);
+    va_end(a);
+
+    return level;
+}
+
+int reads_element(const char *format, ...) {
+    va_list lists[2];
+    BEGIN(lists[0], format);
+    int level = va_arg(lists[0], int);
+    END(lists[0]);
+    va_list a;
+    va_start(a, format);
+    level += vprintf(format, a);
+    va_end(a);
+
+    return level;
+}
+
+int reads_module(const char *format, ...) {
+    BEGIN(saved, format);
+    int level = va_arg(saved, int);
+    END(saved);
+    va_list a;
+    va_start(a, format);
+    level += vprintf(format, a);
+    va_end(a);
+
+    return level;
+}
+
+int reads_by_own(const char *format, ...) {
+    int level = FIRST(format);
+    va_list a;
+    va_start(a, format);
+    level += vprintf(format, a);
+    va_end(a);
+
+    return level;
+}
+
+int reads_by_start(const char *format, ...) {
+    va_list a;
+    BEGIN(a, format);
+    int level = va_arg(a, int);
+    END(a);
+    va_list b;
+    va_start(b, format);
+    level += vprintf(format, b);
+    va_end(b);
+
+    return level;
+}
+
+// Not told: the format is passed on in another's place.
+
+int swapped(int times, const char *one, const char *other, ...args) {
+    va_list copy;
+    va_copy(copy, args);
+    int length = times > 1 ? swapped(times - 1, other, one, ...copy) : 0;
+    va_end(copy);
+
+    return length + vprintf(one, args);
+}
+
+// Not told: another impl, which passes no format on, uses its arguments.
+
+impl PassedThenRead for Log {
+    void put(const char *format, ...args) {
+        self.lines += va_arg(args, int);
+    }
+}
+
+impl ReadThenPassed for Log {
+    void put(const char *format, ...args) {
+        self.lines++;
+        io::printf(format, ...args);
+    }
+}
+
+impl ReadByCopy for Log {
+    void put(const char *format, ...args) {
+        self.lines++;
+        io::printf(format, ...args);
+    }
+}
+
+impl ReadByCopy for Quiet {
+    void put(const char *format, ...args) {
+        va_list copy;
+        va_copy(copy, args);
+        self.lines += va_arg(copy, int);
+        va_end(copy);
+    }
+}
+
+impl ReadByMacro for Log {
+    void put(const char *format, ...args) {
+        self.lines++;
+        io::printf(format, ...args);
+    }
+}
+
+impl ReadByMacro for Quiet {
+    void put(const char *format, ...args) {
+        self.lines += ARGS_INT();
+    }
+}
+
+impl ReadUnnamed for Log {
+    void put(const char *format, ...args) {
+        self.lines++;
+        io::printf(format, ...args);
+    }
+}
+
+impl ReadUnnamed for Quiet {
+    void put(const char *format, ...) {
+        va_list a;
+        va_start(a);
+        self.lines += va_arg(a, int);
+        va_end(a);
+    }
+}
+
+impl ReadByGeneric for Log {
+    void put(const char *format, va_list args) {
+        self.lines += vprintf(format, args);
+    }
+}
+
+impl<T> ReadByGeneric for Pair<T> {
+    void put(const char *format, va_list args) {
+        self.count += va_arg(args, int);
+    }
+}
+
+impl ReadUntold for Log {
+    void put(const char *format, ...) {
+        va_list a;
+        va_start(a);
+        self.lines += vprintf(format, a);
+        va_end(a);
+    }
+}
+
+impl ReadUntold for Quiet {
+    void put(const char *format, ...) {
+        __builtin_va_list a;
+        va_start(a);
+        self.lines += va_arg(a, int);
+        va_end(a);
+    }
+}
+
+impl ReadByStart for Log {
+    void put(const char *format, ...) {
+        va_list a;
+        va_start(a, format);
+        self.lines += vprintf(format, a);
+        va_end(a);
+    }
+}
+
+impl ReadByStart for Quiet {
+    void put(const char *format, ...) {
+        va_list a;
+        BEGIN(a, format);
+        self.lines += va_arg(a, int);
+        END(a);
+    }
+}
+
+impl ReadByBuiltin for Log {
+    void put(const char *format, ...) {
+        va_list a;
+        va_start(a, format);
+        self.lines += vprintf(format, a);
+        va_end(a);
+    }
+}
+
+impl ReadByBuiltin for Quiet {
+    void put(const char *format, ...) {
+        va_list a;
+        __builtin_va_start(a, format);
+        self.lines += va_arg(a, int);
+        __builtin_va_end(a);
+    }
+}
+
+impl ReadByOther for Log {
+    void put(const char *format, va_list args) {
+        va_list copy;
+        va_copy(copy, args);
+        self.lines += vprintf(format, copy);
+        va_end(copy);
+        self.lines += vprintf(format, args);
+    }
+}
+
+impl ReadByOther for Quiet {
+    void put(const char *format, va_list args) {
+        self.lines += puts(format) + sum_list(1, args);
+    }
+}
+
+impl ReadAgain for Log {
+    void put(const char *format, ...args) {
+        self.lines++;
+        io::printf(format, ...args);
+    }
+}
+
+impl ReadAgain for Prefixed {
+    void put(const char *format, ...args) {
+        self.inner.lines += va_arg(args, int);
+        ReadAgain::put(&(Log){}, format, ...args);
+    }
+}
+
+impl Changed for Log {
+    void put(const char *format, ...args) {
+        self.lines++;
+        io::printf(format, ...args);
+    }
+}
+
+impl Changed for Prefixed {
+    void put(const char *format, ...args) {
+        format = "%s: %d\n";
+        Changed::put(&(Log){}, format, ...args);
+    }
+}
+
+impl OtherFormat for Log {
+    void put(const char *format, ...args) {
+        self.lines++;
+        io::printf(format, ...args);
+    }
+}
+
+impl OtherFormat for Quiet {
+    void put(const char *format, ...args) {
+        self.lines += vprintf("%s: %d\n", args);
+    }
+}
+
+impl ListRead for Log {
+    void put(const char *format, va_list args) {
+        self.lines += vprintf(format, args);
+    }
+}
+
+impl ListRead for Quiet {
+    void put(const char *format, va_list args) {
+        self.lines += va_arg(args, int);
+    }
+}
+
+// Not told: the list is another function's, or may be.
+
+static va_list saved;    // which another function starts
+
+void start(int n, ...) {
+    va_start(saved, n);
+}
+
+int of_module(const char *format, ...args) {
+    return vprintf(format, saved);
+}
+
+int of_two_lists(bool own, const char *format, va_list list, ...) {
+    va_list a;
+
+    if (own) {
+        va_start(a);
+    } else {
+        va_copy(a, list);
+    }
+
+    int length = vprintf(format, a);
+    va_end(a);
+
+    return length;
+}
+
+// Not told: Cove knows no format.
+
+int unknown(const char *format, ...args) {
+    return log_plain(format, args);
+}
+
+int unknown_too(bool plain, const char *format, ...args) {
+    return plain ? log_plain(format, args) : vprintf(format, args);
+}
+
+impl Unknown for Log {
+    int put(const char *format, ...args) {
+        return self.lines + vprintf(format, args);
+    }
+}
+
+impl Unknown for Quiet {
+    int put(const char *format, ...args) {
+        return self.lines + log_plain(format, args);
+    }
+}
+
+[[gnu::format(printf, 1, 0)]] int list_before(const char *format, va_list args, int level) {
+    return level + vprintf(format, args);
+}
+
+int list_elsewhere(const char *format, va_list args, int level) {
+    return list_before(format, args, level);
+}
+
+[[gnu::format(strftime, 1, 0)]] void show_time(const char *format, struct tm *time) {
+    assert(format != nullptr && time != nullptr);
+}
+
+void wraps_time(const char *format, struct tm *time) {
+    show_time(format, time);
+}
+
+int wrapper(const char *format, ...args) {
+    return is_static(format, ...args);
+}
+
+int main() {
+    Log log = {};
+    log.method(1, "%d\n", 1);
+    Quiet quiet = {};
+    Sink::put(&quiet, 1, "%d\n", 1);
+
+    return 0;
+}

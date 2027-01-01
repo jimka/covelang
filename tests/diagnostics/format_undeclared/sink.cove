@@ -1,0 +1,146 @@
+import std::io;
+import c "stdarg.h";
+
+// The warning about a function of an impl stands at its trait's, by which its calls are checked.
+trait Sink {
+    void put(int level, const char *text, ...args);
+    [[gnu::format(printf, 2, 3)]] void say(const char *format, ...args);
+}
+
+// Its impls need different attributes, so none is right.
+trait TwoTexts {
+    int put(const char *one, const char *other, ...args);
+}
+
+// One impl reads an argument first.
+trait Leveled {
+    int put(const char *format, ...args);
+}
+
+// One impl prints and the other reads.
+trait BothWays {
+    int put(const char *format, ...args);
+}
+
+// One impl calls a C function without a format, which may read anything.
+trait Unknown {
+    int put(const char *format, ...args);
+}
+
+// One impl of each passes the format on, another passes none on but uses its arguments; File's stand here.
+trait PassedThenRead {
+    void put(const char *format, ...args);
+}
+
+trait ReadThenPassed {
+    void put(const char *format, ...args);
+}
+
+trait ReadByCopy {
+    void put(const char *format, ...args);
+}
+
+trait ReadByMacro {
+    void put(const char *format, ...args);
+}
+
+trait ReadUnnamed {
+    void put(const char *format, ...args);
+}
+
+trait ReadByGeneric {
+    void put(const char *format, va_list args);
+}
+
+trait ReadUntold {
+    void put(const char *format, ...);
+}
+
+trait ReadByStart {
+    void put(const char *format, ...);
+}
+
+trait ReadByBuiltin {
+    void put(const char *format, ...);
+}
+
+trait ReadByOther {
+    void put(const char *format, va_list args);
+}
+
+trait ReadAgain {
+    void put(const char *format, ...args);
+}
+
+trait Changed {
+    void put(const char *format, ...args);
+}
+
+trait OtherFormat {
+    void put(const char *format, ...args);
+}
+
+trait ListRead {
+    void put(const char *format, va_list args);
+}
+
+struct File {
+    int lines;
+}
+
+impl PassedThenRead for File {
+    void put(const char *format, ...args) {
+        self.lines++;
+        io::printf(format, ...args);
+    }
+}
+
+impl ReadThenPassed for File {
+    void put(const char *format, ...args) {
+        self.lines += va_arg(args, int);
+        io::printf("%s", format);
+    }
+}
+
+// Every other impl of these passes the format on, also by the trait itself, or leaves the arguments alone.
+trait AllPass {
+    void put(const char *format, ...args);
+}
+
+trait OneWraps {
+    void put(const char *format, ...args);
+}
+
+trait OneWrapsList {
+    void put(const char *format, va_list args);
+}
+
+trait OneWrapsWithin {
+    int put(const char *format, va_list args, int level);
+}
+
+trait OneWrapsLiteral {
+    void put(const char *format, ...args);
+}
+
+trait OneIgnores {
+    void put(const char *format, ...args);
+}
+
+impl AllPass for File {
+    void put(const char *format, ...args) {
+        self.lines++;
+        io::printf(format, ...args);
+    }
+}
+
+impl OneWraps for File {
+    void put(const char *format, ...args) {
+        self.lines++;
+        io::printf(format, ...args);
+    }
+}
+
+impl OneIgnores for File {
+    void put(const char *format, ...args) {}
+}

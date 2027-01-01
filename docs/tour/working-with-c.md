@@ -65,7 +65,7 @@ import std::io;
 }
 ```
 
-Forwarding does not copy `args`, so to pass it on twice, forward a `va_copy` the first time. A function with plain `...` stays C. With `gnu::format`, as here, Cove checks each call's arguments against its format, as it does for `io::printf` and C's `printf`: a wrong type, a missing argument or an unused one is an error. `%s` also takes a `Str`, a `String` or another string type, which Cove passes as `%.*s` with its length, and `%.3s` prints at most three bytes of one.
+Forwarding does not copy `args`, so to pass it on twice, forward a `va_copy` the first time. A function with plain `...` stays C. With `gnu::format`, as here, Cove checks each call's arguments against its format, as it does for `io::printf` and C's `printf`: a wrong type, a missing argument or an unused one is an error. Cove warns about a function that passes its format on without the attribute, and tells you what to write. `%s` also takes a `Str`, a `String` or another string type, which Cove passes as `%.*s` with its length, and `%.3s` prints at most three bytes of one.
 
 - **Calling Cove from C:** every module gets a generated C header; [From C to Cove](../from-c/calling-cove-from-c.md) shows how C calls it, and how `[[export]]` gives a function a C name of your choice.
 - **Porting C code:** most C pastes in unchanged; [From C to Cove](../from-c/c-that-cove-rejects.md) lists the exceptions.

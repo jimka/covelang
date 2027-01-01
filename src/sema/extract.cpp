@@ -1262,6 +1262,45 @@ template <typename F> void for_parts(const Expr *e, F &&f) {
     }
 }
 
+} // namespace
+
+void for_changes(const Decl &function, const std::function<void(const BodyChange &)> &f) {
+    std::vector<const Stmt *> path;
+    auto add = [&f](const Expr *part, const char *how, char access) {
+        f({whole_object(part)->name.to, whole_object(part), how, access});
+    };
+
+    walk(function.body, path, [&](const Stmt *stmt, const std::vector<const Stmt *> &) {
+        for_roots(stmt, [&](const Expr *root) {
+            for_parts(root, [&](const Expr *e) {
+                const MacroAnswer *answer = e->rare->macro_answer;
+
+                if (written_operand(*e) != nullptr) {
+                    add(written_operand(*e), "is assigned again", 's');
+                }
+
+                for (const auto &[name, ref] : e->name.rare->expansion_locals) {
+                    // C looks nothing up in tokens.
+                    f({ref, e, "is named by a macro", e->kind == ExprKind::MacroTokens ? 'r' : 'w'});
+                }
+
+                for (size_t i = 0; called_macro(*e) != nullptr && i < e->args.size(); i++) {
+                    bool told = answer != nullptr && i < answer->accesses.size();
+                    add(e->args[i], "is an argument of a C macro", told ? answer->accesses[i] : '?');
+                }
+            });
+            for_addresses(root, false, false,
+                          [&](const Expr *e, bool) { add(e, "has its address taken, as by a method call,", 'w'); });
+        });
+
+        for (const Expr *target : stmt->destructures ? comma_operands(stmt->expr) : std::vector<Expr *>{}) {
+            add(target, "is assigned again", 's');
+        }
+    });
+}
+
+namespace {
+
 /** A use of the variable to inline, and what is evaluated between its declaration and the use. */
 struct Use {
     const Expr *name;
@@ -1289,47 +1328,20 @@ struct Inlined {
 Changed changed_in(const Inlined &inlined) {
     Changed changed;
     std::unordered_set<const void *> named = {inlined.decl};
-    std::vector<const Stmt *> path;
-    auto change = [&](const void *local, const Expr *e, const std::string &how, bool reaches) {
-        if (reaches) {
-            changed.try_emplace(local, how + " on line " + std::to_string(e->loc.line()));
-        }
-    };
-    auto add = [&](const Expr *part, const std::string &how, bool assigned = false) {
-        const Expr *object = whole_object(part);
-        const Binding &ref = object->name.to;
+    auto add = [&](const BodyChange &made) {
+        const Binding &ref = made.of;
         bool automatic = ref.decl() == nullptr || (ref.decl()->group->storage & LASTING_STORAGE) == 0;
-        bool meets = named.contains(declaration_of(ref)) && inlined.statement->loc.offset <= object->loc.offset &&
-                     object->loc.offset < inlined.block->end_loc.offset;
+        bool meets = named.contains(declaration_of(ref)) && inlined.statement->loc.offset <= made.at->loc.offset &&
+                     made.at->loc.offset < inlined.block->end_loc.offset;
         // `q[0]` counts as a part of `q` where Cove does not know the type of `q`, which may be a pointer's.
-        change(declaration_of(ref), object, how, !assigned || !automatic || is_unknown(object->sem) || meets);
+        if (made.access != 's' || !automatic || is_unknown(made.at->sem) || meets) {
+            changed.try_emplace(declaration_of(ref), made.how + (" on line " + std::to_string(made.at->loc.line())));
+        }
     };
     auto collect = [&named](const Expr *e) { named.insert(declaration_of(e->name.to)); };
     for_initializer(inlined.decl->init, [&collect](const Expr *init) { for_parts(init, collect); });
 
-    walk(inlined.function->body, path, [&](const Stmt *stmt, const std::vector<const Stmt *> &) {
-        for_roots(stmt, [&](const Expr *root) {
-            for_parts(root, [&](const Expr *e) {
-                if (written_operand(*e) != nullptr) {
-                    add(written_operand(*e), "is assigned again", true);
-                }
-
-                for (const auto &[name, ref] : e->name.rare->expansion_locals) {
-                    change(declaration_of(ref), e, "is named by a macro", true);
-                }
-
-                for (const Expr *arg : called_macro(*e) != nullptr ? e->args : std::vector<Expr *>{}) {
-                    add(arg, "is an argument of a C macro");
-                }
-            });
-            for_addresses(root, false, false,
-                          [&](const Expr *e, bool) { add(e, "has its address taken, as by a method call,"); });
-        });
-
-        for (const Expr *target : stmt->destructures ? comma_operands(stmt->expr) : std::vector<Expr *>{}) {
-            add(target, "is assigned again", true);
-        }
-    });
+    for_changes(*inlined.function, add);
 
     return changed;
 }

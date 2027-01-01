@@ -5,8 +5,9 @@
 source "$(dirname "$0")/lib.sh"
 
 # The code cove check --index offers for what a declaration lacks (docs/build/editor-index.md, Fixes): the functions an
-# impl leaves out, the impl a bound needs, the cases a switch lacks and a doc comment, the last two as `rewrite` lines on
-# stdout; fixes.py says what each row requires. A build of the files the actions wrote code to prints no warning.
+# impl leaves out, the impl a bound needs, the attribute of a function that passes a format on, the cases a switch lacks
+# and a doc comment, the last two as `rewrite` lines on stdout; fixes.py says what each row requires. A build of the
+# files the actions wrote code to prints no warning.
 
 fixes <<'PY'
 import os
@@ -54,6 +55,20 @@ MARK = "Write [[commutative]] before 'mul'"
 TIMES = "\n    /** This many. */\n    inline Self mul(const int *n) const {\n        return (Self){ self.cents * *n };\n    }\n"
 row(MONEY % ("Mul<int>", TIMES, "return (int)(3 * (Money){ 2 }).cents;"), "takes them in the other order", MARK,
     expect={MARK: "*/\n    [[commutative]] inline Self mul("})
+# The attribute that a function which passes its format on lacks, before what its declaration starts with.
+FORWARDS = "import std::io;\n\n%s\n\nint main() {\n    return 0;\n}\n"
+FORMATTED = "(const char *format, ...args) {\n%s    io::printf(format, ...args);\n%s}"
+IN_IMPL = FORMATTED % ("    ", "    ")
+for before, declared, after, numbers in [
+        ("/** Its use. */\n", "void warn", FORMATTED % ("", ""), "1, 2"),
+        ("", "[[discardable]] static void warn", FORMATTED % ("", ""), "1, 2"),
+        ("struct P {\n    int x;\n}\n\nimpl P {\n    ", "void warn", IN_IMPL + "\n}", "2, 3"),
+        ("struct P {\n    int x;\n}\n\ntrait Tr {\n    ", "void warn",
+         "(const char *format, ...args);\n}\n\nimpl Tr for P {\n    void warn" + IN_IMPL + "\n}", "2, 3")]:
+    attribute = f"[[gnu::format(printf, {numbers})]]"
+    title = f"Write {attribute} before 'warn'"
+    row(FORWARDS % (before + declared + after), "Cove does not check calls of 'warn'", title,
+        expect={title: before + attribute + " " + declared + "("})
 for form in ("int *", "const int"):
     row(OPS % ("", form, "\n"), "is missing 'compare_key'")
 

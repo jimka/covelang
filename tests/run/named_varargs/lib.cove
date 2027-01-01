@@ -72,7 +72,7 @@ int doubled(int count, ...args) { return twice_sum(count, ...args); }
 struct Counter { int n; }
 
 trait Teller {
-    int tell(const char *fmt, ...args);    // the name has no effect in a declaration
+    [[gnu::format(printf, 2, 3)]] int tell(const char *fmt, ...args);    // the name has no effect in a declaration
     static int nth(int index, ...args);
 }
 

@@ -38,12 +38,16 @@ int main() {
 }
 $ cove check main.cove
 
-== format-without-the-attribute
+== format-changed-before-it-is-passed
 -- main.cove
 import std::io;
 import std::string { Str };
 
 void warn(const char *format, ...args) {
+    if (format == nullptr) {
+        format = "";
+    }
+
     io::printf(format, ...args);
 }
 
@@ -53,6 +57,65 @@ int main() {
     return 0;
 }
 $ cove check main.cove
+
+== format-after-a-read-argument
+-- main.cove
+import std::io;
+import std::string { Str };
+import c "stdarg.h";
+
+void warn(const char *format, ...args) {
+    io::printf("%d ", va_arg(args, int));
+    io::printf(format, ...args);
+}
+
+int main() {
+    Str s = "ab";
+    warn("%s\n", 7, s);
+    return 0;
+}
+$ cove check main.cove
+
+== format-to-a-plain-c-function
+-- log.h
+#include <stdarg.h>
+void log_list(const char *format, va_list args);
+-- main.cove
+import std::string { Str };
+import c "log.h";
+
+void warn(const char *format, ...args) {
+    log_list(format, args);
+}
+
+int main() {
+    Str s = "ab";
+    warn("%s %d\n", s, 7);
+    return 0;
+}
+$ cove check main.cove
+
+== format-changed-by-a-pasted-name
+-- clear.h
+#define CLEAR(end) for##end = "again\n"
+-- main.cove
+import std::io;
+import std::string { Str };
+import c "clear.h";
+
+void warn(const char *format, ...args) {
+    CLEAR(mat);
+    io::printf(format, ...args);
+}
+
+int main() {
+    Str s = "ab";
+    warn("%s %d\n", s, 7);
+    return 0;
+}
+$ cove check main.cove
+main.cove:5:6: warning: Cove does not check calls of 'warn' against 'format', which it passes on with its arguments as the format of 'io::printf'; declare it '[[gnu::format(printf, 1, 2)]]' (spec 7.6)
+main.cove:7:15: note: the format is passed on here
 
 == format-without-builtins
 -- main.cove

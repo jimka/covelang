@@ -7,6 +7,8 @@
 #include <climits>
 
 #include "sema/check_internal.h"
+#include "sema/extract.h"
+#include "sema/fixes.h"
 #include "sema/names.h"
 #include "support/diag.h"
 
@@ -35,6 +37,14 @@ const Attribute *format_attribute(const Attributes &attrs) {
     });
 
     return found != attrs.end() ? &*found : nullptr;
+}
+
+/** The `gnu::format` that calls of `declaration` are checked by, or null; `declaration` may be null. */
+const Attribute *declared_format(const Decl *declaration) {
+    const Attribute *own = declaration != nullptr ? format_attribute(declaration->attrs) : nullptr;
+    const DeclGroup *group = declaration != nullptr ? declaration->group : nullptr;
+
+    return own == nullptr && group != nullptr ? format_attribute(group->attrs) : own;
 }
 
 /** True if `type` is or holds a type Cove cannot spell in C, which it cannot tell or which an error left. */
@@ -143,15 +153,17 @@ std::string Checker::format_type(const SemType *type) {
  * Record `call`, whose arguments fit `function`, the callee's type after `skipped` parameters, if it has a format: that
  * of the `gnu::format` of its `declaration`, or for a C function with `...` its last parameter where that points to
  * `char`, as libclang knows whether that is one. Where a type parameter decides an argument's type, each copy is
- * judged. An argument that a `%s` may take as a text gets its `text_view`.
+ * judged. An argument that a `%s` may take as a text gets its `text_view`. A C function's may be a va_list, for `own`.
  */
 void Checker::note_format(Expr *call, const SemType &function, size_t skipped, const Decl *declaration) {
-    const Attribute *own = declaration != nullptr ? format_attribute(declaration->attrs) : nullptr;
-    const DeclGroup *group = declaration != nullptr ? declaration->group : nullptr;
-    const Attribute *attribute = own == nullptr && group != nullptr ? format_attribute(group->attrs) : own;
+    const Attribute *attribute = declared_format(declaration);
     FormatCall noted{.call = call, .format = call->args.size(), .first = call->args.size()};
-    size_t format = function.params.size();  // counted from 1 with `self`, as is `first`
-    size_t first = format + 1;
+    // From 1 with `self`, as is `first`: a C function's is its last one before its `...` or its va_list.
+    size_t format = function.params.size() - (function.variadic || function.params.empty() ? 0 : 1);
+    size_t first = function.variadic ? format + 1 : 0;
+    auto points_to_char = [this](const SemType *type) {
+        return type->kind == SemKind::Pointer && _types.without_quals(type->base) == _types.builtin(BuiltinKind::Char);
+    };
 
     if (attribute != nullptr) {
         // `0` for arguments in a va_list, of which only the format's text is checked.
@@ -160,11 +172,11 @@ void Checker::note_format(Expr *call, const SemType &function, size_t skipped, c
         std::string kind = canonical_attribute_name(attribute->args[0]) + "__, 1, " + (first == 0 ? "0" : "2");
         noted.callee = "[[__gnu__::__format__(__" + kind + ")]] void (*__cove_format__)(const char *, ...); " +
                        "__cove_format__(";
-    } else if (call->called->callee.kind == Callee::Kind::C && function.variadic && !call->forwards_va &&
-               format > 0 && function.params.back()->kind == SemKind::Pointer &&
-               _types.without_quals(function.params.back()->base) == _types.builtin(BuiltinKind::Char)) {
+    } else if (call->called->callee.kind == Callee::Kind::C && !call->forwards_va && format > 0 &&
+               points_to_char(function.params[format - 1]) &&
+               (function.variadic || function.params.back() == va_list_type())) {
         noted.callee = "(" + strip_parens(call->lhs)->name.segments.back().name + ")(";  // in `()`, no macro's call
-        std::ranges::for_each(function.params | std::views::drop(1), [&](auto *) { noted.callee += "0, "; });
+        std::ranges::for_each(function.params | std::views::take(format - 1), [&](auto *) { noted.callee += "0, "; });
     } else {
         return;
     }
@@ -175,14 +187,22 @@ void Checker::note_format(Expr *call, const SemType &function, size_t skipped, c
         noted.first = first != 0 && at >= first ? i : noted.first;
     }
 
+    const Decl *around = _at.function != nullptr ? declaration_of(_at.function->sym) : nullptr;
+
+    if (first == 0 && noted.format < call->args.size() && around != nullptr && declared_format(around) == nullptr &&
+        points_to_char(call->args[noted.format]->sem) && _types.decayed(call->args.back()->sem) == va_list_type()) {
+        noted.own = strip_parens(call->args[noted.format])->name.to.param();
+    }
+
     // Only an argument of `...` may become two.
     noted.statement = function.variadic && first == function.params.size() + 1 ? _at.statement : nullptr;
     noted.place = call_place();
 
     auto depends = [](const Expr *arg) { return arg->sem != nullptr && holds_param(arg->sem); };
 
-    // Where a default gives the format, or one of the arguments of a function without `...`, only clang judges it.
-    if (noted.format == call->args.size() || (!function.variadic && !call->called->filled.empty())) {
+    // Only clang judges a default's format or argument, and a C function's format with a va_list that is not `own`.
+    if (noted.format == call->args.size() || (!function.variadic && !call->called->filled.empty()) ||
+        (attribute == nullptr && first == 0 && noted.own == nullptr)) {
         return;
     }
 
@@ -241,7 +261,9 @@ void Checker::add_format_call(const FormatCall &noted, FormatQuestion &question)
         }
     }
 
-    if (!known && passed.empty()) {
+    if (noted.own != nullptr) {
+        passed.emplace_back(", *(__builtin_va_list *)0", nullptr);
+    } else if (!known && passed.empty()) {
         return;
     }
 
@@ -250,6 +272,8 @@ void Checker::add_format_call(const FormatCall &noted, FormatQuestion &question)
 
     if (known) {
         question.add_format(args[noted.format]);
+    } else if (noted.own != nullptr) {
+        question.add("\"%[\"", args[noted.format]);  // unfinished, in other words for `printf` than for `scanf`
     } else {
         question.add("\"" + conversions + "\"");
     }
@@ -271,6 +295,14 @@ std::optional<std::pair<Loc, std::string>> Checker::format_finding(const MacroAn
     const FormatQuestion::Line &piece = question.lines.at(range.line - 1);
     const FormatQuestion::Line &at = question.lines.at(found.line - 1);
     Expr *arg = at.literal != nullptr ? question.lines.at(found.ranges.front().line - 1).expr : at.expr;
+
+    if (at.call->own != nullptr) {
+        if (text == "incomplete format specifier" || text.starts_with("no closing ']'")) {
+            _forwarded.try_emplace(at.call->call, at.call->own, text.starts_with("no") ? "scanf" : "printf");
+        }
+
+        return std::nullopt;
+    }
 
     if (arg == nullptr) {
         return std::nullopt;
@@ -346,6 +378,110 @@ std::optional<std::pair<Loc, std::string>> Checker::format_finding(const MacroAn
              text.starts_with("more '%' conversions than data arguments")
                  ? conversion + " has no argument (spec 7.6)"
                  : "the C compiler does not take this format: " + text + " (spec 7.6)"}};
+}
+
+/**
+ * True if the `gnu::format` that `noted` needs describes all that `function`, its own or another impl's of its trait,
+ * does: the format's parameter is not changed, and each va_list is only in a `va_start`, `va_copy` or `va_end`, in a
+ * cast to void, or passed on with that format.
+ */
+bool Checker::only_forwards(const Symbol &function, const FormatCall &noted) {
+    const Stmt *body = function.decl->body;
+    const Type &type = *function.decl->type;
+    const Decl *declared = declaration_of(&function);
+    const auto place = static_cast<size_t>(noted.own - noted.place.function->type->params.begin());
+    const std::pair forwarded(&type.params[place], _forwarded[noted.call].second);
+    // The function's list: its `...args`, or the parameter at the place of the one that `noted` passes on.
+    const Param *list = strip_parens(noted.call->args.back())->name.to.param();
+    const Param *own = type.variadic || list == nullptr ? &type.rare->va_param : forwarded.first + (list - noted.own);
+    std::vector<Binding> lists;
+    std::set<const Expr *> known;
+    auto in_body = function.module->ast.all<Expr>() | std::views::filter([body](const Expr &e) {
+        return body != nullptr && body->loc.offset < e.loc.offset && e.loc.offset < body->end_loc.offset;
+    });
+    auto is_list = [&](const Binding &to) {
+        return to.param() == own || std::ranges::find(lists, to) != lists.end();
+    };
+    // An impl's function that does not match its trait's is an error of its own.
+    bool only = body != nullptr && declared->type->variadic == type.variadic &&
+                _types.without_quals(declared->type->params[place].sem) == _types.without_quals(type.params[place].sem);
+
+    for (const Expr &e : in_body) {
+        std::string callee = e.called->callee.kind == Callee::Kind::C ? callee_ident(&e).name : "";
+        size_t taken = callee == "va_copy" ? 2 : callee == "va_start" || callee == "va_end" ? 1 : 0;
+        auto call = _forwarded.find(&e);
+        bool discards = e.kind == ExprKind::Cast && e.sem == _types.builtin(BuiltinKind::Void);
+        known.insert(discards ? strip_parens(e.lhs) : nullptr);
+
+        for (size_t i = 0; i < e.args.size(); i++) {
+            const Expr *arg = strip_parens(e.args[i]);
+
+            if (i < taken || (call != _forwarded.end() && i + 1 == e.args.size())) {
+                // Another function may start a list that is no local, or the one beside a `...`.
+                bool started = arg->name.to.param() == nullptr || !type.variadic || arg->name.to.param() == own;
+                only &= arg->name.to.is_local() && started && (i < taken || call->second == forwarded);
+                known.insert(arg);
+                lists.push_back(arg->name.to);
+            }
+
+            // A call of the declaration, which will have the attribute too, with the same format.
+            if (e.called->callee.declaration == declared && arg->name.to.param() == forwarded.first &&
+                e.argument_position(i) + (strip_parens(e.lhs)->kind == ExprKind::Member ? 1 : 0) == place) {
+                std::ranges::for_each(e.args.get(), [&](auto *each) { known.insert(strip_parens(each)); });
+            }
+        }
+    }
+
+    for (const Expr &e : in_body) {
+        // A name that reads an argument, or starts a list other than by `va_start`, which names it.
+        std::set<std::string> reached = names_through(*function.module, e.name.spelling());
+        only &= !reached.contains("__builtin_va_arg") &&
+                (!reached.contains("__builtin_va_start") || e.name.spelling() == "va_start");
+        only &= !is_list(e.name.to) || known.contains(&e);
+        only &= std::ranges::none_of(e.name.rare->expansion_locals | std::views::values, is_list);
+    }
+
+    for_changes(*function.decl, [&](auto &c) { only &= c.of.param() != forwarded.first || c.access == 'r'; });
+
+    // Where `noted` passes a copy, a function that passes none on does not show which parameter is its list.
+    return only && (type.variadic || list != nullptr || !lists.empty());
+}
+
+/**
+ * Warn of each function whose calls Cove does not check although it passes its format on, with a note at its first such
+ * call; of a trait's only where one attribute suits every impl's (only_forwards), also one that passes no format on.
+ */
+void Checker::warn_unchecked_calls() {
+    std::set<const Decl *> judged;
+
+    for (const auto &module : _program.modules) {
+        for (const FormatCall &noted : _format_calls[module.get()]) {
+            const Decl *declared = noted.own != nullptr ? declaration_of(noted.place.function->sym) : nullptr;
+            auto suits = [&](const Symbol *other) {
+                return declaration_of(other) != declared || only_forwards(*other, noted);
+            };
+            auto of_impls = _impls.all | std::views::transform(&ImplInfo::defined) | std::views::join;
+
+            if (!_forwarded.contains(noted.call) || !judged.insert(declared).second ||
+                !suits(noted.place.function->sym) || !std::ranges::all_of(of_impls | std::views::values, suits)) {
+                continue;
+            }
+
+            const Type &type = *declared->type;
+            auto format = static_cast<size_t>(noted.own - noted.place.function->type->params.begin());
+            const Param &param = type.params[format].name.name.empty() ? *noted.own : type.params[format];
+            std::string attribute = "[[gnu::format(" + _forwarded[noted.call].second + ", " +
+                                    std::to_string(format + 1) + ", " +
+                                    std::to_string(type.variadic ? type.params.size() + 1 : 0) + ")]]";
+            warning(declared->name.loc,
+                    "Cove does not check calls of '" + declared->name.name + "' against '" + param.name.name +
+                        "', which it passes on with its arguments as the format of '" + callee_ident(noted.call).name +
+                        "'; declare it '" + attribute + "' (spec 7.6)");
+            note(noted.call->loc, "the format is passed on here");
+            offer(*spelling_module(declared->name.loc), "Write " + attribute + " before '" + declared->name.name + "'",
+                  {{.at = declared->group->loc, .text = attribute + " "}});
+        }
+    }
 }
 
 /** What libclang finds in the formats of `calls`, each with its place, in the module being checked or copied into. */

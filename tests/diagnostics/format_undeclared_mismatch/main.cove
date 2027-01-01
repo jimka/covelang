@@ -1,0 +1,25 @@
+// A trait whose function an impl does not match is not told to declare the impl's format (spec 7.6).
+import c "stdio.h";
+
+trait Shows {
+    int by_number(int x, ...args);
+    int without_rest(const char *format);
+}
+
+struct Log {
+    int lines;
+}
+
+impl Shows for Log {
+    int by_number(const char *format, ...args) {
+        return self.lines + vprintf(format, args);
+    }
+
+    int without_rest(const char *format, ...args) {
+        return self.lines + vprintf(format, args);
+    }
+}
+
+int main() {
+    return 0;
+}

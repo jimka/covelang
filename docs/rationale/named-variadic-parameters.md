@@ -6,21 +6,21 @@
 // logger.cove
 import std::io;
 
-io::Error say(const char *fmt, ...args) {
+[[gnu::format(printf, 1, 2)]] io::Error say(const char *fmt, ...args) {
     return io::printf(fmt, ...args);
 }
 
-io::Error warn(const char *fmt, ...args) {
+[[gnu::format(printf, 1, 2)]] io::Error warn(const char *fmt, ...args) {
     return say(fmt, ...args);
 }
 ```
 ```c
 // generated C, abridged
-struct std__error__Error logger__say(const char *fmt, ...) { va_list args; va_start(args, fmt); struct std__error__Error cove_r__ = logger__say__va__(fmt, args); va_end(args); return cove_r__; }
-struct std__error__Error logger__say__va__(const char *fmt, [[maybe_unused]] va_list args) {
+[[gnu::format(printf, 1, 2)]] struct std__error__Error logger__say(const char *fmt, ...) { va_list args; va_start(args, fmt); struct std__error__Error cove_r__ = logger__say__va__(fmt, args); va_end(args); return cove_r__; }
+[[gnu::format(printf, 1, 0)]] struct std__error__Error logger__say__va__(const char *fmt, [[maybe_unused]] va_list args) {
     return std__io__printf__va__(fmt, args);
 }
-struct std__error__Error logger__warn__va__(const char *fmt, [[maybe_unused]] va_list args) {
+[[gnu::format(printf, 1, 0)]] struct std__error__Error logger__warn__va__(const char *fmt, [[maybe_unused]] va_list args) {
     return logger__say__va__(fmt, args);
 }
 ```
@@ -36,6 +36,14 @@ main.cove:6:37: error: '%d' takes 'int', but this argument has type 'unsigned lo
 ```
 
 An argument that no conversion uses is an error too. C ignores it, but it is a mistake in the format or in the call. A format in a variable stays allowed, as for translated messages, and then only an argument that no conversion could take is an error. The check runs in the compiler alone and adds nothing at run time.
+
+**A function that passes a format on.** `say` has `gnu::format`, so Cove checks its calls as it checks those of `io::printf`. Without the attribute, a wrong argument, such as a `Str` under `%s`, would print nonsense without a word. So Cove tells you to write it, and the editor inserts it:
+
+```text
+logger.cove:4:11: warning: Cove does not check calls of 'say' against 'fmt', which it passes on with its arguments as the format of 'io::printf'; declare it '[[gnu::format(printf, 1, 2)]]' (spec 7.6)
+```
+
+It is a warning, not an error, because the function may be right as it is. One that prints a raw text on one path and a format on another may be called with a raw text that holds a `%`. Only you know whether every call passes a format.
 
 **`%s` with a text.** C's `printf` has no conversion for a text with a length, only `%.*s`, which takes the length and the pointer apart. Cove knows the type of each argument, so it writes that form for you, for a `Str` as here and for every value that a `Str` parameter takes, such as a `String`:
 
@@ -58,4 +66,5 @@ A `String`, a `Utf8` or a string type of your own goes as its `as_str()`, which 
 - `%.*s` with a text: its `int` would become the smaller of two lengths, but another branch of the format may print that `int` as a number. It is an error; use a number in the format, or pass a length and `data` as in C.
 - Two lengths for the branches of `c ? "%.2s" : "%s"`: the length would have to depend on `c`, which may have side effects. It is an error; write a call for each.
 - A table of the conversions in Cove: clang has one, for `printf` and `scanf`, and Cove asks it, so the two always agree.
+- Checking the calls by what the body does, without the attribute: a call would then be an error because of a line in another function's body, perhaps in another module, and nothing in the declaration would say so. A function that prints a raw text on one path would have right calls refused. The attribute says it once, to readers, to the C compiler and to C callers.
 - Copying the `va_list` on a forward: C passes it to `vprintf` without a copy, so Cove does too; use `va_copy` where you need one.

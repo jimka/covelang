@@ -19,7 +19,7 @@ impl Rect {
     }
 }
 
-int say(const char *tag, const char *fmt, ...args) {
+[[gnu::format(printf, 2, 3)]] int say(const char *tag, const char *fmt, ...args) {
     printf("%s: ", tag);
 
     return vprintf(fmt, args);

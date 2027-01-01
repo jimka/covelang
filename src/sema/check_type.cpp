@@ -677,13 +677,13 @@ const SemType *Checker::param_type(Param &param) {
 }
 
 /**
- * Record the type of `param`, a named variadic parameter, the va_list variant's parameter: the target's `va_list`,
- * clang's own `__builtin_va_list`, which the module's C file declares (CLANG_OWN) whatever the module lists or imports,
- * adjusted as a parameter (spec 7.6); unknown where libclang could not read the C file.
+ * The type of a `va_list` parameter, as `...args` is (spec 7.6): clang's own `__builtin_va_list`, which the module's C
+ * file declares (CLANG_OWN) whatever the module imports, adjusted; unknown where libclang could not read the C file.
  */
-void Checker::va_param_type(Param &param) {
+const SemType *Checker::va_list_type() {
     const CName *type = c_meaning(*_at.module, "__builtin_va_list").type.name;
-    param.sem = _param_types[&param] = _types.decayed(type != nullptr ? type->type : _types.unknown());
+
+    return _types.decayed(type != nullptr ? type->type : _types.unknown());
 }
 
 /**

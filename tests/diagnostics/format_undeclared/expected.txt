@@ -1,0 +1,74 @@
+main.cove:18:6: warning: Cove does not check calls of 'forwards' against 'format', which it passes on with its arguments as the format of 'io::printf'; declare it '[[gnu::format(printf, 1, 2)]]' (spec 7.6)
+main.cove:19:15: note: the format is passed on here
+main.cove:22:5: warning: Cove does not check calls of 'lists' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 1, 2)]]' (spec 7.6)
+main.cove:23:19: note: the format is passed on here
+main.cove:26:5: warning: Cove does not check calls of 'in_parentheses' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 1, 2)]]' (spec 7.6)
+main.cove:27:19: note: the format is passed on here
+main.cove:30:5: warning: Cove does not check calls of 'into_buffer' against 'format', which it passes on with its arguments as the format of 'vsnprintf'; declare it '[[gnu::format(printf, 3, 4)]]' (spec 7.6)
+main.cove:31:21: note: the format is passed on here
+main.cove:34:5: warning: Cove does not check calls of 'measured' against 'format', which it passes on with its arguments as the format of 'vsnprintf'; declare it '[[gnu::format(printf, 3, 4)]]' (spec 7.6)
+main.cove:37:27: note: the format is passed on here
+main.cove:43:5: warning: Cove does not check calls of 'copied' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 1, 2)]]' (spec 7.6)
+main.cove:46:25: note: the format is passed on here
+main.cove:52:6: warning: Cove does not check calls of 'copy_forwarded' against 'format', which it passes on with its arguments as the format of 'io::printf'; declare it '[[gnu::format(printf, 1, 2)]]' (spec 7.6)
+main.cove:55:15: note: the format is passed on here
+main.cove:59:5: warning: Cove does not check calls of 'reads' against 'format', which it passes on with its arguments as the format of 'vscanf'; declare it '[[gnu::format(scanf, 1, 2)]]' (spec 7.6)
+main.cove:60:18: note: the format is passed on here
+main.cove:63:5: warning: Cove does not check calls of 'reads_text' against 'format', which it passes on with its arguments as the format of 'vsscanf'; declare it '[[gnu::format(scanf, 2, 3)]]' (spec 7.6)
+main.cove:64:19: note: the format is passed on here
+main.cove:67:5: warning: Cove does not check calls of 'by_header' against 'format', which it passes on with its arguments as the format of 'log_checked'; declare it '[[gnu::format(printf, 1, 2)]]' (spec 7.6)
+main.cove:68:23: note: the format is passed on here
+main.cove:71:5: warning: Cove does not check calls of 'asserted' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 1, 2)]]' (spec 7.6)
+main.cove:74:19: note: the format is passed on here
+main.cove:77:5: warning: Cove does not check calls of 'in_one_branch' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 2, 3)]]' (spec 7.6)
+main.cove:78:40: note: the format is passed on here
+main.cove:81:5: warning: Cove does not check calls of 'takes_list' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 1, 0)]]' (spec 7.6)
+main.cove:82:19: note: the format is passed on here
+main.cove:85:5: warning: Cove does not check calls of 'generic' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 2, 0)]]' (spec 7.6)
+main.cove:88:19: note: the format is passed on here
+main.cove:91:5: warning: Cove does not check calls of 'plain' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 1, 2)]]' (spec 7.6)
+main.cove:94:25: note: the format is passed on here
+main.cove:100:5: warning: Cove does not check calls of 'plain_twice' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 1, 2)]]' (spec 7.6)
+main.cove:103:25: note: the format is passed on here
+main.cove:112:12: warning: Cove does not check calls of 'is_static' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 1, 2)]]' (spec 7.6)
+main.cove:113:19: note: the format is passed on here
+main.cove:116:12: warning: Cove does not check calls of 'is_inline' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 1, 2)]]' (spec 7.6)
+main.cove:117:19: note: the format is passed on here
+main.cove:120:21: warning: Cove does not check calls of 'is_discardable' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 1, 2)]]' (spec 7.6)
+main.cove:121:19: note: the format is passed on here
+main.cove:125:5: warning: Cove does not check calls of 'documented' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 1, 2)]]' (spec 7.6)
+main.cove:126:19: note: the format is passed on here
+main.cove:134:10: warning: Cove does not check calls of 'method' against 'format', which it passes on with its arguments as the format of 'io::printf'; declare it '[[gnu::format(printf, 3, 4)]]' (spec 7.6)
+main.cove:136:19: note: the format is passed on here
+main.cove:139:17: warning: Cove does not check calls of 'of_type' against 'format', which it passes on with its arguments as the format of 'io::printf'; declare it '[[gnu::format(printf, 1, 2)]]' (spec 7.6)
+main.cove:140:19: note: the format is passed on here
+sink.cove:6:10: warning: Cove does not check calls of 'put' against 'text', which it passes on with its arguments as the format of 'io::printf'; declare it '[[gnu::format(printf, 3, 4)]]' (spec 7.6)
+main.cove:147:19: note: the format is passed on here
+sink.cove:115:10: warning: Cove does not check calls of 'put' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 2, 0)]]' (spec 7.6)
+main.cove:191:30: note: the format is passed on here
+main.cove:202:5: warning: Cove does not check calls of 'again' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 2, 3)]]' (spec 7.6)
+main.cove:208:28: note: the format is passed on here
+main.cove:211:5: warning: Cove does not check calls of 'again_literal' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 2, 3)]]' (spec 7.6)
+main.cove:212:69: note: the format is passed on here
+main.cove:215:5: warning: Cove does not check calls of 'again_local' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 2, 3)]]' (spec 7.6)
+main.cove:216:71: note: the format is passed on here
+main.cove:219:5: warning: Cove does not check calls of 'again_plain' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 2, 3)]]' (spec 7.6)
+main.cove:226:25: note: the format is passed on here
+main.cove:232:5: warning: Cove does not check calls of 'again_default' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 1, 0)]]' (spec 7.6)
+main.cove:233:61: note: the format is passed on here
+sink.cove:119:9: warning: Cove does not check calls of 'put' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 2, 0)]]' (spec 7.6)
+main.cove:240:23: note: the format is passed on here
+sink.cove:123:10: warning: Cove does not check calls of 'put' against 'format', which it passes on with its arguments as the format of 'io::printf'; declare it '[[gnu::format(printf, 2, 3)]]' (spec 7.6)
+main.cove:256:19: note: the format is passed on here
+main.cove:270:5: warning: Cove does not check calls of 'with_line' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 1, 2)]]' (spec 7.6)
+main.cove:273:19: note: the format is passed on here
+main.cove:277:5: warning: Cove does not check calls of 'into_bytes' against 'format', which it passes on with its arguments as the format of 'vsnprintf'; declare it '[[gnu::format(printf, 3, 4)]]' (spec 7.6)
+main.cove:278:41: note: the format is passed on here
+sink.cove:107:10: warning: Cove does not check calls of 'put' against 'format', which it passes on with its arguments as the format of 'io::printf'; declare it '[[gnu::format(printf, 2, 3)]]' (spec 7.6)
+main.cove:284:19: note: the format is passed on here
+sink.cove:127:10: warning: Cove does not check calls of 'put' against 'format', which it passes on with its arguments as the format of 'io::printf'; declare it '[[gnu::format(printf, 2, 3)]]' (spec 7.6)
+main.cove:291:19: note: the format is passed on here
+main.cove:302:5: warning: Cove does not check calls of 'ignores_in_part' against 'format', which it passes on with its arguments as the format of 'vprintf'; declare it '[[gnu::format(printf, 2, 3)]]' (spec 7.6)
+main.cove:309:19: note: the format is passed on here
+sink.cove:111:10: warning: Cove does not check calls of 'put' against 'format', which it passes on with its arguments as the format of 'io::printf'; declare it '[[gnu::format(printf, 2, 3)]]' (spec 7.6)
+sink.cove:140:19: note: the format is passed on here
