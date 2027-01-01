@@ -391,3 +391,22 @@ Blank lines:
 [^style-check]: The 17 files are target files of other architectures, portable files that the host's target file replaces, and modules that no test of `tests/std` imports, such as `std::text::simdutf`. A second run for AArch64 still leaves 8 of them. The checker needs no build and takes little time, and its agreement with `cove fmt` tests both. Once `cove fmt` also wraps long lines, a plan can weigh the checker again.
 
 [^stress]: With the prototype, 491 of 704 programs parsed as written and 484 when joined, and each of them formatted to the same text the second time. So did std and its tests, joined.
+
+---
+
+## Implementation Notes
+
+- **The line below an item.** The plan took `_last.out + 1` as the line after an item. After a statement whose line ends in a comment over several lines, that is the comment's second line, so the blank line would have landed inside the comment. `LastToken::below` records the line after the token and after such a comment, and `starts_line`, `opens`, `end_item`, `start_item` and `place_comment` all read it. It also fixes an older bug: an end-of-line comment after a comment over several lines was written inside that comment, which the safety check reported as a bug in `cove fmt`.
+- **The last import.** `start_item` asks `Frame::item`, the first token of the frame's current item, whether the item before an `export` is an import. The plan's prototype read it back from the output text, which misses an import with a comment before it.
+- **`return` in a macro argument.** A `return` that only the preprocessor reads, as in `NAME(return 1)`, asks for no blank line: its role is `Verbatim`.
+- **Comments that document a declaration.** The plan let an end-of-line comment follow the token it stood after: `int one(void) { return 1; } // one` ended as `}    // one`. Cove takes such a comment as the doc comment only on the signature's line, so the split would have taken the doc away. A first version put the comment on the line of the block's `{`, which guessed the declaration and left five known gaps. Now one rule holds: the comment goes on the output line of the signature of the first declaration it documents, and one that documents nothing never lands on a signature's line. The parser marks the ends of the signatures (`TokenMark::signature_end`), since it alone knows them, and the formatter picks the first by the order of the items, as the index does. `test_fmt.sh` compares which name each comment documents before and after, over every kind of declaration.
+- **The order of comments.** As an end-of-line comment can pass one inside the block, the safety check compares comments without their order. Comments in a row at a line's end move together; apart, `} /* two */ // notes` needed a second run.
+- **A doc statement and a declaration on one line** share the comment at its end. It stays with the doc statement, which does not compile without one, and the declaration loses it: accepted.
+- **Continuation lines.** Their shift is measured from the first token or comment of the line the item started on. The plan's measure, that line's blanks, belongs to the comment when a comment over several lines ends there, and then each run moved the lines further.
+- **Blank lines after an added `{`.** One above a comment between the head and the body is dropped at once; before, only the second run dropped it, in the old formatter too.
+- **Smaller structure.** `spaced` gets the text of the next token from the re-lexed tokens, without a search.
+- **The example of `std::posix::netdb`** reached 13 lines with its blank lines, and a module's example may have 12. It now shows `resolves` in place of `first_family`.
+- **Line numbers in std's tests.** The tests that expect an abort name its line. Those numbers moved with the formatting, in eight files.
+- **`test_api_docs.sh`** states how `gen_api.py` wraps an example, so its expected modules got the blank line of step 6 too.
+- **What cannot join the `}`, `else` or `defer` before it**, as a comment line stands between, goes to the level of its item. `goes_on` tells both where a line starts and its column. The plan left it a continuation line, whose old column says nothing once the line it lined up with is split.
+- **Size:** `src/` grew by 73 lines of code and 130 in all. The budget was raised to 80 and 130 for the rule on comments; the version before it took 49 and 85.
