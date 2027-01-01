@@ -11,6 +11,8 @@ import std::text::utf8::scan;
 import std::text::utf8::scan::portable;
 import std::test;
 import std::bench;
+import std::libc::stdlib { free, malloc };
+import std::libc::string as cstring { memcpy, memset };    // `as`, since std::string binds `string`
 import text::utf8::texts;
 
 enum : size_t {
@@ -291,31 +293,40 @@ static void bench_validate(const char *name, texts::Script script) {
 
 [[test]] void encode_into_less_than_the_most_bytes_names_the_line() {
     char out[8];
-    test::expect_abort("utf8_test.cove:295: the buffer has length 3 and needs at least 4");
+    test::expect_abort("utf8_test.cove:297: the buffer has length 3 and needs at least 4");
     (void)utf8::encode('a', out[5:]);
+}
+
+/** Checks is_valid on a text in a block of its exact size, so that a run with ASan finds a read past it. */
+static void check_is_valid(const char *text, size_t len, bool valid, size_t at) {
+    char *block = malloc(len);
+    defer free(block);
+
+    if (len != 0) {
+        memcpy(block, text, len);
+    }
+
+    test::checkf(utf8::is_valid((Str){ block, len }) == valid, "%zu bytes with a changed one at %zu", len, at);
 }
 
 // Texts of 0 to 40 bytes, past five of is_valid's words, with a two-byte character or half of one at each place.
 [[test]] void is_valid_finds_a_wrong_byte_at_every_place() {
     test::check(utf8::is_valid((Str){}));
     char text[40];
-
-    for (size_t i = 0; i < sizeof(text); i++) {
-        text[i] = 'a';
-    }
+    memset(text, 'a', sizeof(text));
 
     for (size_t len = 0; len <= sizeof(text); len++) {
-        test::check(utf8::is_valid((Str){ text, len }));
+        check_is_valid(text, len, true, len);
 
         for (size_t at = 0; at < len; at++) {
             text[at] = '\xA9';
-            test::checkf(!utf8::is_valid((Str){ text, len }), "a lone A9 at %zu of %zu", at, len);
+            check_is_valid(text, len, false, at);
             text[at] = '\xC3';
-            test::checkf(!utf8::is_valid((Str){ text, len }), "a lone C3 at %zu of %zu", at, len);
+            check_is_valid(text, len, false, at);
 
             if (at + 1 < len) {
                 text[at + 1] = '\xA9';    // C3 A9 is `é`
-                test::checkf(utf8::is_valid((Str){ text, len }), "C3 A9 at %zu of %zu", at, len);
+                check_is_valid(text, len, true, at);
                 text[at + 1] = 'a';
             }
 
