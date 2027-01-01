@@ -80,7 +80,7 @@ commands:
   clean       remove the project's build directory
   test        build the project's *_test.cove files and run each [[test]] in a process of its own
   query       answer def, show, refs, callers, callees, impls or outline about a name or place (docs/build.md)
-  fmt         rewrite the source files in the layout of docs/conventions.md, keeping line breaks
+  fmt         rewrite the source files in the layout of docs/conventions.md
 
 options:
 )";

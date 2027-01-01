@@ -41,7 +41,10 @@ COVE
 export COVE_PATH=$PWD/lib
 
 formatted_util='int twice(int v) {
-    if (v) { return v * 2; }
+    if (v) {
+        return v * 2;
+    }
+
     return 0;
 }'
 
@@ -144,12 +147,98 @@ prints 'import c "loops.h";
 
 int sum(int n) {
     int s = 0;
-    EACH(i, 3) { s += i; }
-    EACH(i, 3) { s += i; }
-    EACH(i, n) {
-        EACH(j, i) { *&s += j; }
+
+    EACH(i, 3) {
+        s += i;
     }
-    if (n) { EACH(i, 2) { s--; } } else { s++; }
+
+    EACH(i, 3) {
+        s += i;
+    }
+
+    EACH(i, n) {
+        EACH(j, i) {
+            *&s += j;
+        }
+    }
+
+    if (n) {
+        EACH(i, 2) {
+            s--;
+        }
+    } else {
+        s++;
+    }
+
     EACH(i, 3);
+
     return s;
 }' "$COVE" fmt --print source/sum.cove
+
+# Each comment documents after formatting what it documented before, and one that documents nothing still does: the
+# index names the same comments for the same names.
+mkdir ../docs
+cd ../docs
+cat >main.cove <<'COVE'
+import c "stdlib.h";
+
+[[doc(abs)]]; // The absolute value.
+struct Point { int x; int y; }; // a point on the screen
+enum Color { RED, GREEN } // a color
+int twice(int v) { return v /* any */ * 2; } // doubles v
+typedef struct { int k; } Key; // a key
+enum { MAX = 8 }; // the most entries
+enum { LOW = 1, HIGH = 2 }; // the lowest
+int width; int height; // in pixels
+/** Halves v, rounding down. */
+int half(int v)
+{ // v is never negative here
+    return v / 2;
+}
+/** Does nothing. */
+void none(void)
+{} // nothing to do
+void nothing(void)
+{} // here neither
+struct Size // a size
+{ // in points
+    union { int wide; float exact; }; // how wide
+    int tall; int deep; // from the top
+    compose Point corner; int depth; // the nearest corner
+};
+struct Pair<T> { T a; T b; }
+; // not about Pair
+impl Point { int left(void) const { return self.x; } int top(void) const { return self.y; } } // the left edge
+impl<T> Pair<T> { T first(void) const { return self.a; } } // for every T
+trait Shape { int area(void) const; } // what has an area
+int count(int n, // how many
+          int step) { int sum = 0; int i = 0; // counts down
+    again: i++; sum += step; // once for each
+    for (int k = 0; k < 2; k++) { sum++; } // twice more
+    if (i < n) { goto again; } // not about a declaration
+    i++; sum++; // nor this
+    return sum; } // nor this
+COVE
+
+# The name and the text of each doc comment on one line that the index gives.
+doc_texts() {
+    "$COVE" check --index main.cove | awk -F '\t' '$1 == "doc" && NF == 7 { print $2, $3, $4, $5, $6, $7 }' |
+        while read -r name_line name line col last end; do
+            [ "$line" -ne "$last" ] || echo "$(sed -n "${name_line}p" main.cove | cut -c "$name-" | grep -oE '^\w+')" \
+                "$(sed -n "${line}p" main.cove | cut -c "$col-$((end - 1))")"
+        done | sort
+}
+before=$(doc_texts)
+[ "$(wc -l <<<"$before")" -eq 21 ]
+prints main.cove "$COVE" fmt main.cove
+[ "$(doc_texts)" == "$before" ]
+
+# A doc statement keeps the comment at the end of its line, which the declaration after it there then loses.
+cat >main.cove <<'COVE'
+import c "stdlib.h";
+
+[[doc(abs)]]; int z = 0; // The absolute value.
+COVE
+prints main.cove "$COVE" fmt main.cove
+grep -qxF '[[doc(abs)]];    // The absolute value.' main.cove
+"$COVE" check main.cove

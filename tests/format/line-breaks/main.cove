@@ -1,0 +1,166 @@
+/* line-breaks: */ // every item and block on lines of its own, and the blank lines that the conventions ask for
+import std::ops {
+    Ord,
+};
+/* types */ import std::types;
+import c "names.h";
+// what this module gives
+export { Ord };
+
+struct P { int x; int y; };
+enum E { A, B };
+typedef struct { int k; } K;
+struct Error { int code; int kind; };
+
+trait Area {
+    int area() const;
+    int twice() const;
+}
+
+impl Area for P {
+    int area() const { return self.x * self.y; }
+    int twice() const { return self.area() * 2; } // two functions
+}
+
+int table[] = { // two
+    1,
+    2,
+};
+int after = 0;
+
+int f(int a, int b) { return a + b; }
+int one(void) { return 1; } // one
+int unused(int v) /* why */ { return 1; } // unused
+int noted(int v) { return v /* v */ * 2; } /* two */ // notes
+typedef struct { int k; } L; // the name
+enum { MAX = 8 }; // the most
+enum { LOW = 1, HIGH = 2 }; // the lowest
+int g1; int g2; // the first
+/** Does nothing. */
+void joined(void)
+{} // about nothing
+/** Halves v. */
+int half(int v)
+{ // not about v
+    return v / 2;
+}
+void none(void) { }
+void over(void)
+{
+}
+void why_none(void) { /* nothing */ }
+void why_not(void) { // none
+}
+
+int main(void)
+{
+    int x = 0; int y = 1;
+    x++; y = f(1,
+               2);
+    int a = 0; /* a */ int b = 1;
+    /* b */ b++; a = f(a, /* c */ b);
+    if (x) { y = 1; }
+    else
+    if (y) { y = 2; }
+    else y = 3;
+    defer { x++; }
+    defer
+        why_none();
+    { int z = 1; y = z; }
+    for (int i = 0; i < 2; i++) { x += i; }
+    (void)a; ;
+    x = 1;
+    // over lines
+    // with two comment lines
+    while (x < 3) { x++; }
+    // one line after it
+    y = 2;
+    if (x) // why
+    { // brace
+        y = 3;
+    }
+    // before else
+    else {
+        y = 4;
+    }
+    switch (x) {
+    case 0: while (x < 3) { x++; }
+    case 1: return 2;
+    case 2: case 3: { x++; } break;
+    default: x = 2; }
+    goto done;
+done: x = 1;
+again: while (x < 3) { x++; }
+#pragma clang loop unroll(full)
+    for (int i = 0; i < 2; i++) { y += i; }
+    if (x) /* why
+              not */ // how
+    {
+        y = 1;
+    } /* more
+         lines */
+    y = 2; /* of y
+              too */ y = 3;
+    const char *s = NAME(return 1);
+    (void)s;
+#if 1
+    do { y++; } while (y < 9);
+#endif
+    { // alone
+        /* over
+           lines */ int z = a +
+            b;
+        y = z;
+    }
+    Error e = (Error){ x,
+        1 };
+    /* why */ [[inline]] return f(y, e.code);
+}
+
+int apart(void) { int x = 1; if (x) { x = 2; }
+    // why
+    else { x = 3; }
+    do { x--; }
+        // until none is left
+        while (x > 0);
+    if (x) {
+        x = 4;
+    }
+  // further left
+  else {
+        x = 5;
+    }
+    defer
+        // at the end
+        x++;
+    if (x) { x = 6; } else
+        // why
+        if (x > 1) { x = 7; }
+    if (x) {
+        x = 8;
+    }
+    else // third case
+        // more
+        if (x == 3) {
+            x = 9;
+        }
+        else ;
+    return x; }
+
+int lined_up(int x)
+{
+    const char *text = TEXT({
+        if (x) {
+            a;
+        } else
+            // kept as it is
+            b;
+        defer
+            c;
+    });
+    (void)text;
+    if (x) { x = 1; }
+    else if (x == 2 ||
+    x == 3) { x = 2; }
+    return x;
+}

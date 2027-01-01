@@ -400,8 +400,8 @@ void Parser::parse_c_doc() {
     expect("]", "to close the doc statement");
     expect("]", "to close the doc statement");
 
-    const Token &semicolon = expect(";", "after a doc statement's ']]', as in '[[doc(memcpy)]];' (spec 2.8)");
-    statement.end = loc_at(*semicolon.loc.file, semicolon.loc.offset + 1);
+    expect(";", "after a doc statement's ']]', as in '[[doc(memcpy)]];' (spec 2.8)");
+    statement.end = end_signature();
 }
 
 /**
@@ -518,7 +518,7 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
 
     // `const` after a method's parameter list makes `self` a `const Self *` (spec 3.1, Parser::add_self_parameter).
     decl->const_self = (ctx == DeclContext::Impl || ctx == DeclContext::Trait) && decl->is_function() && accept("const");
-    decl->signature_end = previous_end_loc();
+    decl->signature_end = end_signature(!decl->name.name.empty());
     bool force_type_name = false;
     // An identifier list, which pass 1 reads as parameters of unknown types without names, then declarations.
     auto identifier = [](const Param &p) { return p.name.name.empty() && p.type->kind == TypeKind::Named; };
@@ -805,7 +805,7 @@ DeclGroup *Parser::parse_impl() {
         parse_impl_type(*impl);
     }
 
-    impl->signature_end = previous_end_loc();
+    impl->signature_end = end_signature(!impl->type_params.empty());
     mark(_pos, TokenRole::Block);
     expect("{", "to open the impl block");
     _self_scope = SelfScope::Signature;
@@ -926,7 +926,7 @@ DeclGroup *Parser::parse_trait() {
 
     _self_scope = SelfScope::Signature;
     push_type_params(trait->type_params);
-    trait->signature_end = previous_end_loc();
+    trait->signature_end = end_signature();
     mark(_pos, TokenRole::Block);
     expect("{", "to open the trait");
 
@@ -1350,7 +1350,7 @@ Type *Parser::parse_tag_specifier(DeclContext ctx) {
         }
 
         tag->has_body = true;
-        tag->signature_end = previous_end_loc();
+        tag->signature_end = end_signature(tag->has_name());
 
         if (ctx == DeclContext::TypeName || ctx == DeclContext::Param) {
             error(tag->loc, "a struct, union or enum defined in a type name or a parameter list is not Cove: define it "
@@ -1449,7 +1449,7 @@ DeclGroup *Parser::parse_compose_member(const TagDecl &tag) {
 
     Decl *decl = _ast.make<Decl>();
     decl->name = expect_declared_name("the name of the composed field");
-    decl->signature_end = previous_end_loc();
+    decl->signature_end = end_signature();
     decl->type = type;
     decl->group = group;
     group->decl = decl;
@@ -1480,7 +1480,7 @@ void Parser::parse_enum_body(TagDecl *tag) {
                            [tag, index](Parser &p) { tag->enumerators[index].value = p.parse_conditional(); });
         }
 
-        tag->enumerators.back().end = previous_end_loc();
+        tag->enumerators.back().end = end_signature();
 
         // After its value, as C23 6.2.1 scopes it.
         declare(tag->enumerators.back().name.name, false);

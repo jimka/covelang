@@ -343,6 +343,7 @@ impl Reader {
      *
      * Reader r = Reader::over("motto: 'one; two'  ; a comment\n", .inline_comments = ";",
      *                         .quotes = true, .colons = true);
+     *
      * r.next();
      *
      * assert(r.name == "motto" && r.quoted && r.value == "one; two");

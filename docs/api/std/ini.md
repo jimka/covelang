@@ -275,12 +275,13 @@ import std::libc::assert;
 
 Reader r = Reader::over("motto: 'one; two'  ; a comment\n", .inline_comments = ";",
                         .quotes = true, .colons = true);
+
 r.next();
 
 assert(r.name == "motto" && r.quoted && r.value == "one; two");
 ```
 
-[lib/std/ini.cove:351](https://github.com/jimka/covelang/blob/main/lib/std/ini.cove#L351)
+[lib/std/ini.cove:352](https://github.com/jimka/covelang/blob/main/lib/std/ini.cove#L352)
 
 ### <a id="Reader.next"></a>`Reader::next`
 
@@ -318,7 +319,7 @@ k = r.next();
 assert(k == ini::CONTINUATION && r.value == "curl");
 ```
 
-[lib/std/ini.cove:710](https://github.com/jimka/covelang/blob/main/lib/std/ini.cove#L710)
+[lib/std/ini.cove:711](https://github.com/jimka/covelang/blob/main/lib/std/ini.cove#L711)
 
 ### <a id="Reader.offset"></a>`Reader::offset`
 
@@ -352,7 +353,7 @@ ini::size_t line, ini::size_t column = text.line_and_column(r.offset());
 assert(r.name == "colour" && line == 2 && column == 1);
 ```
 
-[lib/std/ini.cove:824](https://github.com/jimka/covelang/blob/main/lib/std/ini.cove#L824)
+[lib/std/ini.cove:825](https://github.com/jimka/covelang/blob/main/lib/std/ini.cove#L825)
 
 ### <a id="Reader.int_value"></a>`Reader::int_value`
 
@@ -389,7 +390,7 @@ assert(low == -4 && high == 0);
 assert(e.is(error::INVALID_NUMBER, error::STD) && r.offset() == 16);    // the 1 of `10k`
 ```
 
-[lib/std/ini.cove:879](https://github.com/jimka/covelang/blob/main/lib/std/ini.cove#L879)
+[lib/std/ini.cove:880](https://github.com/jimka/covelang/blob/main/lib/std/ini.cove#L880)
 
 ### <a id="Reader.uint_value"></a>`Reader::uint_value`
 
@@ -420,7 +421,7 @@ ini::Error e = r.finish();
 assert(!e.failed() && port == 8080);
 ```
 
-[lib/std/ini.cove:908](https://github.com/jimka/covelang/blob/main/lib/std/ini.cove#L908)
+[lib/std/ini.cove:909](https://github.com/jimka/covelang/blob/main/lib/std/ini.cove#L909)
 
 ### <a id="Reader.double_value"></a>`Reader::double_value`
 
@@ -452,7 +453,7 @@ ini::Error e = r.finish();
 assert(!e.failed() && scale == 1.25);
 ```
 
-[lib/std/ini.cove:938](https://github.com/jimka/covelang/blob/main/lib/std/ini.cove#L938)
+[lib/std/ini.cove:939](https://github.com/jimka/covelang/blob/main/lib/std/ini.cove#L939)
 
 ### <a id="Reader.bool_value"></a>`Reader::bool_value`
 
@@ -488,7 +489,7 @@ assert(shadow && !blur);
 assert(e.is(error::WRONG_TYPE, error::STD));
 ```
 
-[lib/std/ini.cove:972](https://github.com/jimka/covelang/blob/main/lib/std/ini.cove#L972)
+[lib/std/ini.cove:973](https://github.com/jimka/covelang/blob/main/lib/std/ini.cove#L973)
 
 ### <a id="Reader.error"></a>`Reader::error`
 
@@ -519,7 +520,7 @@ r.next();
 assert(r.error().failed());    // `b` has no value
 ```
 
-[lib/std/ini.cove:1001](https://github.com/jimka/covelang/blob/main/lib/std/ini.cove#L1001)
+[lib/std/ini.cove:1002](https://github.com/jimka/covelang/blob/main/lib/std/ini.cove#L1002)
 
 ### <a id="Reader.finish"></a>`Reader::finish`
 
@@ -553,4 +554,4 @@ assert(e.is(error::INVALID_SYNTAX, error::STD));
 assert(r.offset() == 21);    // the `[` that nothing closes
 ```
 
-[lib/std/ini.cove:1030](https://github.com/jimka/covelang/blob/main/lib/std/ini.cove#L1030)
+[lib/std/ini.cove:1031](https://github.com/jimka/covelang/blob/main/lib/std/ini.cove#L1031)

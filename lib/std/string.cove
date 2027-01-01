@@ -95,12 +95,14 @@ enum : size_t {
  */
 struct String {
     uintptr_t _alloc;    // the `const Allocator *`, null for `mem::heap`; bit 0 is set while the bytes are on the heap
+
     union {
         struct {
             char *_ptr;     // the block: `_cap` bytes, then the terminator
             size_t _len;    // bytes in use, on the heap
             size_t _cap;    // bytes the block holds before its terminator
         };
+
         struct {
             char _small[3 * sizeof(size_t) - 1];    // the inline bytes and their terminator
             unsigned char _tag;                     // the length while inline
@@ -110,6 +112,7 @@ struct String {
 
 static_assert(sizeof(String) == 4 * sizeof(size_t) && offsetof(String, _tag) == sizeof(String) - 1,
               "a String is 32 bytes on 64-bit targets");
+
 static_assert(alignof(Allocator) > 1, "bit 0 of String's _alloc must be free");
 static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "String's compare and hash read little-endian words");
 

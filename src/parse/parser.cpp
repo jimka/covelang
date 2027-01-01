@@ -267,6 +267,20 @@ void Parser::mark_item(size_t at) {
     }
 }
 
+/**
+ * Mark the last token read as the end of a declaration's signature, or of a doc statement or label, if an end-of-line
+ * comment there is its doc comment, as `cove check --index` gives it (Indexer::docs), so not that of an unnamed enum.
+ *
+ * @returns the place after that token.
+ */
+Loc Parser::end_signature(bool documented) {
+    if (documented && _pos <= _marks.size() && !_trial) {
+        _marks[_pos - 1].signature_end = true;
+    }
+
+    return previous_end_loc();
+}
+
 /** Mark the tokens from `begin` up to `end` Verbatim: C's preprocessor reads them, and cove fmt keeps their spacing. */
 void Parser::mark_verbatim(size_t begin, size_t end) {
     for (size_t i = begin; i < end; i++) {

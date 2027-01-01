@@ -173,6 +173,7 @@ private:
     // parser.cpp: marks for cove fmt (Module::token_marks)
     void mark(size_t at, TokenRole role);
     void mark_item(size_t at);
+    Loc end_signature(bool documented = true);
     void mark_verbatim(size_t begin, size_t end);
 
     // parser.cpp: scopes and type-name decisions
@@ -284,7 +285,7 @@ private:
     // parse_stmt.cpp
     Stmt *parse_block_item();
     Stmt *parse_statement();
-    Stmt *parse_body(BodyStart kind);
+    Stmt *parse_body();
     Stmt *parse_unlabeled_statement();
     Stmt *parse_compound();
     Stmt *parse_defer();

@@ -17,8 +17,13 @@ import std::types;
 import std::test;
 import std::posix::netdb;    // EAI_NONAME and gai_strerror, for RESOLVE's text
 
-enum : uint32_t { NUMBERS = 0x5f3a91c2 };    // this test's own domain, a library's value above std's 0 to 255
-enum : int32_t { EMPTY = 1 };                // the one code of NUMBERS
+enum : uint32_t {
+    NUMBERS = 0x5f3a91c2    // this test's own domain, a library's value above std's 0 to 255
+};
+
+enum : int32_t {
+    EMPTY = 1    // the one code of NUMBERS
+};
 
 /**
  * The decimal number in text: EMPTY in NUMBERS for "", errno's ERANGE when strtol overflows, and EINVAL for other

@@ -76,13 +76,20 @@ static int by_value(const void *a, const void *b) {
 /** The `i`th of `n` values of `pattern`. */
 static int value_of(Pattern pattern, size_t i, size_t n) {
     switch (pattern) {
-    case RANDOM: return (int)(uint32_t)next();
-    case BELOW_2: return (int)(next() % 2);
-    case BELOW_3: return (int)(next() % 3);
-    case BELOW_100: return (int)(next() % 100);
-    case ASCENDING: return (int)i;
-    case DESCENDING: return (int)(n - i);
-    case ORGAN_PIPE: return (int)(i < n / 2 ? i : n - i);
+    case RANDOM:
+        return (int)(uint32_t)next();
+    case BELOW_2:
+        return (int)(next() % 2);
+    case BELOW_3:
+        return (int)(next() % 3);
+    case BELOW_100:
+        return (int)(next() % 100);
+    case ASCENDING:
+        return (int)i;
+    case DESCENDING:
+        return (int)(n - i);
+    case ORGAN_PIPE:
+        return (int)(i < n / 2 ? i : n - i);
     }
 
     return 0;
@@ -100,7 +107,9 @@ static void prepare(size_t n, Pattern pattern) {
 }
 
 /** Whether the first `n` of `output` are those of `expected`. */
-static bool output_is_expected(size_t n) { return memcmp(output, expected, n * sizeof(int)) == 0; }
+static bool output_is_expected(size_t n) {
+    return memcmp(output, expected, n * sizeof(int)) == 0;
+}
 
 /** Whether `sort` gives `qsort`'s order on `n` elements filled by `pattern`. */
 static bool sorts_like_qsort(size_t n, Pattern pattern) {
@@ -303,7 +312,9 @@ struct Pair {
 
 impl ops::Ord for Pair {
     /** Negative, 0 or positive as this pair's key is below, equal to or above `other`'s. */
-    int compare(const Self *other) const { return (self.key > other.key) - (self.key < other.key); }
+    int compare(const Self *other) const {
+        return (self.key > other.key) - (self.key < other.key);
+    }
 }
 
 /** Fills the `PAIRS` pairs at `pairs` with keys in 0..99 and their indices as ids. */
@@ -329,7 +340,11 @@ static void fill_pairs(Pair *pairs) {
 [[test]] void strings_sort_by_their_bytes() {
     // Lowercase texts of 0 to 40 bytes, half of them after a prefix, so that both layouts and long equal prefixes
     // occur; String's order must be their views' order.
-    enum : size_t { STRINGS = 1000, LONGEST = 40 };
+    enum : size_t {
+        STRINGS = 1000,
+        LONGEST = 40
+    };
+
     static const char *prefixes[] = { "std__string__", "cove__" };
     static char texts[STRINGS][LONGEST];
     static Str views[STRINGS];
@@ -449,7 +464,9 @@ struct Record<P> {
 
 impl<P> ops::Ord for Record<P> {
     /** Negative, 0 or positive as this record's key is below, equal to or above `other`'s. */
-    int compare(const Self *other) const { return (self.key > other.key) - (self.key < other.key); }
+    int compare(const Self *other) const {
+        return (self.key > other.key) - (self.key < other.key);
+    }
 }
 
 /** Whether `sort` orders `RECORDS` records at `records`, with random keys, as `qsort` orders the keys, each whole. */
@@ -519,7 +536,9 @@ struct Chaos {
 
 impl ops::Ord for Chaos {
     /** -1, 0 or 1 at random, whatever `other` is. */
-    int compare([[maybe_unused]] const Self *other) const { return (int)(next() % 3) - 1; }
+    int compare([[maybe_unused]] const Self *other) const {
+        return (int)(next() % 3) - 1;
+    }
 }
 
 /** -1, 0 or 1 at random, whatever `a` and `b` are: `Chaos`'s order as a comparator for `sort_with`. */
@@ -689,7 +708,9 @@ static void prepare_pairs(size_t n, Pattern pattern, int (*order)(const void *, 
 }
 
 /** Whether the first `n` of `stable_output` are those of `stable_expected`. */
-static bool pairs_are_expected(size_t n) { return memcmp(stable_output, stable_expected, n * sizeof(Pair)) == 0; }
+static bool pairs_are_expected(size_t n) {
+    return memcmp(stable_output, stable_expected, n * sizeof(Pair)) == 0;
+}
 
 /**
  * Whether each stable sort gives `qsort`'s order by key and id on `n` pairs keyed by `pattern`: `sort_stable`,
@@ -919,6 +940,7 @@ static bool wide_records_sort_stably(size_t n, const Allocator *alloc) {
 
     for (size_t i = 0; i < n; i++) {
         bool whole = records[i].tail == records[i].key;
+
         bool ordered = i == 0 || records[i - 1].key < records[i].key
                        || (records[i - 1].key == records[i].key && wide_id(&records[i - 1]) < wide_id(&records[i]));
 
@@ -987,14 +1009,14 @@ static int never_called_pairs([[maybe_unused]] const Pair *a, [[maybe_unused]] c
 [[test]] void a_stable_sort_checks_that_its_scratch_holds_48() {
     int items[8] = {};
     int scratch[47];
-    test::expect_abort("sort_test.cove:991: the scratch has length 47 and needs at least 48");
+    test::expect_abort("sort_test.cove:1013: the scratch has length 47 and needs at least 48");
     sort::sort_stable_scratch<int>(items, scratch, sort::less<int>);
 }
 
 [[test]] void a_stable_sort_checks_that_its_scratch_holds_half() {
     int items[101] = {};
     int scratch[50];
-    test::expect_abort("sort_test.cove:998: the scratch has length 50 and needs at least 51");
+    test::expect_abort("sort_test.cove:1020: the scratch has length 50 and needs at least 51");
     sort::sort_stable_scratch<int>(items, scratch, sort::less<int>);
 }
 

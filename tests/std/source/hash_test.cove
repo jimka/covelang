@@ -25,7 +25,9 @@ static const char *fill_bytes() {
 }
 
 /** key's hash through a bound, as a map's generic body calls it. */
-static uint64_t through_bound<T: hash::Hash>(const T *key, uint64_t seed) { return key.hash(seed); }
+static uint64_t through_bound<T: hash::Hash>(const T *key, uint64_t seed) {
+    return key.hash(seed);
+}
 
 [[test]] void folded_multiply_xors_the_halves() {
     test::equal<uint64_t>(hash::folded_multiply(0x100000001, 0x100000001), 0x200000000);
@@ -140,8 +142,10 @@ static uint64_t through_bound<T: hash::Hash>(const T *key, uint64_t seed) { retu
 
         for (size_t k = 0; k < sizeof(seeds) / sizeof(seeds[0]); k++) {
             uint64_t want = view.hash(seeds[k]);
+
             test::checkf(from.hash(seeds[k]) == want, "length %zu, seed %#llx: String::from", len,
                          (unsigned long long)seeds[k]);
+
             test::checkf(heap.hash(seeds[k]) == want, "length %zu, seed %#llx: heap layout", len,
                          (unsigned long long)seeds[k]);
 
@@ -414,7 +418,12 @@ static void hash_identifiers() {
 [[test]] void rapidhash_gives_the_reference_outputs() {
     // rapidhash.h at commit 1ae7842f59f25929a338e5a76e3fa350673e48e1, under seed 0 and under 0x0123456789ABCDEF. The
     // lengths reach every path: 0, 1 to 3, 4 to 7, 8 to 16, each 16-byte step to 112, one and two blocks, and more.
-    struct Row { size_t size; uint64_t zero; uint64_t seeded; }
+    struct Row {
+        size_t size;
+        uint64_t zero;
+        uint64_t seeded;
+    }
+
     const Row rows[] = {
         { 0, 0x0338DC4BE2CECDAE, 0x565EF32CD8EFB3DD },
         { 1, 0x4F23C791B16EBA02, 0x21B86E20524C02F2 },
@@ -442,6 +451,7 @@ static void hash_identifiers() {
         { 225, 0xF6C6E7081AB8456D, 0x461A4929D3F044E0 },
         { 1000, 0x2A6BE558A956FAF3, 0x948E7D3BB82751D9 },
     };
+
     const char *b = fill_bytes();
 
     for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {

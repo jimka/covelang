@@ -65,7 +65,9 @@ struct Record {
 
 impl ops::Ord for Record {
     /** Negative, 0 or positive as this key is less than, equal to or greater than `other`'s. */
-    int compare(const Record *other) const { return (self.key > other.key) - (self.key < other.key); }
+    int compare(const Record *other) const {
+        return (self.key > other.key) - (self.key < other.key);
+    }
 }
 
 /** The record of key k: its payload three functions of k. */
@@ -81,7 +83,9 @@ struct Dist {
 
 impl ops::Ord for Dist {
     /** Negative, 0 or positive as this distance is less than, equal to or greater than `other`'s. */
-    int compare(const Dist *other) const { return (self.dist > other.dist) - (self.dist < other.dist); }
+    int compare(const Dist *other) const {
+        return (self.dist > other.dist) - (self.dist < other.dist);
+    }
 }
 
 /** The state of the test's allocator: the blocks it has out, and whether it fails. */
@@ -534,28 +538,29 @@ static int never_called([[maybe_unused]] const int *a, [[maybe_unused]] const in
 }
 
 [[test]] void push_last_checks_its_slice() {
-    test::expect_abort("heap_test.cove:538: the heap's slice has length 0 and needs at least 1");
+    test::expect_abort("heap_test.cove:542: the heap's slice has length 0 and needs at least 1");
     heap::push_last<int>((Slice<int>){});
 }
 
 [[test]] void pop_to_last_checks_its_slice() {
-    test::expect_abort("heap_test.cove:543: the heap's slice has length 0 and needs at least 1");
+    test::expect_abort("heap_test.cove:547: the heap's slice has length 0 and needs at least 1");
     heap::pop_to_last<int>((Slice<int>){});
 }
 
 [[test]] void push_last_with_checks_its_slice() {
-    test::expect_abort("heap_test.cove:548: the heap's slice has length 0 and needs at least 1");
+    test::expect_abort("heap_test.cove:552: the heap's slice has length 0 and needs at least 1");
     heap::push_last_with<int>((Slice<int>){}, descending);
 }
 
 [[test]] void pop_to_last_with_checks_its_slice() {
-    test::expect_abort("heap_test.cove:553: the heap's slice has length 0 and needs at least 1");
+    test::expect_abort("heap_test.cove:557: the heap's slice has length 0 and needs at least 1");
     heap::pop_to_last_with<int>((Slice<int>){}, descending);
 }
 
 [[test]] void a_step_over_lines_with_named_arguments_names_its_line() {
     Slice<int> none = {};
-    test::expect_abort("heap_test.cove:559: the heap's slice has length 0 and needs at least 1");
+    test::expect_abort("heap_test.cove:564: the heap's slice has length 0 and needs at least 1");
+
     heap::push_last_with<int>(
         .items = none,
         .compare = descending);
@@ -567,13 +572,13 @@ static void add_last<T: ops::Ord>(Slice<T> items) {
 }
 
 [[test]] void a_step_in_a_generic_function_names_the_line_there() {
-    test::expect_abort("heap_test.cove:566: the heap's slice has length 0 and needs at least 1");
+    test::expect_abort("heap_test.cove:571: the heap's slice has length 0 and needs at least 1");
     add_last<int>((Slice<int>){});
 }
 
 [[test]] void an_inline_step_names_its_line() {
     Slice<int> none = {};
-    test::expect_abort("heap_test.cove:577: the heap's slice has length 0 and needs at least 1");
+    test::expect_abort("heap_test.cove:582: the heap's slice has length 0 and needs at least 1");
     [[inline]] heap::push_last<int>(none);
 }
 

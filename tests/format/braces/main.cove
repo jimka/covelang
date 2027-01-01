@@ -42,5 +42,9 @@ int main(void) {
         x--;
     while (x > 0
     && y > 0);
+    while (x > 9)
+
+        // why
+        x--;
     return y;
 }

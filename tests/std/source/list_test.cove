@@ -714,6 +714,7 @@ struct Line {
 
     void *block, Error e = list::_grow(&counted, &one, 1, 0, (size_t)PTRDIFF_MAX / sizeof(int) + 1, sizeof(int),
                                        alignof(int));
+
     test::check(block == nullptr);
     test::check(e.is(OUT_OF_MEMORY, STD));
     test::equal<size_t>(counter.size, 0);
@@ -1036,33 +1037,33 @@ static List<int> zero_to_three() {
 [[test]] void insert_checks_its_index() {
     List<int> v = zero_to_three();
     defer v.free();
-    test::expect_abort("list_test.cove:1040: index 5 is past the end of a List of length 4");
+    test::expect_abort("list_test.cove:1041: index 5 is past the end of a List of length 4");
     (void)v.insert(5, 0);
 }
 
 [[test]] void remove_checks_its_index() {
     List<int> v = zero_to_three();
     defer v.free();
-    test::expect_abort("list_test.cove:1047: index 4 is past the end of a List of length 4");
+    test::expect_abort("list_test.cove:1048: index 4 is past the end of a List of length 4");
     v.remove(4);
 }
 
 [[test]] void swap_remove_checks_its_index() {
     List<int> v = zero_to_three();
     defer v.free();
-    test::expect_abort("list_test.cove:1054: index 4 is past the end of a List of length 4");
+    test::expect_abort("list_test.cove:1055: index 4 is past the end of a List of length 4");
     v.swap_remove(4);
 }
 
 [[test]] void remove_checks_its_index_in_an_empty_list() {
     List<int> v = {};
-    test::expect_abort("list_test.cove:1060: index 0 is past the end of a List of length 0");
+    test::expect_abort("list_test.cove:1061: index 0 is past the end of a List of length 0");
     v.remove(0);
 }
 
 [[test]] void swap_remove_checks_its_index_in_an_empty_list() {
     List<int> v = {};
-    test::expect_abort("list_test.cove:1066: index 0 is past the end of a List of length 0");
+    test::expect_abort("list_test.cove:1067: index 0 is past the end of a List of length 0");
     v.swap_remove(0);
 }
 
@@ -1087,7 +1088,7 @@ static List<int> zero_to_three() {
     test::equal<size_t>(v.capacity(), 4);
 
     counter.failing = true;
-    test::expect_abort("list_test.cove:1091: index 5 is past the end of a List of length 4");
+    test::expect_abort("list_test.cove:1092: index 5 is past the end of a List of length 4");
     (void)v.insert(5, 0);
 }
 
@@ -1100,7 +1101,7 @@ struct Shelf {
 [[test]] void a_composed_lists_insert_checks_its_index() {
     Shelf shelf = {};
     defer shelf.free();
-    test::expect_abort("list_test.cove:1104: index 9 is past the end of a List of length 0");
+    test::expect_abort("list_test.cove:1105: index 9 is past the end of a List of length 0");
     (void)shelf.insert(9, 1);
 }
 
@@ -1135,21 +1136,21 @@ static SmallList<int, Cap4> small_zero_to_three(bool on_the_heap) {
 [[test]] void a_small_lists_at_checks_its_index_inline() {
     SmallList<int, Cap4> v = small_zero_to_three(false);
     defer v.free();
-    test::expect_abort("list_test.cove:1139: index 4 is past the end of a SmallList of length 4");
+    test::expect_abort("list_test.cove:1140: index 4 is past the end of a SmallList of length 4");
     (void)v.at(4);
 }
 
 [[test]] void a_small_lists_at_mut_checks_its_index_inline() {
     SmallList<int, Cap4> v = small_zero_to_three(false);
     defer v.free();
-    test::expect_abort("list_test.cove:1146: index 4 is past the end of a SmallList of length 4");
+    test::expect_abort("list_test.cove:1147: index 4 is past the end of a SmallList of length 4");
     *v.at_mut(4) = 1;
 }
 
 [[test]] void a_small_lists_subscript_checks_its_index_inline() {
     SmallList<int, Cap4> v = small_zero_to_three(false);
     defer v.free();
-    test::expect_abort("list_test.cove:1153: index 4 is past the end of a SmallList of length 4");
+    test::expect_abort("list_test.cove:1154: index 4 is past the end of a SmallList of length 4");
     v[4] = 1;
 }
 
@@ -1167,39 +1168,39 @@ static SmallList<int, Cap4> small_zero_to_three(bool on_the_heap) {
 [[test]] void a_small_lists_at_checks_its_index_on_the_heap() {
     SmallList<int, Cap4> v = small_zero_to_three(true);
     defer v.free();
-    test::expect_abort("list_test.cove:1171: index 4 is past the end of a SmallList of length 4");
+    test::expect_abort("list_test.cove:1172: index 4 is past the end of a SmallList of length 4");
     (void)v.at(4);
 }
 
 [[test]] void a_small_lists_at_mut_checks_its_index_on_the_heap() {
     SmallList<int, Cap4> v = small_zero_to_three(true);
     defer v.free();
-    test::expect_abort("list_test.cove:1178: index 4 is past the end of a SmallList of length 4");
+    test::expect_abort("list_test.cove:1179: index 4 is past the end of a SmallList of length 4");
     *v.at_mut(4) = 1;
 }
 
 [[test]] void a_small_lists_subscript_checks_its_index_on_the_heap() {
     SmallList<int, Cap4> v = small_zero_to_three(true);
     defer v.free();
-    test::expect_abort("list_test.cove:1185: index 4 is past the end of a SmallList of length 4");
+    test::expect_abort("list_test.cove:1186: index 4 is past the end of a SmallList of length 4");
     v[4] = 1;
 }
 
 [[test]] void a_const_small_lists_subscript_checks_its_index() {
     const SmallList<int, Cap4> v = small_zero_to_three(false);
-    test::expect_abort("list_test.cove:1191: index 4 is past the end of a SmallList of length 4");
+    test::expect_abort("list_test.cove:1192: index 4 is past the end of a SmallList of length 4");
     (void)v[4];
 }
 
 [[test]] void an_empty_small_lists_at_checks_its_index() {
     SmallList<int, Cap4> v = {};    // room for four, none in use
-    test::expect_abort("list_test.cove:1197: index 0 is past the end of a SmallList of length 0");
+    test::expect_abort("list_test.cove:1198: index 0 is past the end of a SmallList of length 0");
     (void)v.at(0);
 }
 
 [[test]] void a_small_lists_part_checks_its_bounds() {
     SmallList<int, Cap4> v = small_zero_to_three(false);
-    test::expect_abort("list_test.cove:1203: range 1:5 is not within a slice of length 4");
+    test::expect_abort("list_test.cove:1204: range 1:5 is not within a slice of length 4");
     (void)v[1:5];
 }
 
@@ -1216,25 +1217,25 @@ static SmallList<int, Cap4> small_zero_to_three(bool on_the_heap) {
 
 [[test]] void a_small_lists_remove_checks_its_index() {
     SmallList<int, Cap4> v = small_zero_to_three(false);
-    test::expect_abort("list_test.cove:1220: index 4 is past the end of a SmallList of length 4");
+    test::expect_abort("list_test.cove:1221: index 4 is past the end of a SmallList of length 4");
     v.remove(4);
 }
 
 [[test]] void a_small_lists_swap_remove_checks_its_index() {
     SmallList<int, Cap4> v = small_zero_to_three(false);
-    test::expect_abort("list_test.cove:1226: index 4 is past the end of a SmallList of length 4");
+    test::expect_abort("list_test.cove:1227: index 4 is past the end of a SmallList of length 4");
     v.swap_remove(4);
 }
 
 [[test]] void an_empty_small_lists_remove_checks_its_index() {
     SmallList<int, Cap4> v = {};
-    test::expect_abort("list_test.cove:1232: index 0 is past the end of a SmallList of length 0");
+    test::expect_abort("list_test.cove:1233: index 0 is past the end of a SmallList of length 0");
     v.remove(0);
 }
 
 [[test]] void an_empty_small_lists_swap_remove_checks_its_index() {
     SmallList<int, Cap4> v = {};
-    test::expect_abort("list_test.cove:1238: index 0 is past the end of a SmallList of length 0");
+    test::expect_abort("list_test.cove:1239: index 0 is past the end of a SmallList of length 0");
     v.swap_remove(0);
 }
 
@@ -1242,7 +1243,7 @@ static SmallList<int, Cap4> small_zero_to_three(bool on_the_heap) {
 [[test]] void a_small_lists_insert_checks_its_index_before_it_grows() {
     SmallList<int, Cap4> v = SmallList<int, Cap4>::make(&mem::failing);
     test::succeeded(v.resize(4, 1));
-    test::expect_abort("list_test.cove:1246: index 5 is past the end of a SmallList of length 4");
+    test::expect_abort("list_test.cove:1247: index 5 is past the end of a SmallList of length 4");
     (void)v.insert(5, 0);
 }
 

@@ -158,10 +158,12 @@ assert(made == 0);
 
 char head[] = "size=5;";
 char body[] = "hello";
+
 struct iovec parts[] = {
     { .iov_base = head, .iov_len = sizeof(head) - 1 },    // without the null byte
     { .iov_base = body, .iov_len = sizeof(body) - 1 },
 };
+
 struct msghdr message = { .msg_iov = parts, .msg_iovlen = 2 };
 ssize_t sent = socket::sendmsg(pair[0], &message, MSG_NOSIGNAL);    // both in one call, without joining them first
 assert(sent == 12);
@@ -178,7 +180,7 @@ unistd::close(pair[1]);
 
 See: POSIX `<sys/uio.h>`.
 
-[lib/std/posix/socket.cove:140](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L140)
+[lib/std/posix/socket.cove:142](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L142)
 
 ## <a id="struct-iovec.iov_base-struct-iovec.iov_len"></a>`struct iovec.iov_base, struct iovec.iov_len`
 
@@ -194,7 +196,7 @@ The members of `struct iovec`.
 
 See: POSIX `<sys/uio.h>`.
 
-[lib/std/posix/socket.cove:151](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L151)
+[lib/std/posix/socket.cove:153](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L153)
 
 ## <a id="struct-linger"></a>`struct linger`
 
@@ -226,7 +228,7 @@ unistd::close(fd);    // returns at once here, as nothing was sent
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:177](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L177)
+[lib/std/posix/socket.cove:179](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L179)
 
 ## <a id="struct-linger.l_onoff"></a>`struct linger.l_onoff`
 
@@ -239,7 +241,7 @@ system send it afterwards.
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:185](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L185)
+[lib/std/posix/socket.cove:187](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L187)
 
 ## <a id="struct-linger.l_linger"></a>`struct linger.l_linger`
 
@@ -249,7 +251,7 @@ See: POSIX `<sys/socket.h>`.
 
 The longest wait in seconds, when `l_onoff` is set. See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:187](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L187)
+[lib/std/posix/socket.cove:189](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L189)
 
 ## <a id="struct-msghdr"></a>`struct msghdr`
 
@@ -287,7 +289,7 @@ unistd::close(pair[1]);
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:219](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L219)
+[lib/std/posix/socket.cove:221](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L221)
 
 ## <a id="struct-msghdr.msg_name"></a>`struct msghdr.msg_name`
 
@@ -300,7 +302,7 @@ fills with the sender's address. Null when no address is wanted.
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:227](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L227)
+[lib/std/posix/socket.cove:229](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L229)
 
 ## <a id="struct-msghdr.msg_namelen"></a>`struct msghdr.msg_namelen`
 
@@ -312,7 +314,7 @@ How many bytes the buffer at `msg_name` holds; `recvmsg` stores there the length
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:234](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L234)
+[lib/std/posix/socket.cove:236](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L236)
 
 ## <a id="struct-msghdr.msg_iov"></a>`struct msghdr.msg_iov`
 
@@ -324,7 +326,7 @@ An array of `msg_iovlen` buffers: the bytes to send, taken in order, or the room
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:241](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L241)
+[lib/std/posix/socket.cove:243](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L243)
 
 ## <a id="struct-msghdr.msg_iovlen"></a>`struct msghdr.msg_iovlen`
 
@@ -336,7 +338,7 @@ The number of buffers in `msg_iov`. POSIX makes it an `int`; glibc a `size_t`, a
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:248](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L248)
+[lib/std/posix/socket.cove:250](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L250)
 
 ## <a id="struct-msghdr.msg_control"></a>`struct msghdr.msg_control`
 
@@ -349,7 +351,7 @@ with the items received. Null when there are none.
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:256](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L256)
+[lib/std/posix/socket.cove:258](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L258)
 
 ## <a id="struct-msghdr.msg_controllen"></a>`struct msghdr.msg_controllen`
 
@@ -362,7 +364,7 @@ How many bytes `msg_control` holds; `recvmsg` stores there the bytes of ancillar
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:264](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L264)
+[lib/std/posix/socket.cove:266](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L266)
 
 ## <a id="struct-msghdr.msg_flags"></a>`struct msghdr.msg_flags`
 
@@ -375,7 +377,7 @@ After `recvmsg`, flags that describe the message received, such as `MSG_TRUNC` w
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:272](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L272)
+[lib/std/posix/socket.cove:274](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L274)
 
 ## <a id="struct-sockaddr"></a>`struct sockaddr`
 
@@ -411,7 +413,7 @@ unistd::close(fd);
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:302](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L302)
+[lib/std/posix/socket.cove:304](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L304)
 
 ## <a id="struct-sockaddr.sa_family"></a>`struct sockaddr.sa_family`
 
@@ -421,7 +423,7 @@ See: POSIX `<sys/socket.h>`.
 
 The address family, an `AF_` value. See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:304](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L304)
+[lib/std/posix/socket.cove:306](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L306)
 
 ## <a id="struct-sockaddr.sa_data"></a>`struct sockaddr.sa_data`
 
@@ -434,7 +436,7 @@ families: the real size is the one passed beside the pointer.
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:312](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L312)
+[lib/std/posix/socket.cove:314](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L314)
 
 ## <a id="struct-sockaddr_storage"></a>`struct sockaddr_storage`
 
@@ -476,7 +478,7 @@ unistd::close(fd);
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:348](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L348)
+[lib/std/posix/socket.cove:350](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L350)
 
 ## <a id="struct-sockaddr_storage.ss_family"></a>`struct sockaddr_storage.ss_family`
 
@@ -486,7 +488,7 @@ See: POSIX `<sys/socket.h>`.
 
 The address family, an `AF_` value. See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:350](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L350)
+[lib/std/posix/socket.cove:352](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L352)
 
 ## <a id="struct-mmsghdr"></a>`struct mmsghdr`
 
@@ -511,6 +513,7 @@ char load[] = "load=3";
 char heat[] = "heat=41";
 struct iovec first = { .iov_base = load, .iov_len = sizeof(load) - 1 };
 struct iovec second = { .iov_base = heat, .iov_len = sizeof(heat) - 1 };
+
 struct mmsghdr messages[] = {
     { .msg_hdr = { .msg_iov = &first, .msg_iovlen = 1 } },    // a datagram each
     { .msg_hdr = { .msg_iov = &second, .msg_iovlen = 1 } },
@@ -529,7 +532,7 @@ what another C library declares.
 
 See: Linux `sendmmsg(2)`.
 
-[lib/std/posix/socket.cove:387](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L387)
+[lib/std/posix/socket.cove:390](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L390)
 
 ## <a id="struct-mmsghdr.msg_hdr-struct-mmsghdr.msg_len"></a>`struct mmsghdr.msg_hdr, struct mmsghdr.msg_len`
 
@@ -548,7 +551,7 @@ tell what another C library declares.
 
 See: Linux `sendmmsg(2)`.
 
-[lib/std/posix/socket.cove:401](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L401)
+[lib/std/posix/socket.cove:404](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L404)
 
 ## <a id="struct-osockaddr"></a>`struct osockaddr`
 
@@ -579,7 +582,7 @@ assert(old.sa_data[2] == 127 && old.sa_data[5] == 1);    // 127.0.0.1
 
 See: glibc's `bits/types/struct_osockaddr.h`.
 
-[lib/std/posix/socket.cove:426](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L426)
+[lib/std/posix/socket.cove:429](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L429)
 
 ## <a id="struct-osockaddr.sa_family-struct-osockaddr.sa_data"></a>`struct osockaddr.sa_family, struct osockaddr.sa_data`
 
@@ -595,7 +598,7 @@ The members of `struct osockaddr`.
 
 See: glibc's `bits/types/struct_osockaddr.h`.
 
-[lib/std/posix/socket.cove:437](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L437)
+[lib/std/posix/socket.cove:440](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L440)
 
 ## <a id="struct-sockaddr_at-struct-sockaddr_ax25-struct-sockaddr_dl-struct-sockaddr_eon-struct-sockaddr_inarp-struct-sockaddr_ipx-struct-sockaddr_iso-struct-sockaddr_ns-struct-sockaddr_un-struct-sockaddr_x25"></a>`struct sockaddr_at, struct sockaddr_ax25, struct sockaddr_dl, struct sockaddr_eon, struct sockaddr_inarp, struct sockaddr_ipx, struct sockaddr_iso, struct sockaddr_ns, struct sockaddr_un, struct sockaddr_x25`
 
@@ -640,7 +643,7 @@ tell what another C library declares.
 
 See: glibc's `sys/socket.h`.
 
-[lib/std/posix/socket.cove:475](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L475)
+[lib/std/posix/socket.cove:478](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L478)
 
 ## <a id="struct-ucred"></a>`struct ucred`
 
@@ -676,7 +679,7 @@ what another C library declares.
 
 See: Linux `unix(7)`.
 
-[lib/std/posix/socket.cove:506](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L506)
+[lib/std/posix/socket.cove:509](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L509)
 
 ## <a id="struct-ucred.pid-struct-ucred.uid-struct-ucred.gid"></a>`struct ucred.pid, struct ucred.uid, struct ucred.gid`
 
@@ -697,7 +700,7 @@ tell what another C library declares.
 
 See: Linux `unix(7)`.
 
-[lib/std/posix/socket.cove:522](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L522)
+[lib/std/posix/socket.cove:525](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L525)
 
 ## <a id="accept"></a>`accept`
 
@@ -757,7 +760,7 @@ unistd::close(listener);
 
 See: POSIX `accept`.
 
-[lib/std/posix/socket.cove:574](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L574)
+[lib/std/posix/socket.cove:577](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L577)
 
 ## <a id="accept4"></a>`accept4`
 
@@ -821,7 +824,7 @@ what another C library declares.
 
 See: POSIX `accept4`.
 
-[lib/std/posix/socket.cove:630](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L630)
+[lib/std/posix/socket.cove:633](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L633)
 
 ## <a id="bind"></a>`bind`
 
@@ -872,7 +875,7 @@ unistd::close(fd);
 
 See: POSIX `bind`.
 
-[lib/std/posix/socket.cove:673](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L673)
+[lib/std/posix/socket.cove:676](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L676)
 
 ## <a id="connect"></a>`connect`
 
@@ -928,7 +931,7 @@ unistd::close(listener);
 
 See: POSIX `connect`.
 
-[lib/std/posix/socket.cove:721](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L721)
+[lib/std/posix/socket.cove:724](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L724)
 
 ## <a id="getpeername"></a>`getpeername`
 
@@ -980,7 +983,7 @@ unistd::close(fd);
 
 See: POSIX `getpeername`.
 
-[lib/std/posix/socket.cove:765](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L765)
+[lib/std/posix/socket.cove:768](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L768)
 
 ## <a id="getsockname"></a>`getsockname`
 
@@ -1029,7 +1032,7 @@ unistd::close(fd);
 
 See: POSIX `getsockname`.
 
-[lib/std/posix/socket.cove:806](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L806)
+[lib/std/posix/socket.cove:809](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L809)
 
 ## <a id="getsockopt"></a>`getsockopt`
 
@@ -1080,7 +1083,7 @@ unistd::close(pair[1]);
 
 See: POSIX `getsockopt`.
 
-[lib/std/posix/socket.cove:849](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L849)
+[lib/std/posix/socket.cove:852](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L852)
 
 ## <a id="listen"></a>`listen`
 
@@ -1133,7 +1136,7 @@ unistd::close(listener);
 
 See: POSIX `listen`.
 
-[lib/std/posix/socket.cove:894](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L894)
+[lib/std/posix/socket.cove:897](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L897)
 
 ## <a id="recv"></a>`recv`
 
@@ -1185,7 +1188,7 @@ unistd::close(pair[1]);
 
 See: POSIX `recv`.
 
-[lib/std/posix/socket.cove:938](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L938)
+[lib/std/posix/socket.cove:941](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L941)
 
 ## <a id="recvfrom"></a>`recvfrom`
 
@@ -1248,7 +1251,7 @@ unistd::close(server);
 
 See: POSIX `recvfrom`.
 
-[lib/std/posix/socket.cove:993](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L993)
+[lib/std/posix/socket.cove:996](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L996)
 
 ## <a id="recvmsg"></a>`recvmsg`
 
@@ -1300,7 +1303,7 @@ unistd::close(pair[1]);
 
 See: POSIX `recvmsg`.
 
-[lib/std/posix/socket.cove:1037](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1037)
+[lib/std/posix/socket.cove:1040](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1040)
 
 ## <a id="send"></a>`send`
 
@@ -1350,7 +1353,7 @@ unistd::close(pair[0]);
 
 See: POSIX `send`.
 
-[lib/std/posix/socket.cove:1079](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1079)
+[lib/std/posix/socket.cove:1082](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1082)
 
 ## <a id="sendmsg"></a>`sendmsg`
 
@@ -1415,6 +1418,7 @@ if (sent == 1) {
 assert(copy >= 0 && copy != file[0]);    // a new descriptor, the receiver's own
 
 int used[] = { channel[0], channel[1], file[0], file[1], copy };
+
 for (size_t i = 0; i < 5; i++) {
     unistd::close(used[i]);
 }
@@ -1422,7 +1426,7 @@ for (size_t i = 0; i < 5; i++) {
 
 See: POSIX `sendmsg`.
 
-[lib/std/posix/socket.cove:1143](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1143)
+[lib/std/posix/socket.cove:1147](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1147)
 
 ## <a id="sendto"></a>`sendto`
 
@@ -1460,6 +1464,7 @@ import std::posix::unistd;
 
 int receivers[2] = { -1, -1 };
 struct sockaddr_in addresses[2] = {};
+
 for (size_t i = 0; i < 2; i++) {
     receivers[i] = socket::socket(AF_INET, SOCK_DGRAM, 0);
     addresses[i].sin_family = AF_INET;
@@ -1471,6 +1476,7 @@ for (size_t i = 0; i < 2; i++) {
 }
 
 int fd = socket::socket(AF_INET, SOCK_DGRAM, 0);
+
 for (size_t i = 0; i < 2; i++) {    // one socket, and a destination for each datagram
     ssize_t sent = socket::sendto(fd, "ping", 4, 0, (struct sockaddr *)&addresses[i], sizeof(addresses[i]));
     assert(sent == 4);
@@ -1489,7 +1495,7 @@ unistd::close(fd);
 
 See: POSIX `sendto`.
 
-[lib/std/posix/socket.cove:1202](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1202)
+[lib/std/posix/socket.cove:1208](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1208)
 
 ## <a id="setsockopt"></a>`setsockopt`
 
@@ -1537,7 +1543,7 @@ unistd::close(listener);
 
 See: POSIX `setsockopt`.
 
-[lib/std/posix/socket.cove:1242](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1242)
+[lib/std/posix/socket.cove:1248](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1248)
 
 ## <a id="shutdown"></a>`shutdown`
 
@@ -1590,7 +1596,7 @@ unistd::close(pair[1]);
 
 See: POSIX `shutdown`.
 
-[lib/std/posix/socket.cove:1287](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1287)
+[lib/std/posix/socket.cove:1293](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1293)
 
 ## <a id="sockatmark"></a>`sockatmark`
 
@@ -1642,6 +1648,7 @@ assert(ready == 1);
 
 char dropped = 0;
 int count = 0;
+
 while (socket::sockatmark(fd) == 0 && socket::recv(fd, &dropped, 1, 0) == 1) {
     count++;
 }
@@ -1654,7 +1661,7 @@ unistd::close(listener);
 
 See: POSIX `sockatmark`.
 
-[lib/std/posix/socket.cove:1343](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1343)
+[lib/std/posix/socket.cove:1350](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1350)
 
 ## <a id="socket"></a>`socket`
 
@@ -1701,7 +1708,7 @@ unistd::close(fd);
 
 See: POSIX `socket`.
 
-[lib/std/posix/socket.cove:1382](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1382)
+[lib/std/posix/socket.cove:1389](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1389)
 
 ## <a id="socketpair"></a>`socketpair`
 
@@ -1765,7 +1772,7 @@ unistd::close(pair[0]);
 
 See: POSIX `socketpair`.
 
-[lib/std/posix/socket.cove:1438](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1438)
+[lib/std/posix/socket.cove:1445](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1445)
 
 ## <a id="CMSG_DATA"></a>`CMSG_DATA`
 
@@ -1811,7 +1818,7 @@ assert(copy == 1);
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:1476](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1476)
+[lib/std/posix/socket.cove:1483](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1483)
 
 ## <a id="CMSG_NXTHDR"></a>`CMSG_NXTHDR`
 
@@ -1850,6 +1857,7 @@ assert(item != nullptr);
 item.cmsg_len = CMSG_LEN(sizeof(int));
 
 int items = 0;
+
 for (item = CMSG_FIRSTHDR(&message); item != nullptr; item = CMSG_NXTHDR(&message, item)) {
     items++;    // a receiver tests cmsg_level and cmsg_type here
 }
@@ -1859,7 +1867,7 @@ assert(items == 2);
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:1516](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1516)
+[lib/std/posix/socket.cove:1524](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1524)
 
 ## <a id="CMSG_FIRSTHDR"></a>`CMSG_FIRSTHDR`
 
@@ -1909,7 +1917,7 @@ unistd::close(pair[1]);
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:1558](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1558)
+[lib/std/posix/socket.cove:1566](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1566)
 
 ## <a id="CMSG_SPACE-CMSG_LEN"></a>`CMSG_SPACE, CMSG_LEN`
 
@@ -1953,7 +1961,7 @@ assert(item.cmsg_len <= message.msg_controllen);    // the buffer also holds the
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:1594](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1594)
+[lib/std/posix/socket.cove:1602](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1602)
 
 ## <a id="isfdtype"></a>`isfdtype`
 
@@ -1994,6 +2002,7 @@ is_socket = socket::isfdtype(ends[0], S_IFSOCK);
 assert(is_socket == 0);    // a pipe: read it with read, not recv
 
 int used[] = { pair[0], pair[1], ends[0], ends[1] };
+
 for (size_t i = 0; i < 4; i++) {
     unistd::close(used[i]);
 }
@@ -2001,7 +2010,7 @@ for (size_t i = 0; i < 4; i++) {
 
 See: Linux `isfdtype(3)`.
 
-[lib/std/posix/socket.cove:1634](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1634)
+[lib/std/posix/socket.cove:1643](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1643)
 
 ## <a id="recvmmsg"></a>`recvmmsg`
 
@@ -2043,6 +2052,7 @@ assert(made == 0 && sent == 8);
 char texts[4][64];
 struct iovec parts[4];
 struct mmsghdr messages[4] = {};
+
 for (size_t i = 0; i < 4; i++) {
     parts[i] = (struct iovec){ .iov_base = texts[i], .iov_len = sizeof(texts[i]) };
     messages[i].msg_hdr.msg_iov = &parts[i];
@@ -2062,7 +2072,7 @@ what another C library declares.
 
 See: Linux `recvmmsg(2)`.
 
-[lib/std/posix/socket.cove:1687](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1687)
+[lib/std/posix/socket.cove:1697](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1697)
 
 ## <a id="sendmmsg"></a>`sendmmsg`
 
@@ -2101,11 +2111,14 @@ assert(made == 0);
 
 char load[] = "load=3";
 char heat[] = "heat=41";
+
 struct iovec parts[] = {
     { .iov_base = load, .iov_len = sizeof(load) - 1 },
     { .iov_base = heat, .iov_len = sizeof(heat) - 1 },
 };
+
 struct mmsghdr messages[2] = {};
+
 for (size_t i = 0; i < 2; i++) {
     messages[i].msg_hdr.msg_iov = &parts[i];
     messages[i].msg_hdr.msg_iovlen = 1;
@@ -2127,7 +2140,7 @@ what another C library declares.
 
 See: Linux `sendmmsg(2)`.
 
-[lib/std/posix/socket.cove:1744](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1744)
+[lib/std/posix/socket.cove:1757](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1757)
 
 ## <a id="CMSG_ALIGN"></a>`CMSG_ALIGN`
 
@@ -2162,7 +2175,7 @@ assert(CMSG_ALIGN(1) == CMSG_ALIGN(sizeof(size_t)));
 
 See: Linux `cmsg(3)`.
 
-[lib/std/posix/socket.cove:1771](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1771)
+[lib/std/posix/socket.cove:1784](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1784)
 
 ## <a id="AF_INET-AF_INET6-AF_UNIX-AF_UNSPEC"></a>`AF_INET, AF_INET6, AF_UNIX, AF_UNSPEC`
 
@@ -2183,7 +2196,7 @@ datagram socket with it removes the peer.
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:1787](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1787)
+[lib/std/posix/socket.cove:1800](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1800)
 
 ## <a id="MSG_CMSG_CLOEXEC-MSG_CTRUNC-MSG_DONTROUTE-MSG_EOR-MSG_OOB-MSG_NOSIGNAL-MSG_PEEK-MSG_TRUNC-MSG_WAITALL"></a>`MSG_CMSG_CLOEXEC, MSG_CTRUNC, MSG_DONTROUTE, MSG_EOR, MSG_OOB, MSG_NOSIGNAL, MSG_PEEK, MSG_TRUNC, MSG_WAITALL`
 
@@ -2217,7 +2230,7 @@ the end of the connection stops it first.
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:1816](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1816)
+[lib/std/posix/socket.cove:1829](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1829)
 
 ## <a id="SCM_RIGHTS"></a>`SCM_RIGHTS`
 
@@ -2230,7 +2243,7 @@ The type of an ancillary item at level `SOL_SOCKET` whose data is an array of de
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:1824](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1824)
+[lib/std/posix/socket.cove:1837](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1837)
 
 ## <a id="SHUT_RD-SHUT_WR-SHUT_RDWR"></a>`SHUT_RD, SHUT_WR, SHUT_RDWR`
 
@@ -2248,7 +2261,7 @@ The values of `shutdown`'s `how`.
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:1837](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1837)
+[lib/std/posix/socket.cove:1850](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1850)
 
 ## <a id="SOCK_DGRAM-SOCK_RAW-SOCK_SEQPACKET-SOCK_STREAM"></a>`SOCK_DGRAM, SOCK_RAW, SOCK_SEQPACKET, SOCK_STREAM`
 
@@ -2270,7 +2283,7 @@ capability `CAP_NET_RAW`.
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:1854](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1854)
+[lib/std/posix/socket.cove:1867](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1867)
 
 ## <a id="SOCK_CLOEXEC-SOCK_NONBLOCK"></a>`SOCK_CLOEXEC, SOCK_NONBLOCK`
 
@@ -2287,7 +2300,7 @@ descriptors in the same step.
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:1866](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1866)
+[lib/std/posix/socket.cove:1879](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1879)
 
 ## <a id="SOMAXCONN"></a>`SOMAXCONN`
 
@@ -2300,7 +2313,7 @@ limit in force is `/proc/sys/net/core/somaxconn`, which may differ from this con
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:1874](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1874)
+[lib/std/posix/socket.cove:1887](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1887)
 
 ## <a id="AF_LOCAL-AF_FILE-AF_AX25-AF_IPX-AF_APPLETALK-AF_NETROM-AF_BRIDGE-AF_ATMPVC-AF_X25-AF_ROSE-AF_DECnet-AF_NETBEUI-AF_SECURITY-AF_KEY-AF_NETLINK-AF_ROUTE-AF_PACKET-AF_ASH-AF_ECONET-AF_ATMSVC-AF_RDS-AF_SNA-AF_IRDA-AF_PPPOX-AF_WANPIPE-AF_LLC-AF_IB-AF_MPLS-AF_CAN-AF_TIPC-AF_BLUETOOTH-AF_IUCV-AF_RXRPC-AF_ISDN-AF_PHONET-AF_IEEE802154-AF_CAIF-AF_ALG-AF_NFC-AF_VSOCK-AF_KCM-AF_QIPCRTR-AF_SMC-AF_XDP-AF_MCTP-AF_MAX"></a>`AF_LOCAL, AF_FILE, AF_AX25, AF_IPX, AF_APPLETALK, AF_NETROM, AF_BRIDGE, AF_ATMPVC, AF_X25, AF_ROSE, AF_DECnet, AF_NETBEUI, AF_SECURITY, AF_KEY, AF_NETLINK, AF_ROUTE, AF_PACKET, AF_ASH, AF_ECONET, AF_ATMSVC, AF_RDS, AF_SNA, AF_IRDA, AF_PPPOX, AF_WANPIPE, AF_LLC, AF_IB, AF_MPLS, AF_CAN, AF_TIPC, AF_BLUETOOTH, AF_IUCV, AF_RXRPC, AF_ISDN, AF_PHONET, AF_IEEE802154, AF_CAIF, AF_ALG, AF_NFC, AF_VSOCK, AF_KCM, AF_QIPCRTR, AF_SMC, AF_XDP, AF_MCTP, AF_MAX`
 
@@ -2409,7 +2422,7 @@ controller.
 
 See: Linux `address_families(7)`.
 
-[lib/std/posix/socket.cove:1975](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1975)
+[lib/std/posix/socket.cove:1988](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1988)
 
 ## <a id="MSG_PROXY-MSG_DONTWAIT-MSG_FIN-MSG_SYN-MSG_CONFIRM-MSG_RST-MSG_ERRQUEUE-MSG_MORE-MSG_WAITFORONE-MSG_BATCH-MSG_ZEROCOPY-MSG_FASTOPEN"></a>`MSG_PROXY, MSG_DONTWAIT, MSG_FIN, MSG_SYN, MSG_CONFIRM, MSG_RST, MSG_ERRQUEUE, MSG_MORE, MSG_WAITFORONE, MSG_BATCH, MSG_ZEROCOPY, MSG_FASTOPEN`
 
@@ -2450,7 +2463,7 @@ opening segment, by TCP Fast Open.
 
 See: Linux `send(2)`.
 
-[lib/std/posix/socket.cove:2013](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L2013)
+[lib/std/posix/socket.cove:2026](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L2026)
 
 ## <a id="MSG_TRYHARD"></a>`MSG_TRYHARD`
 
@@ -2465,7 +2478,7 @@ what another C library declares.
 
 See: glibc's `bits/socket.h`.
 
-[lib/std/posix/socket.cove:2024](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L2024)
+[lib/std/posix/socket.cove:2037](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L2037)
 
 ## <a id="PF_UNSPEC-PF_LOCAL-PF_UNIX-PF_FILE-PF_INET-PF_AX25-PF_IPX-PF_APPLETALK-PF_NETROM-PF_BRIDGE-PF_ATMPVC-PF_X25-PF_INET6-PF_ROSE-PF_DECnet-PF_NETBEUI-PF_SECURITY-PF_KEY-PF_NETLINK-PF_ROUTE-PF_PACKET-PF_ASH-PF_ECONET-PF_ATMSVC-PF_RDS-PF_SNA-PF_IRDA-PF_PPPOX-PF_WANPIPE-PF_LLC-PF_IB-PF_MPLS-PF_CAN-PF_TIPC-PF_BLUETOOTH-PF_IUCV-PF_RXRPC-PF_ISDN-PF_PHONET-PF_IEEE802154-PF_CAIF-PF_ALG-PF_NFC-PF_VSOCK-PF_KCM-PF_QIPCRTR-PF_SMC-PF_XDP-PF_MCTP-PF_MAX"></a>`PF_UNSPEC, PF_LOCAL, PF_UNIX, PF_FILE, PF_INET, PF_AX25, PF_IPX, PF_APPLETALK, PF_NETROM, PF_BRIDGE, PF_ATMPVC, PF_X25, PF_INET6, PF_ROSE, PF_DECnet, PF_NETBEUI, PF_SECURITY, PF_KEY, PF_NETLINK, PF_ROUTE, PF_PACKET, PF_ASH, PF_ECONET, PF_ATMSVC, PF_RDS, PF_SNA, PF_IRDA, PF_PPPOX, PF_WANPIPE, PF_LLC, PF_IB, PF_MPLS, PF_CAN, PF_TIPC, PF_BLUETOOTH, PF_IUCV, PF_RXRPC, PF_ISDN, PF_PHONET, PF_IEEE802154, PF_CAIF, PF_ALG, PF_NFC, PF_VSOCK, PF_KCM, PF_QIPCRTR, PF_SMC, PF_XDP, PF_MCTP, PF_MAX`
 
@@ -2483,7 +2496,7 @@ no family.
 
 See: Linux `socket(2)`.
 
-[lib/std/posix/socket.cove:2033](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L2033)
+[lib/std/posix/socket.cove:2046](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L2046)
 
 ## <a id="SCM_CREDENTIALS-SCM_SECURITY-SCM_PIDFD"></a>`SCM_CREDENTIALS, SCM_SECURITY, SCM_PIDFD`
 
@@ -2506,7 +2519,7 @@ tell what another C library declares.
 
 See: Linux `unix(7)`.
 
-[lib/std/posix/socket.cove:2055](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L2055)
+[lib/std/posix/socket.cove:2068](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L2068)
 
 ## <a id="SOCK_RDM-SOCK_DCCP-SOCK_PACKET"></a>`SOCK_RDM, SOCK_DCCP, SOCK_PACKET`
 
@@ -2524,7 +2537,7 @@ Linux's other socket types, for `socket`'s `type`.
 
 See: Linux `socket(2)`.
 
-[lib/std/posix/socket.cove:2068](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L2068)
+[lib/std/posix/socket.cove:2081](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L2081)
 
 ## <a id="SOL_RAW-SOL_DECNET-SOL_X25-SOL_PACKET-SOL_ATM-SOL_AAL-SOL_IRDA-SOL_NETBEUI-SOL_LLC-SOL_DCCP-SOL_NETLINK-SOL_TIPC-SOL_RXRPC-SOL_PPPOL2TP-SOL_BLUETOOTH-SOL_PNPIPE-SOL_RDS-SOL_IUCV-SOL_CAIF-SOL_ALG-SOL_NFC-SOL_KCM-SOL_TLS-SOL_XDP-SOL_MPTCP-SOL_MCTP-SOL_SMC"></a>`SOL_RAW, SOL_DECNET, SOL_X25, SOL_PACKET, SOL_ATM, SOL_AAL, SOL_IRDA, SOL_NETBEUI, SOL_LLC, SOL_DCCP, SOL_NETLINK, SOL_TIPC, SOL_RXRPC, SOL_PPPOL2TP, SOL_BLUETOOTH, SOL_PNPIPE, SOL_RDS, SOL_IUCV, SOL_CAIF, SOL_ALG, SOL_NFC, SOL_KCM, SOL_TLS, SOL_XDP, SOL_MPTCP, SOL_MCTP, SOL_SMC`
 
@@ -2593,4 +2606,4 @@ options themselves come with the protocol's header.
 
 See: glibc's `bits/socket.h`.
 
-[lib/std/posix/socket.cove:2130](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L2130)
+[lib/std/posix/socket.cove:2143](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L2143)

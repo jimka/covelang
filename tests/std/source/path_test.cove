@@ -85,8 +85,10 @@ struct Normalized {
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         String out, path::Error e = path::normalize(cases[i].path);
         test::succeeded(e);
+
         test::checkf(out == cases[i].result, "normalize(\"%s\") gave \"%s\"", cases[i].path.data,
                      out.data());
+
         out.free();
     }
 }
@@ -136,8 +138,10 @@ struct Appended {
         String out, path::Error made = String::from(cases[i].out);
         test::succeeded(made);
         test::succeeded(path::_normalize_onto(&out, cases[i].path));
+
         test::checkf(out == cases[i].result, "_normalize_onto(\"%s\", \"%s\") gave \"%s\"",
                      cases[i].out.data, cases[i].path.data, out.data());
+
         out.free();
     }
 }
@@ -181,8 +185,10 @@ struct Joined {
         String out, path::Error made = String::from(cases[i].before);
         test::succeeded(made);
         test::succeeded(path::join(&out, cases[i].part));
+
         test::checkf(out == cases[i].after, "join(\"%s\", \"%s\") gave \"%s\"", cases[i].before.data,
                      cases[i].part.data, out.data());
+
         out.free();
     }
 }
@@ -215,6 +221,7 @@ struct Stripped {
 
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         Str rest, bool under = path::strip_prefix(cases[i].path, cases[i].base);
+
         test::checkf(under == cases[i].under && rest == cases[i].rest, "strip_prefix(\"%s\", \"%s\")",
                      cases[i].path.data, cases[i].base.data);
     }

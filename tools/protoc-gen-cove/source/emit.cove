@@ -481,6 +481,7 @@ static void put_values(Writer *w, const Type *type) {
 static void put_member(Writer *w, const Type *type, size_t i, Str margin) {
     const Field *f = &type.fields[i];
     set_field(w, type, i);
+
     put_doc(w, field_path(w, type, f), margin,
             f.member == f.name ? "Field $n." : "Field $n, behind `$x()`.");
 
@@ -599,6 +600,7 @@ static void put_table(Writer *w, const Type *type) {
     }
 
     w.put("    { message::_NO_TAG, 0, 0, 0, 0, nullptr },\n};\n\n");
+
     w.out.printf("const message::_Table _%s_table = { _%s_fields, %zu, %zu, sizeof(%s), %s };\n\n", type.name, type.name,
                  type.fields.len, dense, type.name, any_required ? "true" : "false");
 }

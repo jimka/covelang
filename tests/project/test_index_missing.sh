@@ -156,6 +156,7 @@ for before, parameters, switch, after in [
         (ENUM, "Color c, int n", "switch (c) {\n    case RED:\n        switch (n) {\n        case 1:\n            break;\n        }\n    }",
          "            break;\n        }\n" + BLUE + "    }")]:
     text = before + SWITCH % (parameters, switch)
+    text = text if "{ case" in text else formatted(text)
     edits, = rewrites(text)
     fixed = apply(text, edits)
     assert after in fixed and not rewrites(fixed), fixed

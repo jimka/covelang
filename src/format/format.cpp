@@ -20,7 +20,8 @@
 
 // cove fmt (docs/build/commands.md, Formatting): the whitespace between the tokens of a module's file, laid out by the
 // conventions' Formatting rules from the marks its parse left (Module::token_marks), and braces around one-statement
-// bodies. Line breaks stay where they are written, but for the lines an added `}` needs.
+// bodies. Each item and block stands on lines of its own, with the blank lines the conventions ask for; line breaks
+// inside a statement stay where they are written.
 
 namespace cove {
 
@@ -119,17 +120,17 @@ struct Piece {
     uint32_t col = 0;  // the code points before it on its line
 };
 
-/** An open block: of a `{`, or of braces cove fmt adds (`added`), written unless preprocessor lines stand inside. */
+/** An open block: of a `{`, or of braces cove fmt adds, not `written` when preprocessor lines stand inside. */
 struct Frame {
-    uint32_t outer = 0;       // the level of its `}`
-    uint32_t inner = 0;       // the level of its items
-    uint32_t item_level = 0;  // the level of its current item, which a block in the item stands at
-    size_t item_line = 0;     // the output line of its current item, which continuation lines search from
-    int64_t item_shift = 0;   // how many columns the current item moved
-    BodyStart added = BodyStart::None;
-    bool block = false;  // opened by a `{` of a block, closed by its `}`; a brace list's copies the frame around it
+    uint32_t outer = 0;            // the level of its `}`
+    uint32_t inner = 0;            // the level of its items
+    uint32_t item_level = 0;       // the level of its current item, which a block in the item stands at
+    const Token *item = nullptr;   // its current item's first token
+    size_t item_line = 0;          // the item's output line, which continuation lines search from
+    int64_t item_shift = 0;        // how many columns the item moved
+    bool block = false;            // a block of the file; a brace list's copies the frame around it
+    size_t first = 0;              // the line after its `{` or last label, above which no blank line is asked for
     bool written = true;
-    bool own_line = false;  // an added `}` that stands on a line of its own
 };
 
 /** An output line, with each token's old and new column, which continuation lines search. */
@@ -138,7 +139,9 @@ struct OutLine {
     std::string comment;  // its one-line end-of-line comment, aligned when the lines are joined
     std::vector<std::pair<uint32_t, uint32_t>> columns;
     bool raw = false;    // a skipped or preprocessor line, written as it is
+    bool blank = false;  // a blank line stands above it
     bool waits = false;  // a line of comments alone, indented as the next line of code (joined_lines)
+    bool signs = false;  // it holds the end of a declaration's signature (TokenMark::signature_end)
     uint32_t col = 0;    // for one that waits, its first comment's old column, else the column waiting lines take
 };
 
@@ -150,8 +153,18 @@ struct LastToken {
     uint32_t end = 0;  // the byte after it in the file
     size_t out = 0;    // its output line, and the byte after it there
     size_t pos = 0;
-    uint32_t line = 0;  // its source line and place
-    Loc loc;
+    size_t below = 0;  // the output line after it and after the comment of several lines that ends its line
+    Loc loc;           // its place in the file
+};
+
+/**
+ * The declaration that an end-of-line comment on a line of the file documents (doc_comment): of those whose signatures
+ * end on the line, the one that starts first.
+ */
+struct Documented {
+    uint32_t line = 0;   // the line of the file
+    uint32_t first = 0;  // the first byte of the declaration's item
+    size_t out = 0;      // the output line its signature ends on, which takes the comment
 };
 
 /**
@@ -209,19 +222,21 @@ public:
 
         for (size_t i = 0; i < _pieces.size(); i++) {
             const Piece &piece = _pieces[i];
+            _indent = piece.line > _prev->end_line ? piece.col : _indent;
 
             if (piece.comment != nullptr) {
-                place_comment(piece);
+                i = place_comment(i);
             } else if (piece.token != nullptr && piece.token->kind != TokenKind::Directive) {
-                place_token(i);
+                place_token(piece);
             } else {
                 place_raw(piece);
             }
 
-            _prev = &piece;
+            _prev = &_pieces[i];
         }
 
-        flush_closes(nullptr);
+        end_item();
+        flush_closes();
         std::string text = joined_lines();
 
         return reads_same(text) ? std::optional(text) : std::nullopt;
@@ -308,21 +323,20 @@ private:
         return line;
     }
 
-    /** Write token `i`'s piece: on the line of the token before it, at the start of a line, or after a `}` it joins. */
-    void place_token(size_t i) {
-        const Piece &piece = _pieces[i];
-        bool joins = flush_closes(&piece);
+    /** Write `piece`'s token, at the start of a line or on the line of the token before it (starts_line). */
+    void place_token(const Piece &piece) {
+        flush_closes();
         open_added_body(piece);
-        bool closes = piece.token->is("}") && _frames.back().block;
+        bool closes = closes_block(piece);
+        bool starts = starts_line(piece);
+        bool item = piece.mark.item_start && (starts || _lines.back().waits);
+        size_t below = _last.below;  // the line below the item before this one
+        bool over_lines = (item || closes) && end_item();
 
-        if (joins) {
-            append(piece, " ");
-            _lines.back().columns.back().second = _lines.back().col;  // a later line aligned with it follows the `}`
-        } else if (_lines.empty() || _force_line || piece.line > _prev->end_line) {
-            add_blank_line(piece, closes);
+        if (starts) {
             uint32_t col = line_col(piece, closes, piece.col);
-            push_line(std::string(col, ' '), closes ? _frames.back().inner * INDENT : col);
-            append(piece, "");
+            uint32_t lead = closes ? _frames.back().inner * INDENT : col;
+            push_line(std::string(col, ' '), lead).blank = !closes && blank_above(piece);
         } else if (_lines.back().waits) {
             // After comments that start its line: the line moves as if the token started it.
             OutLine &line = _lines.back();
@@ -330,21 +344,54 @@ private:
             line.code = shifted(line.code, static_cast<int64_t>(col) - line.col);
             line.col = col;
             line.waits = false;
-            append(piece, source_blanks(piece));
-        } else {
-            std::string_view next;
-
-            for (size_t k = i + 1; k < _pieces.size() && next.empty(); k++) {
-                next = _pieces[k].token != nullptr ? _pieces[k].token->text : "";
-            }
-
-            append(piece, _prev->comment != nullptr ? source_blanks(piece) : spaced(_last, piece, next) ? " " : "");
         }
 
-        _force_line = false;
-        note_item(piece, joins || closes);
+        bool noted = _prev->comment != nullptr && piece.line == _prev->end_line;
+        bool gap = !starts && spaced(_last, piece, _tokens[piece.index + 1].text);
+        append(piece, noted && !starts ? source_blanks(piece) : gap ? " " : "");
+
+        if (item) {
+            start_item(piece, below, over_lines);
+        }
+
+        if (piece.mark.signature_end) {
+            end_signature(piece);
+        }
+
+        if (piece.token->is("return") && piece.mark.role != TokenRole::Verbatim) {
+            ask_blank(_frames.back());
+        }
+
         track_braces(piece);
         close_bodies(piece);
+    }
+
+    /** Whether `piece` is the `}` of a block. */
+    bool closes_block(const Piece &piece) const {
+        return piece.token->is("}") && _frames.back().block;
+    }
+
+    /**
+     * Whether the token `piece` starts an output line: an item does, and a block's `}` but in `{}`, while a block's
+     * `{` and what goes on after a `}`, an `else` or a `defer` (goes_on) join the line before, unless comments or
+     * preprocessor lines stand between; any other token keeps the line break the file has.
+     */
+    bool starts_line(const Piece &piece) const {
+        bool written = _lines.empty() || piece.line > _prev->end_line;
+
+        if (closes_block(piece)) {
+            return !opens() || _prev->comment != nullptr;
+        }
+
+        if (!written && _lines.back().waits) {
+            return false;
+        }
+
+        bool item = piece.mark.item_start && !(piece.token->is(";") && goes_on());
+        bool opener = piece.token->is("{") && piece.mark.role == TokenRole::Block;
+        bool joins = opener ? !item || _last.text == ":" : !item && goes_on();
+
+        return joins ? written && _last.below != _lines.size() : item || written;
     }
 
     /** The text of `piece` in the file. */
@@ -357,32 +404,40 @@ private:
         return _file.text.substr(_prev->end, piece.begin - _prev->end);
     }
 
-    /** Write `piece`'s token after `gap` on the last line, and record its old and new column. */
+    /** Write `piece`'s token after `gap` on the last line, and record its columns (the line's start when it joined). */
     void append(const Piece &piece, std::string_view gap) {
         OutLine &line = _lines.back();
         line.code += gap;
-        line.columns.emplace_back(piece.col, width(line.code));
+        bool joins = !gap.empty() && piece.line > _prev->end_line;
+        line.columns.emplace_back(piece.col, joins ? line.code.find_first_not_of(' ') : width(line.code));
         line.code += piece.token->text;
         _last = LastToken{piece.token->text, piece.token->kind, piece.mark.role, piece.end,
-                          _lines.size() - 1,  line.code.size(),  piece.line,     piece.token->loc};
+                          _lines.size() - 1,  line.code.size(),  _lines.size(),   piece.token->loc};
+    }
+
+    /** Whether the last token is the `}` of a block, an `else` or a `defer`, whose line what goes on after it joins. */
+    bool goes_on() const {
+        return (_last.text == "}" && _last.role == TokenRole::Block) ||
+               ((_last.text == "else" || _last.text == "defer") && _last.role != TokenRole::Verbatim);
     }
 
     /** Whether the last line ends with a block's `{`, after which no blank line stands. */
     bool opens() const {
-        return _last.out + 1 == _lines.size() && _last.text == "{" && _last.role == TokenRole::Block;
+        return _last.below == _lines.size() && _last.text == "{" && _last.role == TokenRole::Block;
     }
 
-    /** Make the last token, as far as the gap after it goes, the brace `text` that cove fmt added after it. */
-    void added_brace(std::string_view text, TokenRole role) {
+    /** Make the last token, as far as what follows it goes, the block's brace `text` that cove fmt added after it. */
+    void added_brace(std::string_view text) {
         _last.text = text;
         _last.kind = TokenKind::Punct;
-        _last.role = role;
+        _last.role = TokenRole::Block;
     }
 
     /**
-     * The column of a line that `piece` starts: a frame's `}` at its outer level, an item at its frame's inner level,
-     * a label one level out, a block's `{` at the inner level, and any other token, a continuation line, at the new
-     * column of a token of the current item's lines that had its old column, the nearest first, else moved as the item.
+     * The column of a line that `piece` starts: a frame's `}` at its outer level, an item at its frame's inner level, a
+     * label one level out, a block's `{` and what goes on (goes_on) at the inner level, and any other token, a
+     * continuation line, at the new column of a token of the current item's lines that had its old column, the nearest
+     * first, else moved as the item.
      *
      * @param old - the line's old column, `piece`'s or that of the comment before it.
      * @param closes - `piece` is the `}` of a frame.
@@ -395,12 +450,10 @@ private:
         }
 
         if (piece.mark.item_start) {
-            bool label = piece.token->is("case") || piece.token->is("default");
-
-            return (frame.inner - (label && frame.inner > 0 ? 1 : 0)) * INDENT;
+            return (frame.inner - (is_label(piece) && frame.inner > 0 ? 1 : 0)) * INDENT;
         }
 
-        if (piece.mark.role == TokenRole::Block) {
+        if (piece.mark.role == TokenRole::Block || goes_on()) {
             return frame.inner * INDENT;
         }
 
@@ -415,42 +468,102 @@ private:
         return static_cast<uint32_t>(std::max<int64_t>(0, old + frame.item_shift));
     }
 
-    /** Make `piece` its frame's current item when it is an item that starts its output line, not after a `}`. */
-    void note_item(const Piece &piece, bool after_brace) {
-        const OutLine &line = _lines.back();
-
-        if (!piece.mark.item_start || after_brace || line.columns.size() != 1) {
-            return;
-        }
-
+    /**
+     * End the current item of the innermost frame at the last token.
+     *
+     * @returns whether it is over several lines, outside the import section, for which it gets a blank line above it.
+     */
+    bool end_item() {
         Frame &frame = _frames.back();
-        frame.item_level = static_cast<uint32_t>(line.code.find_first_not_of(' ')) / INDENT;
-        frame.item_line = _lines.size() - 1;
-        frame.item_shift = static_cast<int64_t>(line.columns.front().second) - piece.col;
+        frame.first = _last.text == ":" || _last.text == "{" ? _last.below : frame.first;
+        bool over_lines = _last.out > frame.item_line && _last.end > _module.imports.end;
+
+        if (over_lines) {
+            ask_blank(frame);
+        }
+
+        return over_lines;
     }
 
-    /** Push a blank line before `piece` where the file has one or more, but after a block's `{` or before its `}`. */
-    void add_blank_line(const Piece &piece, bool closes) {
-        if (!_lines.empty() && !opens() && !closes && piece.line > _prev->end_line + 1) {
-            _lines.emplace_back();
+    /**
+     * Make `piece`, the first token of the last line, its frame's current item. A blank line goes above `below`, the
+     * line below the item before it, when that was `over_lines` and no label follows, or was the last import.
+     */
+    void start_item(const Piece &piece, size_t below, bool over_lines) {
+        Frame &frame = _frames.back();
+        const OutLine &line = _lines.back();
+        bool exports = piece.token->is("export") && frame.item != nullptr && frame.item->is("import");
+
+        _lines[below].blank |= ((over_lines && !is_label(piece)) || exports) && !_lines[below].raw;
+        frame.item_level = line.col / INDENT;
+        frame.item = piece.token;
+        frame.item_line = _lines.size() - 1;
+        frame.item_shift = static_cast<int64_t>(line.col) - _indent;
+        frame.first = is_label(piece) ? _lines.size() : frame.first;
+    }
+
+    /** Give the comment at the end of `piece`'s line to the signature ending at `piece`, if its item starts first. */
+    void end_signature(const Piece &piece) {
+        uint32_t first = _frames.back().item->loc.offset;
+        _lines.back().signs = true;
+
+        if (piece.end_line != _documented.line || first < _documented.first) {
+            _documented = {piece.end_line, first, _lines.size() - 1};
         }
     }
 
-    /** Push a frame for the block that a `{` (`block`) or an added brace opens, in the current item. */
-    void push_frame(BodyStart added, bool block, bool written, bool own) {
-        uint32_t outer = _frames.back().item_level;
-        int64_t shift = _frames.back().item_shift;
-        _frames.push_back(Frame{outer, outer + 1, outer + 1, _lines.size() - 1, shift, added, block, written, own});
+    /** Whether `piece` starts a `case` or `default` label. */
+    static bool is_label(const Piece &piece) {
+        return piece.token->is("case") || piece.token->is("default");
+    }
+
+    /**
+     * Put a blank line above the current item of `frame` and the comment lines directly above it, but at the start of
+     * its block, after a label and after a preprocessor line.
+     */
+    void ask_blank(const Frame &frame) {
+        size_t top = frame.item_line;
+
+        while (top > 0 && _lines[top - 1].waits && !_lines[top].blank) {
+            top--;
+        }
+
+        _lines[top].blank |= top > frame.first && !_lines[top - 1].raw;
+    }
+
+    /**
+     * Whether a blank line goes above `piece` at once: where the file has one, but not at the start and after a block's
+     * `{`, and after a comment moved off the line of its code (place_comment), which is not about `piece`.
+     */
+    bool blank_above(const Piece &piece) const {
+        if (_lines.empty() || opens()) {
+            return false;
+        }
+
+        bool moved = _lines.back().waits && _prev->line == _last.loc.line();
+
+        return moved || piece.line > _prev->end_line + 1;
+    }
+
+    /** Push a frame for the block that a `{` of the file, or else an added brace, opens in the current item. */
+    void push_frame(bool block, bool written) {
+        const Frame &around = _frames.back();
+        _frames.push_back(Frame{around.item_level, around.item_level + 1, around.item_level + 1, nullptr, _last.out,
+                                around.item_shift, block, _last.below, written});
     }
 
     /** Open a frame at a `{`, a block's or a copy of the current one for a brace list, and close it at its `}`. */
     void track_braces(const Piece &piece) {
         if (piece.token->is("{") && piece.mark.role == TokenRole::Block) {
-            push_frame(BodyStart::None, true, true, false);
+            push_frame(true, true);
         } else if (piece.token->is("{")) {
             _frames.push_back(_frames.back());
             _frames.back().block = false;
         } else if (piece.token->is("}") && _frames.size() > 1) {
+            if (closes_block(piece)) {
+                _last.role = TokenRole::Block;
+            }
+
             _frames.pop_back();
         }
     }
@@ -465,7 +578,7 @@ private:
         }
 
         bool written = piece.mark.body != BodyStart::Conditional;
-        push_frame(piece.mark.body, false, written, piece.line > _last.line);
+        push_frame(false, written);
 
         if (!written) {
             warning(_last.loc, std::string(UNBRACED_BODY));
@@ -473,18 +586,20 @@ private:
             return;
         }
 
+        if (_last.below < _lines.size()) {
+            _lines[_last.below].blank = false;  // above a comment between the head and the body
+        }
+
         _lines[_last.out].code.insert(_last.pos, " {");
         _last.pos += 2;
-        added_brace("{", TokenRole::Block);
+        added_brace("{");
         _added[piece.index].first++;
     }
 
-    /**
-     * Close the bodies that end at `piece`: an added `}` follows it after one space, or, when the body started on a
-     * later line than its head or an earlier `}` here did, waits for the line's end-of-line comment (flush_closes).
-     */
+    /** Close the bodies that end at `piece`; their added `}`s wait for its end-of-line comment (flush_closes). */
     void close_bodies(const Piece &piece) {
         for (uint8_t k = 0; k < piece.mark.braces_after && _frames.size() > 1; k++) {
+            end_item();
             Frame frame = _frames.back();
             _frames.pop_back();
 
@@ -493,83 +608,75 @@ private:
             }
 
             _added[piece.index].second++;
-
-            if (frame.own_line || !_closes.empty()) {
-                _closes.emplace_back(frame.outer, frame.added);
-            } else {
-                _lines[_last.out].code.insert(_last.pos, " }");
-                _last.pos += 2;
-                added_brace("}", TokenRole::Other);
-            }
+            _closes.push_back(frame.outer);
         }
     }
 
-    /**
-     * Write the added `}`s that stand on lines of their own, before `next`, the piece after the body and its
-     * end-of-line comment, or at the end. An `else` after a `Then` body, or the `while` after a `Do` body, joins the
-     * last `}`'s line; any other piece on the body's last line starts a line.
-     *
-     * @returns whether `next` joins the `}`'s line.
-     */
-    bool flush_closes(const Piece *next) {
-        if (_closes.empty()) {
-            return false;
-        }
-
-        for (const auto &[outer, added] : _closes) {
+    /** Write the added `}`s of the bodies that ended, each on a line of its own, after the last one's comment. */
+    void flush_closes() {
+        for (uint32_t outer : _closes) {
             push_line(std::string(outer * INDENT, ' ') + "}", outer * INDENT);
+            _last.out = _lines.size() - 1;
+            _last.below = _lines.size();
+            added_brace("}");
         }
 
-        BodyStart last = _closes.back().second;
         _closes.clear();
-        _last.out = _lines.size() - 1;
-        _last.pos = _lines.back().code.size();
-        added_brace("}", TokenRole::Other);
-        bool joins = next != nullptr && next->token != nullptr &&
-                     ((last == BodyStart::Then && next->token->is("else")) ||
-                      (last == BodyStart::Do && next->token->is("while")));
-        _force_line = next != nullptr && !joins && next->line == _prev->end_line;
-
-        return joins;
     }
 
     /** Copy a preprocessor line, from column 1, or a run of lines `#if` skips, as it is written. */
     void place_raw(const Piece &piece) {
-        flush_closes(&piece);
-        add_blank_line(piece, false);
+        flush_closes();
+        bool blank = blank_above(piece);
 
         for (std::string_view line : lines_of(text_of(piece))) {
-            push_line(std::string(line), _frames.back().inner * INDENT, true);
+            push_line(std::string(line), _frames.back().inner * INDENT, true).blank = blank;
+            blank = false;
         }
-
-        _force_line = false;
     }
 
     /**
-     * Write a comment: at the end of a line of code four spaces after it, aligned later (joined_lines); inside a line
-     * with the blanks written before it; alone on its lines, indented as the next line of code. Its later lines move
-     * as its first line did.
+     * Write comment `i`'s piece: at the end of a line of code, with the comments after it there, four spaces after the
+     * code, aligned later (joined_lines), on the line of the declaration it documents (Documented), else on the last
+     * line, unless it would document the declaration there; inside a line with the blanks written before it, but on the
+     * next token's line when that starts one; alone on its lines, indented as the next line of code. Its later lines
+     * move as its first line did.
+     *
+     * @returns the last comment it wrote.
      */
-    void place_comment(const Piece &piece) {
-        std::string_view text = text_of(piece);
+    size_t place_comment(size_t i) {
+        const Piece &piece = _pieces[i];
+        size_t last = i;  // the last of the comments in a row on its line
 
-        if (!_lines.empty() && piece.line == _prev->end_line && !_lines.back().waits && !_force_line &&
-            piece.comment->alone_after && piece.line == piece.end_line) {
-            _lines[_last.out].comment = text;
-
-            return;
+        while (last + 1 < _pieces.size() && _pieces[last + 1].comment != nullptr &&
+               _pieces[last + 1].line == piece.end_line) {
+            last++;
         }
 
-        flush_closes(&piece);
-        bool same_line = !_lines.empty() && piece.line == _prev->end_line && !_force_line;
-        _force_line = false;
+        bool same_line = !_lines.empty() && piece.line == _prev->end_line;
+        bool after_code = same_line && !_lines.back().waits;
+        bool documents = piece.line == _documented.line;
+        OutLine *end = after_code ? &_lines[documents ? _documented.out : _lines.size() - 1] : nullptr;
+        bool taken = after_code && (!end->comment.empty() || (end->signs && !documents));
 
-        if (!same_line) {
-            add_blank_line(piece, false);
-            push_line(std::string(piece.col, ' '), piece.col, false, true);
+        if (after_code && !taken && _pieces[last].comment->alone_after && piece.line == _pieces[last].end_line) {
+            end->comment = _file.text.substr(piece.begin, _pieces[last].end - piece.begin);
+
+            return last;
         }
 
-        std::vector<std::string_view> lines = lines_of(text);
+        flush_closes();
+        auto next = std::find_if(_pieces.begin() + static_cast<ptrdiff_t>(i), _pieces.end(),
+                                 [](const Piece &after) { return after.token != nullptr; });
+        bool leads =
+            next != _pieces.end() && next->line == piece.end_line && (closes_block(*next) || starts_line(*next));
+
+        if (!same_line || taken || (after_code && leads)) {
+            push_line(std::string(piece.col, ' '), piece.col, false, true).blank = blank_above(piece);
+            same_line = false;
+        }
+
+        std::vector<std::string_view> lines = lines_of(text_of(piece));
         OutLine &line = _lines.back();
         line.code += same_line ? source_blanks(piece) : "";
         int64_t shift = static_cast<int64_t>(width(line.code)) - piece.col;
@@ -582,8 +689,11 @@ private:
                 push_line(std::string(lines[k]), old, false, true);
             } else {
                 push_line(shifted(lines[k], shift), 0);
+                _last.below = _lines.size();
             }
         }
+
+        return i;
     }
 
     /**
@@ -592,10 +702,6 @@ private:
      * blanks at a line's end but on raw lines, no blank lines at the end, one LF after the last line.
      */
     std::string joined_lines() {
-        while (!_lines.empty() && !_lines.back().raw && trim_end(_lines.back().code).empty()) {
-            _lines.pop_back();
-        }
-
         uint32_t lead = 0;  // at the end of the file, column 0
 
         for (size_t i = _lines.size(); i-- > 0;) {
@@ -603,7 +709,7 @@ private:
 
             if (line.waits) {
                 line.code = shifted(line.code, static_cast<int64_t>(lead) - line.col);
-            } else if (line.raw || !line.code.empty()) {
+            } else {
                 lead = line.col;
             }
         }
@@ -611,10 +717,11 @@ private:
         std::string text;
 
         for (size_t i = 0; i < _lines.size(); i++) {
-            if (i == 0 || _lines[i - 1].comment.empty()) {
+            if (i == 0 || _lines[i - 1].comment.empty() || _lines[i].blank) {
                 align_comments(i);
             }
 
+            text += _lines[i].blank ? "\n" : "";
             text.append(_lines[i].raw ? std::string_view(_lines[i].code) : trim_end(_lines[i].code)) += '\n';
         }
 
@@ -629,7 +736,7 @@ private:
         size_t end = begin;
         uint32_t col = 0;
 
-        for (; end < _lines.size() && !_lines[end].comment.empty(); end++) {
+        for (; end < _lines.size() && !_lines[end].comment.empty() && (end == begin || !_lines[end].blank); end++) {
             col = std::max(col, width(_lines[end].code) + COMMENT_GAP);
         }
 
@@ -642,7 +749,7 @@ private:
 
     /**
      * The safety check: whether `text` lexes to the file's tokens, with the added braces in their places, then to its
-     * comments, each line's blanks at both ends aside; else report the line where it first differs.
+     * comments in any order, each line's blanks at both ends aside; else report the line where it first differs.
      */
     bool reads_same(const std::string &text) const {
         std::unique_ptr<SourceFile> formatted = make_source(_file.path, text);
@@ -658,8 +765,7 @@ private:
         }
 
         std::vector<std::string> expected;
-        std::vector<std::string> read;
-        std::vector<uint32_t> lines;  // the line of each entry of `read`
+        std::vector<std::pair<std::string, uint32_t>> read;  // each with its line
 
         for (size_t i = 0; i < _tokens.size(); i++) {
             expected.insert(expected.end(), _added[i].first, "{");
@@ -668,26 +774,29 @@ private:
         }
 
         for (const Token &token : tokens) {
-            read.emplace_back(token.text);
-            lines.push_back(token.loc.line());
+            read.emplace_back(token.text, token.loc.line());
         }
+
+        auto code = static_cast<ptrdiff_t>(expected.size());
 
         for (const Comment &comment : _records.comments) {
             expected.push_back(comment_text(_file, comment));
         }
 
         for (const Comment &comment : records.comments) {
-            read.push_back(comment_text(*formatted, comment));
-            lines.push_back(comment.range.line);
+            read.emplace_back(comment_text(*formatted, comment), comment.range.line);
         }
 
-        if (found.empty() && read == expected) {
+        std::ranges::sort(expected.begin() + code, expected.end());
+        std::ranges::sort(read.begin() + std::min(code, std::ssize(read)), read.end());
+        auto [at, missing] = std::ranges::mismatch(read, expected, {}, &std::pair<std::string, uint32_t>::first);
+
+        if (found.empty() && at == read.end() && missing == expected.end()) {
             return true;
         }
 
-        auto at = static_cast<size_t>(std::ranges::mismatch(read, expected).in1 - read.begin());
         error_general("cove fmt cannot format '" + _file.path + "': its formatted text reads differently at line " +
-                      std::to_string(at < lines.size() ? lines[at] : _lines.size()) +
+                      std::to_string(at != read.end() ? at->second : _lines.size()) +
                       ", which is a bug in cove fmt; the file is left as it was");
 
         return false;
@@ -700,15 +809,16 @@ private:
     std::vector<Piece> _pieces;
     Piece _start;                 // before the first piece: after the `#!` line, if any
     const Piece *_prev = &_start;  // the piece placed last
+    uint32_t _indent = 0;          // the old column of the first piece on the line of the piece at hand
 
     /** By re-lexed token: how many added `{` come before it and added `}` after it, which the safety check expects. */
     std::vector<std::pair<uint8_t, uint8_t>> _added;
 
     std::vector<OutLine> _lines;
     std::vector<Frame> _frames;
-    std::vector<std::pair<uint32_t, BodyStart>> _closes;  // added `}`s waiting for their own lines
+    std::vector<uint32_t> _closes;  // the levels of the added `}`s waiting for their lines
     LastToken _last;
-    bool _force_line = false;  // the next piece starts a line, after a `}` on a line of its own
+    Documented _documented;
 };
 
 } // namespace

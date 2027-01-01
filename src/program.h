@@ -149,20 +149,20 @@ enum class TokenRole : uint8_t {
                 // a type macro call's argument
 };
 
-/** The unbraced body of `if`, `else`, `for`, `while` or `do` that starts at a token, which cove fmt braces. */
+/** The unbraced body of `if`, `else`, `for`, `while` or `do` that starts at a token. */
 enum class BodyStart : uint8_t {
     None,
-    Then,   // of `if`: an `else` after it joins its `}`
-    Do,     // of `do`: the `while` after it joins its `}`
-    Other,  // of `else`, `for` or `while`
-    Conditional,  // of any of them, with conditional lines of the preprocessor inside, which cove fmt does not brace
+    Unbraced,     // cove fmt puts braces around it
+    Conditional,  // not around this one, which has conditional lines of the preprocessor inside
 };
 
 /** What the parser found about one token of Module::tokens, for cove fmt. */
 struct TokenMark {
     TokenRole role = TokenRole::Other;
     BodyStart body = BodyStart::None;
-    bool item_start = false;   // the first token of a declaration, statement, member, enumerator, or impl or trait item
+    bool item_start = false;   // the first token of a declaration, statement, member, enumerator, or impl or trait item,
+                               // which starts a line
+    bool signature_end = false;  // the last token of what an end-of-line comment documents (Parser::end_signature)
     uint8_t braces_after = 0;  // how many unbraced bodies end at this token
 };
 

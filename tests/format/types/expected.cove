@@ -81,5 +81,6 @@ int main(void) {
     (void)q;
     (void)r;
     (void)bits;
+
     return x.show() + y;
 }

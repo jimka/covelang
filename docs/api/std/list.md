@@ -1350,7 +1350,7 @@ Impls: [`impl<T, C> SmallList<T, C>`](#impl-T-C-SmallList-T-C), [`impl<T, C> AsS
 
 ## <a id="impl-T-C-SmallList-T-C"></a>`impl<T, C> SmallList<T, C>`
 
-[lib/std/list.cove:1324](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1324)
+[lib/std/list.cove:1325](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1325)
 
 ### <a id="SmallList.make"></a>`SmallList::make`
 
@@ -1395,7 +1395,7 @@ for (int i = 0; i < 5; i++) {
 assert(hits.capacity() > 4 && hits[4] == 4);
 ```
 
-[lib/std/list.cove:1360](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1360)
+[lib/std/list.cove:1361](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1361)
 
 ### <a id="SmallList.len"></a>`SmallList::len`
 
@@ -1430,7 +1430,7 @@ for (int n = 2024; n > 0; n /= 10) {
 assert(digits.len() == 4);    // the digits in use, of the eight inline places
 ```
 
-[lib/std/list.cove:1390](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1390)
+[lib/std/list.cove:1391](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1391)
 
 ### <a id="SmallList.capacity"></a>`SmallList::capacity`
 
@@ -1466,7 +1466,7 @@ parts.truncate(1);
 assert(parts.capacity() >= 5);    // it keeps the block, and does not move back inline
 ```
 
-[lib/std/list.cove:1421](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1421)
+[lib/std/list.cove:1422](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1422)
 
 ### <a id="SmallList.data"></a>`SmallList::data`
 
@@ -1501,7 +1501,7 @@ assert(!e.failed());
 assert(memcmp(point.data(), origin, sizeof origin) == 0);
 ```
 
-[lib/std/list.cove:1451](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1451)
+[lib/std/list.cove:1452](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1452)
 
 ### <a id="SmallList.data_mut"></a>`SmallList::data_mut`
 
@@ -1535,7 +1535,7 @@ memcpy(packet.data_mut() + 2, "ping", 4);
 assert(packet[1] == 0 && packet[2] == 'p' && packet[5] == 'g');
 ```
 
-[lib/std/list.cove:1480](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1480)
+[lib/std/list.cove:1481](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1481)
 
 ### <a id="SmallList.iter"></a>`SmallList::iter`
 
@@ -1575,7 +1575,7 @@ for (const char *key = walk.next(); key != nullptr; key = walk.next()) {
 assert(number == 407);
 ```
 
-[lib/std/list.cove:1515](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1515)
+[lib/std/list.cove:1516](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1516)
 
 ### <a id="SmallList.iter_mut"></a>`SmallList::iter_mut`
 
@@ -1614,7 +1614,7 @@ for (double *side = walk.next(); side != nullptr; side = walk.next()) {
 assert(triangle[0] == 3.0 && triangle[2] == 5.0);
 ```
 
-[lib/std/list.cove:1549](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1549)
+[lib/std/list.cove:1550](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1550)
 
 ### <a id="SmallList.at"></a>`SmallList::at`
 
@@ -1654,7 +1654,7 @@ int minor = parts.len() > 1 ? *parts.at(1) : 0;    // at takes only an index bel
 assert(minor == 11);
 ```
 
-[lib/std/list.cove:1583](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1583)
+[lib/std/list.cove:1584](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1584)
 
 ### <a id="SmallList.at_mut"></a>`SmallList::at_mut`
 
@@ -1691,7 +1691,7 @@ assert(!e.failed());
 assert(*lives.at(0) == 3 && *lives.at(1) == 2);
 ```
 
-[lib/std/list.cove:1636](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1636)
+[lib/std/list.cove:1637](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1637)
 
 ### <a id="SmallList.at_unchecked"></a>`SmallList::at_unchecked`
 
@@ -1730,7 +1730,7 @@ size_t last = triangle.len() - 1;    // below len(), as the list is not empty
 assert(*triangle.at_unchecked(last) == 5);
 ```
 
-[lib/std/list.cove:1691](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1691)
+[lib/std/list.cove:1692](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1692)
 
 ### <a id="SmallList.at_unchecked_mut"></a>`SmallList::at_unchecked_mut`
 
@@ -1768,7 +1768,7 @@ assert(!e.failed());
 assert(lives[0] == 3 && lives[1] == 2);
 ```
 
-[lib/std/list.cove:1725](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1725)
+[lib/std/list.cove:1726](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1726)
 
 ### <a id="SmallList.reserve"></a>`SmallList::reserve`
 
@@ -1807,7 +1807,7 @@ assert(e.failed());
 assert(tags.capacity() == 8);
 ```
 
-[lib/std/list.cove:1760](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1760)
+[lib/std/list.cove:1761](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1761)
 
 ### <a id="SmallList.grow_for"></a>`SmallList::grow_for`
 
@@ -1847,7 +1847,7 @@ assert(!e.failed());
 assert(steps.capacity() >= 8);    // twice the inline capacity, as push grows
 ```
 
-[lib/std/list.cove:1813](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1813)
+[lib/std/list.cove:1814](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1814)
 
 ### <a id="SmallList.push"></a>`SmallList::push`
 
@@ -1892,7 +1892,7 @@ for (int f = 2; n > 1;) {
 assert(factors.len() == 4 && factors[3] == 5);
 ```
 
-[lib/std/list.cove:1860](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1860)
+[lib/std/list.cove:1861](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1861)
 
 ### <a id="SmallList.extend"></a>`SmallList::extend`
 
@@ -1932,7 +1932,7 @@ assert(!e.failed());
 assert(joined.len() == 5 && joined[0] == 1 && joined[4] == 5);
 ```
 
-[lib/std/list.cove:1904](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1904)
+[lib/std/list.cove:1905](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1905)
 
 ### <a id="SmallList.insert"></a>`SmallList::insert`
 
@@ -1972,7 +1972,7 @@ assert(!e.failed());
 assert(words.len() == 3 && words[2] == command[1]);
 ```
 
-[lib/std/list.cove:1960](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1960)
+[lib/std/list.cove:1961](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1961)
 
 ### <a id="SmallList.pop"></a>`SmallList::pop`
 
@@ -2008,7 +2008,7 @@ assert(found && expected == ']');    // the innermost one closes first
 assert(open.len() == 1);
 ```
 
-[lib/std/list.cove:2027](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2027)
+[lib/std/list.cove:2028](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2028)
 
 ### <a id="SmallList.remove"></a>`SmallList::remove`
 
@@ -2049,7 +2049,7 @@ e = visible.push(50);    // its place is free again
 assert(!e.failed());
 ```
 
-[lib/std/list.cove:2070](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2070)
+[lib/std/list.cove:2071](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2071)
 
 ### <a id="SmallList.swap_remove"></a>`SmallList::swap_remove`
 
@@ -2088,7 +2088,7 @@ assert(served == 5);
 assert(ready[0] == 8 && ready[1] == 6);    // the last one comes first now
 ```
 
-[lib/std/list.cove:2130](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2130)
+[lib/std/list.cove:2131](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2131)
 
 ### <a id="SmallList.last"></a>`SmallList::last`
 
@@ -2122,7 +2122,7 @@ assert(!e.failed());
 assert(*indents.last() == 8);    // the indent of the innermost block
 ```
 
-[lib/std/list.cove:2186](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2186)
+[lib/std/list.cove:2187](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2187)
 
 ### <a id="SmallList.last_mut"></a>`SmallList::last_mut`
 
@@ -2158,7 +2158,7 @@ for (int entry = 0; entry < 3; entry++) {
 assert(*counts.last() == 3);
 ```
 
-[lib/std/list.cove:2217](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2217)
+[lib/std/list.cove:2218](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2218)
 
 ### <a id="SmallList.truncate"></a>`SmallList::truncate`
 
@@ -2192,7 +2192,7 @@ path.truncate(path.len() - 2);    // two folders up
 assert(path.len() == 2 && *path.last() == folders[1]);
 ```
 
-[lib/std/list.cove:2246](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2246)
+[lib/std/list.cove:2247](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2247)
 
 ### <a id="SmallList.resize"></a>`SmallList::resize`
 
@@ -2232,7 +2232,7 @@ assert(!e.failed());
 assert(shape[1] == 480 && shape[2] == 1 && shape[3] == 1);
 ```
 
-[lib/std/list.cove:2282](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2282)
+[lib/std/list.cove:2283](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2283)
 
 ### <a id="SmallList.clear"></a>`SmallList::clear`
 
@@ -2264,7 +2264,7 @@ assert(batch.len() == 0);
 assert(batch.capacity() == room);    // the block stays for the next batch
 ```
 
-[lib/std/list.cove:2326](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2326)
+[lib/std/list.cove:2327](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2327)
 
 ### <a id="SmallList.free"></a>`SmallList::free`
 
@@ -2295,11 +2295,11 @@ assert(batch.len() == 0);
 assert(batch.capacity() == 4);    // inline again, where clear would keep the block
 ```
 
-[lib/std/list.cove:2353](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2353)
+[lib/std/list.cove:2354](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2354)
 
 ## <a id="impl-T-C-AsSlice-T-for-SmallList-T-C"></a>`impl<T, C> AsSlice<T> for SmallList<T, C>`
 
-[lib/std/list.cove:2363](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2363)
+[lib/std/list.cove:2364](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2364)
 
 ### <a id="SmallList.AsSlice.as_slice"></a>`SmallList::AsSlice::as_slice`
 
@@ -2343,11 +2343,11 @@ auto first_two = times.as_slice()[:2];
 assert(first_two.len == 2 && first_two[0] == 31);
 ```
 
-[lib/std/list.cove:2373](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2373)
+[lib/std/list.cove:2374](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2374)
 
 ## <a id="impl-T-C-AsSliceMut-T-for-SmallList-T-C"></a>`impl<T, C> AsSliceMut<T> for SmallList<T, C>`
 
-[lib/std/list.cove:2378](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2378)
+[lib/std/list.cove:2379](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2379)
 
 ### <a id="SmallList.AsSliceMut.as_slice_mut"></a>`SmallList::AsSliceMut::as_slice_mut`
 
@@ -2393,7 +2393,7 @@ sort::sort(rest);    // leaves the first where it is
 assert(times[0] == 31 && times[1] == 12 && times[2] == 25);
 ```
 
-[lib/std/list.cove:2388](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2388)
+[lib/std/list.cove:2389](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2389)
 
 ## <a id="SegmentedList"></a>`SegmentedList`
 
@@ -2440,7 +2440,7 @@ int main() {
 
 Impls: [`impl<T> SegmentedList<T>`](#impl-T-SegmentedList-T).
 
-[lib/std/list.cove:2546](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2546)
+[lib/std/list.cove:2547](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2547)
 
 ## <a id="SegmentedIter"></a>`SegmentedIter`
 
@@ -2477,11 +2477,11 @@ assert(first == 60 && second == 61);
 
 Impls: [`impl<E> SegmentedIter<E>`](#impl-E-SegmentedIter-E).
 
-[lib/std/list.cove:2579](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2579)
+[lib/std/list.cove:2580](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2580)
 
 ## <a id="impl-E-SegmentedIter-E"></a>`impl<E> SegmentedIter<E>`
 
-[lib/std/list.cove:2587](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2587)
+[lib/std/list.cove:2588](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2588)
 
 ### <a id="SegmentedIter.next"></a>`SegmentedIter::next`
 
@@ -2518,11 +2518,11 @@ const char *none = walk.next();    // after the last
 assert(*first == 'a' && *second == 'b' && none == nullptr);
 ```
 
-[lib/std/list.cove:2616](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2616)
+[lib/std/list.cove:2617](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2617)
 
 ## <a id="impl-T-SegmentedList-T"></a>`impl<T> SegmentedList<T>`
 
-[lib/std/list.cove:2639](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2639)
+[lib/std/list.cove:2640](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2640)
 
 ### <a id="SegmentedList.make"></a>`SegmentedList::make`
 
@@ -2566,7 +2566,7 @@ assert(other != nullptr);
 assert(doors.at(0) == first);
 ```
 
-[lib/std/list.cove:2674](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2674)
+[lib/std/list.cove:2675](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2675)
 
 ### <a id="SegmentedList.len"></a>`SegmentedList::len`
 
@@ -2602,7 +2602,7 @@ for (int i = 0; i < 20; i++) {
 assert(tickets.len() == 20);
 ```
 
-[lib/std/list.cove:2705](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2705)
+[lib/std/list.cove:2706](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2706)
 
 ### <a id="SegmentedList.capacity"></a>`SegmentedList::capacity`
 
@@ -2643,7 +2643,7 @@ assert(jobs.capacity() > shelf);
 assert(jobs.at(0) == first);    // a new shelf moves nothing
 ```
 
-[lib/std/list.cove:2741](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2741)
+[lib/std/list.cove:2742](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2742)
 
 ### <a id="SegmentedList.at"></a>`SegmentedList::at`
 
@@ -2688,7 +2688,7 @@ assert(*samples.at(999) == 999);
 assert(*baseline == 0.5);    // still its address, 999 pushes later
 ```
 
-[lib/std/list.cove:2784](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2784)
+[lib/std/list.cove:2785](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2785)
 
 ### <a id="SegmentedList.at_mut"></a>`SegmentedList::at_mut`
 
@@ -2730,7 +2730,7 @@ for (int i = 0; i < 100; i++) {
 assert(*accounts.at(0) == 150);
 ```
 
-[lib/std/list.cove:2844](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2844)
+[lib/std/list.cove:2845](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2845)
 
 ### <a id="SegmentedList.at_unchecked"></a>`SegmentedList::at_unchecked`
 
@@ -2778,7 +2778,7 @@ for (size_t i = 0; i < 3; i++) {
 assert(last == 10);
 ```
 
-[lib/std/list.cove:2910](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2910)
+[lib/std/list.cove:2911](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2911)
 
 ### <a id="SegmentedList.at_unchecked_mut"></a>`SegmentedList::at_unchecked_mut`
 
@@ -2816,7 +2816,7 @@ assert(!e.failed());
 assert(counts[0] == 5);
 ```
 
-[lib/std/list.cove:2946](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2946)
+[lib/std/list.cove:2947](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2947)
 
 ### <a id="SegmentedList.push"></a>`SegmentedList::push`
 
@@ -2867,7 +2867,7 @@ int main() {
 }
 ```
 
-[lib/std/list.cove:2995](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2995)
+[lib/std/list.cove:2996](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2996)
 
 ### <a id="SegmentedList.pop"></a>`SegmentedList::pop`
 
@@ -2907,7 +2907,7 @@ assert(!e3.failed());
 assert(again == second);    // push reuses the slot
 ```
 
-[lib/std/list.cove:3052](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L3052)
+[lib/std/list.cove:3053](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L3053)
 
 ### <a id="SegmentedList.clear"></a>`SegmentedList::clear`
 
@@ -2940,7 +2940,7 @@ sprites.clear();    // the addresses that push gave are not to be used after thi
 assert(sprites.len() == 0 && sprites.capacity() == room);    // every shelf is kept
 ```
 
-[lib/std/list.cove:3092](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L3092)
+[lib/std/list.cove:3093](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L3093)
 
 ### <a id="SegmentedList.free"></a>`SegmentedList::free`
 
@@ -2972,7 +2972,7 @@ assert(!e.failed());
 nodes.free();
 ```
 
-[lib/std/list.cove:3122](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L3122)
+[lib/std/list.cove:3123](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L3123)
 
 ### <a id="SegmentedList.iter"></a>`SegmentedList::iter`
 
@@ -3014,7 +3014,7 @@ for (const int *v = walk.next(); v != nullptr; v = walk.next()) {
 assert(sum == 465);
 ```
 
-[lib/std/list.cove:3163](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L3163)
+[lib/std/list.cove:3164](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L3164)
 
 ### <a id="SegmentedList.iter_mut"></a>`SegmentedList::iter_mut`
 
@@ -3054,4 +3054,4 @@ assert(*alarm == 9);    // the walk changed the element that push gave the addre
 assert(timers[1] == 24);
 ```
 
-[lib/std/list.cove:3201](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L3201)
+[lib/std/list.cove:3202](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L3202)

@@ -869,7 +869,7 @@ def example_module(code: list[str], whole: bool) -> tuple[list[str], bool]:
     `cove test` runs. Each line keeps its number.
 
     >>> example_module(["import m;", "", "m::f();", "", "m::g();"], False)
-    (['import m;', 'void example() {', '    m::f();', '', '    m::g();', '}'], True)
+    (['import m;', '', 'void example() {', '    m::f();', '', '    m::g();', '}'], True)
     >>> example_module(["import m;", "", "int main() {", "    m::f();", "}"], True)
     (['import m;', '', 'void example() {', '    m::f();', '}'], True)
     >>> example_module(["[[test]]", "void one_is_one() {", "    m::f();", "}"], False)
@@ -880,7 +880,7 @@ def example_module(code: list[str], whole: bool) -> tuple[list[str], bool]:
 
     start = code.index("")
 
-    return [*code[:start], "void example() {", *(line and "    " + line for line in code[start + 1:]), "}"], True
+    return [*code[:start + 1], "void example() {", *(line and "    " + line for line in code[start + 1:]), "}"], True
 
 
 def word_examples(cove: str) -> dict[str, tuple[list[str], bool]]:

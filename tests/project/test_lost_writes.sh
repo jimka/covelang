@@ -44,7 +44,7 @@ mv source/main.cove real.cove
 ln -s ../real.cove source/main.cove
 prints source/main.cove "$COVE" fmt
 test -L source/main.cove
-test "$(cat real.cove)" = 'int main(void) { return 0; }'
+test "$(cat real.cove)" = "$(printf 'int main(void) {\n    return 0;\n}')"
 test "$(stat -c %a real.cove)" = 750
 test "$(ls -A . source | tr '\n' ' ')" = '.: cove.project real.cove source wide.txt  source: main.cove '
 

@@ -110,6 +110,7 @@ struct _Head {
  */
 struct _Node<S> {
     _Head head;    // first, so a `_Head *` is a `_Node<S> *`
+
     /** The slots; the first `head.len` are in use, in key order. */
     S slots[(NODE_BYTES - sizeof(_Head)) / sizeof(S) < MIN_SLOTS ? MIN_SLOTS
             : (NODE_BYTES - sizeof(_Head)) / sizeof(S)];
@@ -123,6 +124,7 @@ struct _Node<S> {
  */
 struct _Inner<S> {
     _Node<S> node;    // first, so a `_Head *` is an `_Inner<S> *`
+
     /** The edges, one more than the slots in use: `edges[i]` holds the keys before `slots[i]`. */
     _Head *edges[(NODE_BYTES - sizeof(_Head)) / sizeof(S) < MIN_SLOTS ? MIN_SLOTS + 1
                 : (NODE_BYTES - sizeof(_Head)) / sizeof(S) + 1];

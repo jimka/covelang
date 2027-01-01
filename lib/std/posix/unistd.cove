@@ -94,6 +94,7 @@ export c "unistd.h";
  * // What main gets for fit -w 640 -x a.png
  * char *args[] = { (char[]){ "fit" }, (char[]){ "-w" }, (char[]){ "640" }, (char[]){ "-x" }, (char[]){ "a.png" },
  *                  nullptr };
+ *
  * int width = 0;
  * int unknown = 0;
  * int option = 0;
@@ -1668,6 +1669,7 @@ export c "unistd.h";
  *
  * char *args[] = { (char[]){ "pack" }, (char[]){ "-v" }, (char[]){ "-o" }, (char[]){ "june.tar" },
  *                  (char[]){ "notes.txt" }, nullptr };    // what main gets for pack -v -o june.tar notes.txt
+ *
  * bool verbose = false;
  * const char *output = "out.tar";
  * int option = 0;

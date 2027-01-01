@@ -583,7 +583,9 @@ static void write_random(Writer *w, uint64_t *state, int levels) {
  * - `size_t`: the values and loops that were left.
  */
 static size_t walk_and_leave(Reader *r, const Value *value, uint64_t *state) {
-    enum { LEAVE = 8 };    // a place in 8 is left, so that most documents lose some loops and keep some whole
+    enum {
+        LEAVE = 8    // a place in 8 is left, so that most documents lose some loops and keep some whole
+    };
 
     if (random_below(state, LEAVE) == 0) {
         return 1;
@@ -624,7 +626,10 @@ static size_t walk_and_leave(Reader *r, const Value *value, uint64_t *state) {
 }
 
 [[test]] void loops_left_at_random_see_what_the_tree_holds() {
-    enum { DOCUMENTS = 2000, LEVELS = 6 };    // enough for each way to leave many times, in well under a second
+    enum {
+        DOCUMENTS = 2000,    // enough for each way to leave many times, in well under a second
+        LEVELS = 6
+    };
 
     uint64_t state = 2026;    // any seed but 0
     size_t left = 0;

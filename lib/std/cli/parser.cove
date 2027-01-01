@@ -259,10 +259,12 @@ enum _Kind {
  *
  * int width = 80;
  * Str file = "-";
+ *
  * Item items[] = {
  *     Item::option("-w --width", &width, .value = "N", .help = "the longest line (default: 80)"),
  *     Item::positional("file", &file, "the text to wrap", .required = false),
  * };
+ *
  * Parser wrap = { .name = "wrap", .about = "Wraps text.", .items = items };
  * char *argv[] = { (char[]){ "wrap" }, (char[]){ "--width=72" }, (char[]){ "a.txt" }, nullptr };
  *
@@ -307,11 +309,13 @@ impl Item {
      * import std::libc::assert;
      *
      * bool force = false;
+     *
      * Item items[] = {
      *     Item::command("add", "add a note"),
      *     Item::command("remove", "remove a note"),
      *     Item::flag("--force", &force, "do not ask", .commands = "remove"),
      * };
+     *
      * Parser notes = { .name = "notes", .about = "Keeps notes.", .items = items };
      * char *argv[] = { (char[]){ "notes" }, (char[]){ "remove" }, (char[]){ "--force" }, nullptr };
      *
@@ -391,10 +395,12 @@ impl Item {
      *
      * int level = 6;
      * Str format = "gzip";
+     *
      * Item items[] = {
      *     Item::option("-l --level", &level, "N", "how hard to try, 1 to 9"),
      *     Item::option("--format", &format, .help = "what to write", .choices = "gzip zlib raw"),
      * };
+     *
      * Parser pack = { .name = "pack", .about = "Compresses a file.", .items = items };
      * char *argv[] = { (char[]){ "pack" }, (char[]){ "-l" }, (char[]){ "9" }, (char[]){ "--format=raw" }, nullptr };
      *
@@ -685,10 +691,12 @@ static bool applies(const Item *item, Str command) {
  *
  * int count = 1;
  * bool loud = false;
+ *
  * Item items[] = {
  *     Item::option("-n --count", &count, .value = "N", .help = "how many lines to print"),
  *     Item::flag("--loud", &loud, .help = "print in capitals"),
  * };
+ *
  * Parser yes = { .name = "yes", .about = "Prints a line many times.", .items = items };
  * char *argv[] = { (char[]){ "yes" }, (char[]){ "-n" }, (char[]){ "3" }, nullptr };    // as main gets them
  *

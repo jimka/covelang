@@ -42,7 +42,9 @@ uint64_t next() {
 }
 
 /** A random number below `n`, which is not 0. */
-size_t below(size_t n) { return (size_t)(next() % n); }
+size_t below(size_t n) {
+    return (size_t)(next() % n);
+}
 
 /** The longest valid prefix of `s` and whether it is all of `s`, by decoding one character at a time. */
 (size_t, bool) reference(Str s) {
@@ -114,7 +116,9 @@ void fill(char *out, size_t len, Script script) {
 }
 
 /** A random edge a change aims at: a multiple of 8, so also of the 16-, 32- and 64-byte steps now and then. */
-static size_t edge() { return 8 * (1 + below(EDGES)); }
+static size_t edge() {
+    return 8 * (1 + below(EDGES));
+}
 
 /** Copies the bytes of `s` to `out`. */
 static void put(char *out, Str s) {
