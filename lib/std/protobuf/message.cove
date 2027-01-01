@@ -75,7 +75,7 @@ enum _Kind : uint8_t {
     _FIXED32 = 7,         // 4 bytes, unsigned
     _BOOL = 8,            // a varint, of which any but 0 is true
     _STRING = 9,          // checked to be UTF-8; a `string` whose schema turns that off is a _BYTES
-    _GROUP = 10,          // a message between two tags, which only proto2 has
+    _GROUP = 10,          // a message between two tags: a group of proto2, or an edition's with DELIMITED
     _MESSAGE = 11,        // a message after its length
     _BYTES = 12,          // any bytes after their length
     _UINT32 = 13,         // a varint

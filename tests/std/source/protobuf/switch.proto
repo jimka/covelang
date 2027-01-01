@@ -1,0 +1,6 @@
+// A file whose name is a keyword of Cove, so that its module is protobuf::switch_. Another file imports it.
+syntax = "proto3";
+
+message Switch {
+  bool on = 1;
+}

@@ -1,0 +1,121 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/** The names of a generated module: which of a schema's Cove takes as they are, and what the others become. */
+import std::fmt;
+import std::map { Map };
+import std::mem { Allocator };
+import std::mem::arena { Arena };
+import std::slice { Slice };
+import std::string { Builder, Str };
+import std::text::ascii;
+import std::types { size_t };
+
+/** Cove's keywords and C's `register`, which Cove refuses. tests/protoc_gen_cove.sh compares them with the lexer's. */
+static const Str KEYWORDS[] = {
+    "Self", "alignas", "alignof", "atomic", "auto", "bitint", "bool", "break", "case", "char", "complex", "compose",
+    "const", "constexpr", "continue", "default", "defer", "do", "double", "else", "enum", "export", "extern", "false",
+    "float", "for", "goto", "if", "impl", "import", "inline", "int", "int128_t", "long", "nullptr", "register",
+    "restrict", "return", "self", "short", "signed", "sizeof", "static", "static_assert", "struct", "switch",
+    "thread_local", "trait", "true", "typedef", "typeof", "typeof_unqual", "uint128_t", "union", "unsigned", "void",
+    "volatile", "while",
+};
+
+/** What a generated module imports, then the macros with lower-case names that its C headers define. */
+static const Str BOUND[] = {
+    "int32_t", "int64_t", "message", "size_t", "uint32_t", "uint64_t",
+    "alloca", "assert", "errno", "linux", "stderr", "stdin", "stdout", "unix", "unreachable",
+};
+
+/** The parameters and variables of a generated `_X_read` or `_X_write` beside which the function names its message. */
+static const Str LOCALS[] = { "d", "e", "end", "from", "m", "p", "to" };
+
+/** The names already taken in one scope: a module's declarations, or a struct's members and methods. */
+typedef Map<Str, bool> Names;
+
+/** Puts up to four texts together in the arena. */
+Str join(Arena *arena, Str a, Str b, Str c = "", Str d = "") {
+    Allocator room = arena.allocator();
+    Builder text = Builder::make(&room);
+    text.append(a);
+    text.append(b);
+    text.append(c);
+    text.append(d);
+
+    return text.as_str();
+}
+
+/** Whether a name is among some others. */
+static bool contains(Slice<const Str> names, Str name) {
+    for (size_t i = 0; i < names.len; i++) {
+        if (names[i] == name) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/** Whether a name is a word of the language, which no declaration and no module can have. */
+bool is_keyword(Str name) {
+    return contains(KEYWORDS, name);
+}
+
+/**
+ * The form of a schema's name that Cove takes: without `_` at either end, as one at the start marks an internal name,
+ * and with one `_` for several in a row, which Cove does not allow. `x` goes before what is then no name: `_1` is `x1`.
+ * A keyword is given as it is.
+ */
+Str plain(Arena *arena, Str name) {
+    char *text = arena.make_n<char>(name.len);
+    size_t len = 0;
+
+    for (size_t i = 0; i < name.len; i++) {
+        bool again = len == 0 || text[len - 1] == '_';
+
+        if (name[i] != '_' || !again) {
+            text[len++] = name[i];
+        }
+    }
+
+    len -= len > 0 && text[len - 1] == '_';
+
+    Str rest = { text, len };
+
+    return len == 0 || ascii::is_digit(rest[0]) ? join(arena, "x", rest) : rest;
+}
+
+/** Whether a name is free in a scope. */
+bool is_free(const Names *taken, Str name) {
+    return !is_keyword(name) && !contains(BOUND, name) && taken.get(name) == nullptr;
+}
+
+/** A name with a number behind it, `name_2`. */
+Str numbered(Arena *arena, Str name, size_t number) {
+    Allocator room = arena.allocator();
+    Builder text = Builder::make(&room);
+    text.append(name);
+    text.append("_");
+    text.append_uint(number);
+
+    return text.as_str();
+}
+
+/** Takes the first of `name`, `name_2`, `name_3` and so on that is free in a module's scope. */
+Str take(Arena *arena, Names *taken, Str name) {
+    Str free_name = name;
+
+    for (size_t i = 2; !is_free(taken, free_name); i++) {
+        free_name = numbered(arena, plain(arena, name), i);
+    }
+
+    (void)taken.put(free_name, true);    // the arena aborts when it is full
+
+    return free_name;
+}
+
+/** Takes a name as `take` does, for a message or an enum. One that a generated function hides gets `_2` too. */
+Str take_type(Arena *arena, Names *taken, Str name) {
+    return take(arena, taken, contains(LOCALS, name) ? numbered(arena, name, 2) : name);
+}

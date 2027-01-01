@@ -1,7 +1,7 @@
-// What only proto2 has: required fields, defaults, closed enums and groups. Its module is on the table path.
+// What only proto2 has: required fields, defaults, closed enums and groups.
 syntax = "proto2";
 
-import "shop.proto";
+import "protobuf/shop.proto";
 
 // Numbers that follow each other.
 enum Level {

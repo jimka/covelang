@@ -6,7 +6,6 @@
 // has its rows too, by which the works of the table path run.
 /** The items and the map tile of the works of generated Protocol Buffers code. */
 import std::protobuf::message;
-import std::libc::stddef { offsetof };
 import std::types { int32_t, int64_t, size_t, uint32_t, uint64_t };
 
 struct Item {
@@ -25,12 +24,12 @@ struct Catalog {
 }
 
 static const message::_Field _Item_fields[] = {
-    { 1 << 3 | 0, offsetof(Item, id), 0, message::_INT32, 0, nullptr },
-    { 2 << 3 | 2, offsetof(Item, name), 0, message::_STRING, 0, nullptr },
-    { 3 << 3 | 1, offsetof(Item, price), 0, message::_DOUBLE, 0, nullptr },
-    { 4 << 3 | 2, offsetof(Item, tags), 0, message::_INT32 | message::_REPEATED, 0, nullptr },
-    { 5 << 3 | 0, offsetof(Item, in_stock), 0, message::_BOOL, 0, nullptr },
-    { 6 << 3 | 0, offsetof(Item, updated), 0, message::_INT64, 0, nullptr },
+    { 1 << 3 | 0, __builtin_offsetof(Item, id), 0, message::_INT32, 0, nullptr },
+    { 2 << 3 | 2, __builtin_offsetof(Item, name), 0, message::_STRING, 0, nullptr },
+    { 3 << 3 | 1, __builtin_offsetof(Item, price), 0, message::_DOUBLE, 0, nullptr },
+    { 4 << 3 | 2, __builtin_offsetof(Item, tags), 0, message::_INT32 | message::_REPEATED, 0, nullptr },
+    { 5 << 3 | 0, __builtin_offsetof(Item, in_stock), 0, message::_BOOL, 0, nullptr },
+    { 6 << 3 | 0, __builtin_offsetof(Item, updated), 0, message::_INT64, 0, nullptr },
     { message::_NO_TAG, 0, 0, 0, 0, nullptr },
 };
 
@@ -101,7 +100,7 @@ impl Item {
 }
 
 static const message::_Field _Catalog_fields[] = {
-    { 1 << 3 | 2, offsetof(Catalog, items), 0, message::_MESSAGE | message::_REPEATED, 0, &_Item_table },
+    { 1 << 3 | 2, __builtin_offsetof(Catalog, items), 0, message::_MESSAGE | message::_REPEATED, 0, &_Item_table },
     { message::_NO_TAG, 0, 0, 0, 0, nullptr },
 };
 
@@ -199,7 +198,7 @@ struct Tile_Layer {
 }
 
 static const message::_Field _Tile_fields[] = {
-    { 3 << 3 | 2, offsetof(Tile, layers), 0, message::_MESSAGE | message::_REPEATED, 0, &_Tile_Layer_table },
+    { 3 << 3 | 2, __builtin_offsetof(Tile, layers), 0, message::_MESSAGE | message::_REPEATED, 0, &_Tile_Layer_table },
     { message::_NO_TAG, 0, 0, 0, 0, nullptr },
 };
 
@@ -250,13 +249,13 @@ impl Tile {
 }
 
 static const message::_Field _Tile_Value_fields[] = {
-    { 1 << 3 | 2, offsetof(Tile_Value, _string_value), 1, message::_BYTES, 0, nullptr },
-    { 2 << 3 | 5, offsetof(Tile_Value, _float_value), 2, message::_FLOAT, 0, nullptr },
-    { 3 << 3 | 1, offsetof(Tile_Value, _double_value), 3, message::_DOUBLE, 0, nullptr },
-    { 4 << 3 | 0, offsetof(Tile_Value, _int_value), 4, message::_INT64, 0, nullptr },
-    { 5 << 3 | 0, offsetof(Tile_Value, _uint_value), 5, message::_UINT64, 0, nullptr },
-    { 6 << 3 | 0, offsetof(Tile_Value, _sint_value), 6, message::_SINT64, 0, nullptr },
-    { 7 << 3 | 0, offsetof(Tile_Value, _bool_value), 7, message::_BOOL, 0, nullptr },
+    { 1 << 3 | 2, __builtin_offsetof(Tile_Value, _string_value), 1, message::_BYTES, 0, nullptr },
+    { 2 << 3 | 5, __builtin_offsetof(Tile_Value, _float_value), 2, message::_FLOAT, 0, nullptr },
+    { 3 << 3 | 1, __builtin_offsetof(Tile_Value, _double_value), 3, message::_DOUBLE, 0, nullptr },
+    { 4 << 3 | 0, __builtin_offsetof(Tile_Value, _int_value), 4, message::_INT64, 0, nullptr },
+    { 5 << 3 | 0, __builtin_offsetof(Tile_Value, _uint_value), 5, message::_UINT64, 0, nullptr },
+    { 6 << 3 | 0, __builtin_offsetof(Tile_Value, _sint_value), 6, message::_SINT64, 0, nullptr },
+    { 7 << 3 | 0, __builtin_offsetof(Tile_Value, _bool_value), 7, message::_BOOL, 0, nullptr },
     { message::_NO_TAG, 0, 0, 0, 0, nullptr },
 };
 
@@ -458,10 +457,10 @@ impl Tile_Value {
 }
 
 static const message::_Field _Tile_Feature_fields[] = {
-    { 1 << 3 | 0, offsetof(Tile_Feature, _id), 1, message::_UINT64, 0, nullptr },
-    { 2 << 3 | 2, offsetof(Tile_Feature, tags), 0, message::_UINT32 | message::_REPEATED, 0, nullptr },
-    { 3 << 3 | 0, offsetof(Tile_Feature, _type), 2, message::_CLOSED_ENUM, 0, &_Tile_GeomType_values },
-    { 4 << 3 | 2, offsetof(Tile_Feature, geometry), 0, message::_UINT32 | message::_REPEATED, 0, nullptr },
+    { 1 << 3 | 0, __builtin_offsetof(Tile_Feature, _id), 1, message::_UINT64, 0, nullptr },
+    { 2 << 3 | 2, __builtin_offsetof(Tile_Feature, tags), 0, message::_UINT32 | message::_REPEATED, 0, nullptr },
+    { 3 << 3 | 0, __builtin_offsetof(Tile_Feature, _type), 2, message::_CLOSED_ENUM, 0, &_Tile_GeomType_values },
+    { 4 << 3 | 2, __builtin_offsetof(Tile_Feature, geometry), 0, message::_UINT32 | message::_REPEATED, 0, nullptr },
     { message::_NO_TAG, 0, 0, 0, 0, nullptr },
 };
 
@@ -567,12 +566,12 @@ impl Tile_Feature {
 }
 
 static const message::_Field _Tile_Layer_fields[] = {
-    { 1 << 3 | 2, offsetof(Tile_Layer, _name), 2, message::_BYTES, message::_REQUIRED, nullptr },
-    { 2 << 3 | 2, offsetof(Tile_Layer, features), 0, message::_MESSAGE | message::_REPEATED, 0, &_Tile_Feature_table },
-    { 3 << 3 | 2, offsetof(Tile_Layer, keys), 0, message::_BYTES | message::_REPEATED, 0, nullptr },
-    { 4 << 3 | 2, offsetof(Tile_Layer, values), 0, message::_MESSAGE | message::_REPEATED, 0, &_Tile_Value_table },
-    { 5 << 3 | 0, offsetof(Tile_Layer, _extent), 3, message::_UINT32, 0, nullptr },
-    { 15 << 3 | 0, offsetof(Tile_Layer, _version), 1, message::_UINT32, message::_REQUIRED, nullptr },
+    { 1 << 3 | 2, __builtin_offsetof(Tile_Layer, _name), 2, message::_BYTES, message::_REQUIRED, nullptr },
+    { 2 << 3 | 2, __builtin_offsetof(Tile_Layer, features), 0, message::_MESSAGE | message::_REPEATED, 0, &_Tile_Feature_table },
+    { 3 << 3 | 2, __builtin_offsetof(Tile_Layer, keys), 0, message::_BYTES | message::_REPEATED, 0, nullptr },
+    { 4 << 3 | 2, __builtin_offsetof(Tile_Layer, values), 0, message::_MESSAGE | message::_REPEATED, 0, &_Tile_Value_table },
+    { 5 << 3 | 0, __builtin_offsetof(Tile_Layer, _extent), 3, message::_UINT32, 0, nullptr },
+    { 15 << 3 | 0, __builtin_offsetof(Tile_Layer, _version), 1, message::_UINT32, message::_REQUIRED, nullptr },
     { message::_NO_TAG, 0, 0, 0, 0, nullptr },
 };
 

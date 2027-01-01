@@ -1,0 +1,101 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * protoc-gen-cove: a plugin of protoc that writes a Cove module for each `.proto` file (docs/std/protobuf.md). protoc
+ * sends a request on standard input and reads the response from standard output. What is wrong with a schema goes into
+ * the response, as protoc prints it. What is wrong with the request itself goes to standard error, with status 1.
+ */
+import emit;
+import model { Model, NEWEST, OLDEST };
+import names { join };
+import schema { Request, Response, Response_Output };
+import std::fs;
+import std::io;
+import std::mem::arena { Arena };
+import std::string { Builder, String };
+import std::types { size_t };
+
+/** Address space, of which only what is used takes memory: far more than the largest schemas need. */
+static constexpr size_t ARENA_SIZE = (size_t)16 << 30;    // 30: in GiB
+
+/** What the plugin takes, as bits of `CodeGeneratorResponse.Feature`: `optional` in proto3, and editions. */
+static constexpr int FEATURES = 1 | 2;
+
+/** Writes the modules of the files that a request asks for, or says in the response what stands against it. */
+static void generate(Arena *arena, const Request *request, Response *response) {
+    if (request.parameter.len > 0) {
+        response.error = join(arena, "unknown parameter: ", request.parameter);
+
+        return;
+    }
+
+    Model m = { .arena = arena };
+    model::read(&m, request);
+    response.error = m.error;
+
+    if (m.error.len > 0) {
+        return;
+    }
+
+    response.file.data = arena.make_n<Response_Output>(m.files.len);
+
+    for (size_t i = 0; i < m.files.len; i++) {
+        if (m.files[i].wanted) {
+            response.file.len++;
+            response.file[response.file.len - 1] = (Response_Output){ .name = m.files[i].output,
+                                                                      .content = emit::write(&m, &m.files[i]) };
+        }
+    }
+}
+
+int main() {
+    String input, io::Error e = fs::read_file("/dev/stdin");
+    defer input.free();
+
+    if (e.failed()) {
+        stderr.printf("protoc-gen-cove: cannot read the request: %s\n", e.message());
+
+        return 1;
+    }
+
+    Arena arena;
+    arena, e = Arena::reserve(ARENA_SIZE);
+    defer arena.release();
+
+    if (e.failed()) {
+        stderr.printf("protoc-gen-cove: cannot reserve memory: %s\n", e.message());
+
+        return 1;
+    }
+
+    Request *request;
+    size_t at;
+    request, e, at = Request::decode(input, &arena);
+
+    if (request == nullptr) {
+        stderr.printf("protoc-gen-cove: no CodeGeneratorRequest, at byte %zu: %s\n", at, e.message());
+
+        return 1;
+    }
+
+    Response response = { .supported_features = FEATURES, .minimum_edition = OLDEST, .maximum_edition = NEWEST };
+    generate(&arena, request, &response);
+    Builder out = {};    // not in the arena, which holds the response's texts
+    defer out.free();
+    e = response.encode(&out);
+
+    if (!e.failed()) {
+        stdout.write(out.as_str());
+        e = stdout.flush();
+    }
+
+    if (e.failed()) {
+        stderr.printf("protoc-gen-cove: cannot write the response: %s\n", e.message());
+
+        return 1;
+    }
+
+    return 0;
+}

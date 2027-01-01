@@ -1,0 +1,130 @@
+// What protoc-gen-cove reads of a request and writes of a response: the messages of
+// google/protobuf/descriptor.proto and google/protobuf/compiler/plugin.proto under shorter names, with the fields
+// that it needs. The numbers and types are Google's, so the bytes are the same.
+syntax = "proto3";
+
+option optimize_for = CODE_SIZE;
+
+// CodeGeneratorRequest.
+message Request {
+  repeated string file_to_generate = 1;
+  string parameter = 2;
+  repeated File proto_file = 15;
+}
+
+// CodeGeneratorResponse.
+message Response {
+  string error = 1;
+  uint64 supported_features = 2;
+  int32 minimum_edition = 3;
+  int32 maximum_edition = 4;
+  repeated Output file = 15;
+
+  message Output {
+    string name = 1;
+    bytes content = 15;
+  }
+}
+
+// FileDescriptorProto.
+message File {
+  string name = 1;
+  string package = 2;
+  repeated Message message_type = 4;
+  repeated Enum enum_type = 5;
+  repeated Service service = 6;
+  repeated Field extension = 7;
+  Options options = 8;
+  Comments source_code_info = 9;
+  string syntax = 12;
+  int32 edition = 14;
+
+  // FileOptions.
+  message Options {
+    int32 optimize_for = 9;
+    Features features = 50;
+  }
+}
+
+// DescriptorProto.
+message Message {
+  string name = 1;
+  repeated Field field = 2;
+  repeated Message nested_type = 3;
+  repeated Enum enum_type = 4;
+  repeated Field extension = 6;
+  Options options = 7;
+  repeated Oneof oneof_decl = 8;
+
+  // MessageOptions.
+  message Options {
+    bool map_entry = 7;
+  }
+}
+
+// FieldDescriptorProto.
+message Field {
+  string name = 1;
+  int32 number = 3;
+  int32 label = 4;
+  int32 type = 5;
+  string type_name = 6;
+  bytes default_value = 7;    // a string of Google's, but one of proto2 may hold any bytes
+  Options options = 8;
+  optional int32 oneof_index = 9;
+  bool proto3_optional = 17;
+
+  // FieldOptions.
+  message Options {
+    optional bool packed = 2;
+    Features features = 21;
+  }
+}
+
+// OneofDescriptorProto.
+message Oneof {
+  string name = 1;
+}
+
+// EnumDescriptorProto.
+message Enum {
+  string name = 1;
+  repeated Value value = 2;
+  Options options = 3;
+
+  // EnumValueDescriptorProto.
+  message Value {
+    string name = 1;
+    int32 number = 2;
+  }
+
+  // EnumOptions.
+  message Options {
+    Features features = 7;
+  }
+}
+
+// ServiceDescriptorProto.
+message Service {
+  string name = 1;
+}
+
+// FeatureSet: those of its features that change bytes or code. 0 stands for a feature that is not set.
+message Features {
+  int32 field_presence = 1;
+  int32 enum_type = 2;
+  int32 repeated_field_encoding = 3;
+  int32 utf8_validation = 4;
+  int32 message_encoding = 5;
+}
+
+// SourceCodeInfo.
+message Comments {
+  repeated Location location = 1;
+
+  message Location {
+    repeated int32 path = 1;
+    bytes leading_comments = 3;
+    bytes trailing_comments = 4;
+  }
+}

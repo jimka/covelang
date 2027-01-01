@@ -1,7 +1,7 @@
 // Every type of field in every form that proto3 has. Its module is on the direct path.
 syntax = "proto3";
 
-import "old.proto";
+import "protobuf/old.proto";
 
 enum Shade {
   UNKNOWN_SHADE = 0;

@@ -32,6 +32,9 @@ ROOT_BUILDDIR := build
 BUILDDIR      := $(ROOT_BUILDDIR)/$(PROFILE)
 TARGET        := $(BUILDDIR)/cove
 LIBDIR        := lib
+# protoc-gen-cove, protoc's plugin for Cove, itself a program in Cove that this cove builds.
+PLUGIN_DIR    := tools/protoc-gen-cove
+PLUGIN        := $(PLUGIN_DIR)/build/release/protoc-gen-cove
 PREFIX        ?= /usr/local
 
 # The documentation website (mkdocs.yml). Its first build installs MkDocs and the Material theme, pinned in
@@ -229,7 +232,7 @@ $(BUILDDIR)/%.o: %.cpp
 -include $(DEPS)
 
 clean:
-	rm -rf $(ROOT_BUILDDIR)
+	rm -rf $(ROOT_BUILDDIR) $(PLUGIN_DIR)/build
 
 # `make test` runs tests/run.sh on the release cove, `make test-checked` on the debug_checked cove, where an ASan or
 # UBSan report of cove fails a check; each builds its cove first, whatever PROFILE says. Once `make simdutf` has run,
@@ -254,14 +257,24 @@ test test-checked:
 		PKG_CONFIG_PATH=$(if $(wildcard $(SIMDUTF_STAMP)),$(SIMDUTF_PREFIX)/lib/pkgconfig$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH) \
 		./tests/run.sh $(ROOT_BUILDDIR)/$(TEST_PROFILE)/cove
 
+$(PLUGIN): $(TARGET) $(PLUGIN_DIR)/cove.project $(wildcard $(PLUGIN_DIR)/source/*.cove) $(shell find $(LIBDIR) -name "*.cove")
+	@echo "  $(TARGET) $@"
+	$(Q)cd $(PLUGIN_DIR) && $(abspath $(TARGET)) build --release
+	$(Q)touch $@
+
+# Generates the checked-in modules of $(PLUGIN_DIR) and of std::protobuf's tests anew; needs protoc 27 or newer.
+protobuf-modules: $(PLUGIN)
+	$(Q)$(PLUGIN_DIR)/generate.sh $(PLUGIN) .
+
 # Installs cove as $(PREFIX)/bin/cove, the profile converter as $(PREFIX)/bin/cove-perf2cpuprofile (docs/profiling.md),
-# the MCP server as $(PREFIX)/bin/cove-mcp (docs/build.md) and the standard library as $(PREFIX)/lib/cove, replacing an
-# earlier one.
-install: $(TARGET)
+# the MCP server as $(PREFIX)/bin/cove-mcp (docs/build.md), protoc's plugin as $(PREFIX)/bin/protoc-gen-cove
+# (docs/std/protobuf.md) and the standard library as $(PREFIX)/lib/cove, replacing an earlier one.
+install: $(TARGET) $(PLUGIN)
 	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/lib
 	install -m 755 $(TARGET) $(DESTDIR)$(PREFIX)/bin/cove
 	install -m 755 tools/perf2cpuprofile.py $(DESTDIR)$(PREFIX)/bin/cove-perf2cpuprofile
 	install -m 755 tools/cove_mcp.py $(DESTDIR)$(PREFIX)/bin/cove-mcp
+	install -m 755 $(PLUGIN) $(DESTDIR)$(PREFIX)/bin/protoc-gen-cove
 	rm -rf $(DESTDIR)$(PREFIX)/lib/cove
 	cp -R $(LIBDIR) $(DESTDIR)$(PREFIX)/lib/cove
 
@@ -473,4 +486,5 @@ $(GRAMMAR): src/lex/lexer.cpp tools/vscode/gen_grammar.py
 vscode: $(GRAMMAR)
 	python3 tools/vscode/package_vsix.py editors/vscode LICENSE $(ROOT_BUILDDIR)/cove.vsix
 
-.PHONY: clean test test-checked lint install docs docs-serve api-docs vscode simdutf bench-deps bench-compare
+.PHONY: clean test test-checked lint install protobuf-modules docs docs-serve api-docs vscode simdutf bench-deps \
+        bench-compare

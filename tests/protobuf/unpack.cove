@@ -1,0 +1,38 @@
+// Reads protoc-gen-cove's response from standard input, for tests/protoc_gen_cove.sh, which puts this file among the
+// plugin's modules. Without an argument it prints the response's error, or else the names of its files. With a file's
+// name it prints that file.
+import schema { Response };
+import std::fs;
+import std::io;
+import std::mem::arena { Arena };
+import std::string { Str, String };
+import std::types { size_t };
+
+int main(int argc, char **argv) {
+    String input, io::Error e = fs::read_file("/dev/stdin");
+    Arena arena;
+    arena, _ = Arena::reserve((size_t)1 << 30);    // 1 GiB of addresses
+    Response *response;
+    size_t at;
+    response, e, at = Response::decode(input, &arena);
+
+    if (response == nullptr) {
+        stderr.printf("no response, at byte %zu: %s\n", at, e.message());
+
+        return 1;
+    }
+
+    if (argc == 1 && response.error.len > 0) {
+        stdout.printf("error: %s\n", response.error);
+    }
+
+    for (size_t i = 0; i < response.file.len; i++) {
+        if (argc == 1) {
+            stdout.printf("%s\n", response.file[i].name);
+        } else if (response.file[i].name == argv[1].to_str()) {
+            stdout.write(response.file[i].content);
+        }
+    }
+
+    return stdout.flush().failed() ? 1 : 0;
+}
