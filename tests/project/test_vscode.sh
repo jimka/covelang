@@ -113,6 +113,7 @@ const vscode = {
     },
     CodeAction: class { constructor(title, kind) { Object.assign(this, { title, kind }); } },
     CodeActionKind: { QuickFix: 'quickfix', SourceOrganizeImports: 'source.organizeImports',
+        Source: { append: part => ({ value: `source.${part}` }) },
         RefactorRewrite: 'refactor.rewrite',
         RefactorInline: 'refactor.inline',
         RefactorExtract: { value: 'refactor.extract', append: part => `refactor.extract.${part}` } },
@@ -125,6 +126,7 @@ const vscode = {
         delete(uri, range) { this.deleted.push(range); }
         insert(uri, position, text) { this.inserted.push({ file: uri.fsPath, at: position, text }); }
         renameFile(from, to) { this.renamed.push([from.fsPath, to.fsPath]); }
+        set(uri, edits) { this.set = edits; }
         replace(uri, range, text, meta) { this.replaced.push({ file: uri.fsPath, at: range.at, text, meta }); }
     },
     StatusBarAlignment: { Left: 1 },
@@ -3794,7 +3796,7 @@ const manifest = JSON.parse(fs.readFileSync(`${process.env.EXT}/package.json`));
 assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.wordBasedSuggestions'], 'off');
 assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.suggest.matchOnWordStartOnly'], false);
 // Unused imports (imports.js), from real indexes of the project `uimp`: each row's import section, what its main returns,
-// the section after each finding's own fix, and after "Remove all unused imports".
+// the section after each finding's own fix, and after the removals Organize Imports makes before it sorts.
 const { findingsIn, registerUnusedImports } = require(`${process.env.EXT}/imports.js`);
 const uimp = `${process.cwd()}/uimp`;
 fs.mkdirSync(`${uimp}/source`, { recursive: true });
@@ -3876,7 +3878,7 @@ for (const [before, value, each, all] of [
     assert.deepStrictEqual(heads, [...each, all], before);
 }
 // The findings of main.cove by range and message, a hint over its name and alias. Once line 6 is no longer an import, or
-// a line comes into a list, the findings on those lines go, and "Remove all" leaves out a deletion that meets them.
+// a line comes into a list, the findings on those lines go, and Organize Imports leaves out a deletion that meets them.
 const unusedMain = ['import shapes;', 'import util { one, two };', 'import ext;', 'import std::libc::io;',
     'import std::libc::stdlib as cstd;', 'import std::libc::math;', 'import text { * };', 'import c "calc.h";'];
 const findingText = f => `${f.from.line}:${f.from.character}-${f.to.line}:${f.to.character} ${f.message}`;
@@ -3903,13 +3905,14 @@ assert.deepStrictEqual(findingsWhen(unusedIndex, unusedLines, unusedLines.map((l
 fs.writeFileSync(unusedFile, unusedLines.join('\n'));
 // The error count of a check that judged no import.
 assert.deepStrictEqual([parseIndex(proj, indexFrom('paused\t2\n')).paused, index.paused], [2, 0]);
-// After a check, the open file's findings are faded hints with a quick fix each, and "Remove all unused imports"
-// removes the three; after a check with an error none show and the status bar says so, with the count; after a check
-// that printed no index, which keeps the earlier one, none show and index.js's item says why instead; a file without
-// imports hides it.
+// After a check, the open file's findings are faded hints with a quick fix each, beside Organize Imports and Sort
+// Imports, whose edits come when one is chosen; after a check with an error none show and the status bar says so, with
+// the count; after a check that printed no index, which keeps the earlier one, none show and index.js's item says why
+// instead; a file without imports hides it.
 const unusedStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
 const unusedIndexItem = statusItem; // index.js's, which says why an index is kept
 registerUnusedImports({ subscriptions: [] }, unusedStore);
+const organizer = fixer;
 const unusedDoc = { uri: { fsPath: unusedFile, scheme: 'file' }, languageId: 'cove', getText: () => unusedLines.join('\n') };
 vscode.workspace.textDocuments = [unusedDoc];
 vscode.window.activeTextEditor = { document: unusedDoc };
@@ -3921,12 +3924,11 @@ assert.deepStrictEqual(hints.map(d => [d.severity, d.tags, d.source]), Array(3).
 assert.ok(!statusItem.shown);
 const fixes = fixer.provideCodeActions(unusedDoc, new vscode.Range(1, 20, 1, 20), { diagnostics: hints });
 assert.deepStrictEqual(fixes.map(a => [a.title, a.kind, a.diagnostics?.length]), [["Remove 'two' from the import",
-    'quickfix', 1], ['Remove all unused imports', 'source.organizeImports', undefined]]);
+    'quickfix', 1], ['Organize imports', 'source.organizeImports', undefined],
+    ['Sort imports', { value: 'source.sortImports' }, undefined]]);
+assert.ok(fixes.slice(1).every(action => action.edit === undefined));
 const spansOf = edit => edit.deleted.map(r => ({ from: r.start, to: r.end }));
 assert.strictEqual(applied(unusedLines.join('\n'), spansOf(fixes[0].edit)).split('\n')[1], 'import util { one };');
-assert.deepStrictEqual(applied(unusedLines.join('\n'), spansOf(fixes[1].edit)).split('\n').slice(0, 7), ['import shapes;',
-    'import util { one };', 'import ext;', 'import std::libc::io;', 'import std::libc::stdlib as cstd;', 'import text;',
-    'import c "calc.h";']);
 fs.writeFileSync(unusedFile, `${unusedText}int wrong = missing;\n`);
 unusedCheck(uimpPrinted());
 fs.writeFileSync(unusedFile, unusedText);
@@ -5285,6 +5287,58 @@ int main() {
     vscode.workspace.isTrusted = true;
     assert.deepStrictEqual([untrusted.edits, untrusted.errors, spawned.length],
         [[], ['Format Document runs cove, which waits until the workspace is trusted.'], fmtSpawns]);
+
+    // Organize Imports and Sort Imports (imports.js), against the real cove and the index of the saved text: the
+    // document's text after the action's one edit, the number of its edits and the error shown.
+    const sortOf = async (title, head, value, { tail = '', trusted = true, now = text => text } = {}) => {
+        const saved = `${head}\n\nint main() {\n    return ${value};\n}\n${tail}`;
+        const text = now(saved);
+        fs.writeFileSync(unusedFile, saved);
+        unusedStore.update(checkTarget(unusedFile), uimpPrinted());
+        const document = { ...fmtDoc(unusedFile, text), languageId: 'cove', offsetAt: at => offsetOf(text, at) };
+        document.uri.scheme = 'file';
+        vscode.workspace.textDocuments = [document];
+        const [errorsBefore, runsBefore] = [errors.length, spawned.length];
+        const action = organizer.provideCodeActions(document, new vscode.Range(0, 0, 0, 0), { diagnostics: [] })
+            .find(each => each.title === title);
+        assert.strictEqual(spawned.length, runsBefore); // offering the action runs no cove
+        vscode.workspace.isTrusted = trusted;
+        const edits = (await organizer.resolveCodeAction(action)).edit.set;
+        vscode.workspace.isTrusted = true;
+        vscode.workspace.textDocuments = [];
+        assert.strictEqual(spawned.length, runsBefore + (trusted ? 1 : 0));
+        const result = edits.reduce((t, { range, newText }) =>
+            t.slice(0, offsetOf(t, range.start)) + newText + t.slice(offsetOf(t, range.end)), text);
+        return [result.split('\n\nint main')[0], edits.length, ...errors.splice(errorsBefore)];
+    };
+    const mixed = 'import util { two, one };\n// for geo\nimport geo;\nimport text;';
+    const uses = 'text::text_size() + one()';
+    const sortedMixed = '// for geo\nimport geo;\nimport text;\nimport util { one, two };';
+    assert.deepStrictEqual(await sortOf('Organize imports', mixed, uses), ['import text;\nimport util { one };', 1]);
+    assert.strictEqual(spawned.at(-1), `fmt --print ${unusedFile} --only-imports --unsaved`);
+    assert.deepStrictEqual(await sortOf('Sort imports', mixed, uses), [sortedMixed, 1]);
+    // The text in the editor, not the saved one the index is of.
+    assert.deepStrictEqual(await sortOf('Organize imports', mixed, uses, { now: text => `// new\n${text}int x;\n` }),
+        ['// new\n\nimport text;\nimport util { one };', 1]);
+    // With an error below the imports, nothing is known to be unused, so Organize Imports only sorts.
+    for (const tail of ['int wrong = missing;\n', 'int wrong = ;\n']) {
+        assert.deepStrictEqual(await sortOf('Organize imports', mixed, uses, { tail }), [sortedMixed, 1]);
+        assert.deepStrictEqual(await sortOf('Sort imports', mixed, uses, { tail }), [sortedMixed, 1]);
+    }
+    for (const title of ['Organize imports', 'Sort imports']) {
+        // A module that is not found, sorted imports of which none is unused, and a workspace that is not trusted.
+        const [head, count, message] = await sortOf(title, `import nope;\n${mixed}`, uses);
+        assert.deepStrictEqual([head, count], [`import nope;\n${mixed}`, 0]);
+        assert.match(message, /^source\/main\.cove:1:1: error: cannot find module 'nope'/);
+        assert.deepStrictEqual(await sortOf(title, 'import text;\nimport util;', uses),
+            ['import text;\nimport util;', 0]);
+        assert.deepStrictEqual(await sortOf(title, mixed, uses, { trusted: false }),
+            [mixed, 0, `${title} runs cove, which waits until the workspace is trusted.`]);
+    }
+    // The palette's command applies the one action of its kind. In VS Code itself, by hand: Shift+Alt+O organizes at
+    // once, without a menu.
+    commands['cove.sortImports']();
+    assert.deepStrictEqual(executed.at(-1), ['editor.action.codeAction', { kind: 'source.sortImports', apply: 'first' }]);
 }).then(async () => {
     // Names the file does not import, against real answers of `cove check --names`: an item per name and module, with
     // the edit of the import. From three letters on the names that hold the text, before that those that start with

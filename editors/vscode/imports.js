@@ -3,13 +3,17 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // Unused imports (docs/editors.md): the `unused` lines of the index, each an import, an entry of its list or its
-// `{ * }` that the file does not use, shown faded as hints, with a quick fix each and "Remove all unused imports" for
-// Organize Imports, both with the deletions those lines give; and a status bar item while the active file's index
-// judged no import because the program had errors.
+// `{ * }` that the file does not use, shown faded as hints, with a quick fix each, the deletion its line gives; Organize
+// Imports, which makes all those deletions and sorts the imports, and Sort Imports, which only sorts, by `cove fmt
+// --only-imports`; and a status bar item while the active file's index judged no import because the program had errors.
 'use strict';
 
 const vscode = require('vscode');
+const { layOut } = require('./format');
 const { entryOf } = require('./index');
+
+/** The kind of Sort Imports, apart from Organize Imports', so that each command has one action and runs at once. */
+const SORT_IMPORTS = vscode.CodeActionKind.Source.append('sortImports');
 
 /**
  * Register the hints, their code actions and the status bar item, refreshed when an index changes, when a document
@@ -46,7 +50,7 @@ function registerUnusedImports(context, index) {
         }
     };
 
-    const kinds = [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.SourceOrganizeImports];
+    const kinds = [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.SourceOrganizeImports, SORT_IMPORTS];
 
     context.subscriptions.push(collection, item,
         index.onDidChange(() => {
@@ -58,7 +62,9 @@ function registerUnusedImports(context, index) {
         vscode.workspace.onDidChangeTextDocument(event => refresh(event.document)),
         vscode.workspace.onDidCloseTextDocument(document => collection.delete(document.uri)),
         vscode.languages.registerCodeActionsProvider({ language: 'cove', scheme: 'file' },
-            { provideCodeActions: actionsFor }, { providedCodeActionKinds: kinds }));
+            { provideCodeActions: actionsFor, resolveCodeAction: resolveSort }, { providedCodeActionKinds: kinds }),
+        vscode.commands.registerCommand('cove.sortImports', () => vscode.commands.executeCommand(
+            'editor.action.codeAction', { kind: SORT_IMPORTS.value, apply: 'first' })));
 }
 
 /** The findings of a document, from its index's `unused` lines; none while paused or kept. */
@@ -98,7 +104,7 @@ function movedSpan({ from, to }, mapping) {
     return { from: { ...from, line: from.line + shift }, to: { ...to, line: to.line + shift } };
 }
 
-/** A quick fix for each finding the range meets, and "Remove all unused imports" over every finding. */
+/** A quick fix for each finding the range meets, and Organize Imports and Sort Imports without edits (resolveSort). */
 function actionsFor(document, range, context) {
     const findings = unusedIn(document);
     const actions = findings.filter(finding => rangeOf(finding).intersection(range)).map(finding => {
@@ -111,15 +117,25 @@ function actionsFor(document, range, context) {
         return action;
     });
 
-    const shares = findings.map(finding => finding.share).filter(Boolean);
+    return [...actions, ...[['Organize imports', vscode.CodeActionKind.SourceOrganizeImports],
+        ['Sort imports', SORT_IMPORTS]].map(([title, kind]) =>
+        Object.assign(new vscode.CodeAction(title, kind), { document }))];
+}
 
-    if (shares.length > 0) {
-        const all = new vscode.CodeAction('Remove all unused imports', vscode.CodeActionKind.SourceOrganizeImports);
-        all.edit = deletionOf(document.uri, shares);
-        actions.push(all);
-    }
+/**
+ * Give Organize Imports or Sort Imports its edit, one for what it removes and the lines cove sorts. Organize Imports
+ * removes the shares of the document's findings, of which there are none while cove cannot tell what is unused.
+ */
+async function resolveSort(action) {
+    const { document } = action;
+    const shares = action.kind === SORT_IMPORTS ? [] : unusedIn(document).map(finding => finding.share).filter(Boolean);
+    const last = shares.sort((a, b) => b.from.line - a.from.line || b.from.character - a.from.character);
+    const text = last.map(rangeOf).reduce((left, { start, end }) =>
+        left.slice(0, document.offsetAt(start)) + left.slice(document.offsetAt(end)), document.getText());
+    action.edit = new vscode.WorkspaceEdit();
+    action.edit.set(document.uri, await layOut(document, text, ['--only-imports'], action.title));
 
-    return actions;
+    return action;
 }
 
 /** The edit that deletes spans of a document, which do not overlap. */
