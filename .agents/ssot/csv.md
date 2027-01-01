@@ -22,6 +22,7 @@ Not the user's, and open to change:
 - `from` reads a cut row again from its start, rather than keep a state to go on from.
 - `from` keeps the line and the column of what has left the buffer, so `line_and_column()` is right also when a line began there. A lone carriage return ends a row and no line, so a row may start in the middle of a line.
 - `DUPLICATE_KEY` is placed at the second column, and the error of a typed read at its field, the opening quote included.
+- A call of the writer in a wrong order fails an `assert`, and without asserts the builder with `INVALID_SYNTAX`, the user's rule for all writers of 2027-01-01 ([Parsers](parsers.md)). The wrong orders are an `end_row()` without a field, as in `write_row` of no texts, and a `finish()` in the middle of a row. The check is in those two alone, so a field costs nothing more. Writing the five texts of `bench/compare` took from 5% less to 2% more time, rows of three numbers 12 to 16% less, and rows of one text of two letters 13% more. Joining it to the test for an empty row gained nothing.
 - The writer keeps no place in the builder, only whether its row is still empty, so a program may clear the builder between rows.
 - `write_str` asserts that the text does not lie in the builder's memory. It may always move, and `spare` gives room before the copy.
 - The writer quotes a first field that starts with a byte order mark of UTF-8 or UTF-16, since the reader would skip or refuse it.

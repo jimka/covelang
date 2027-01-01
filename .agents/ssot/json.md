@@ -15,6 +15,7 @@ User decisions, 2026-12-30 and 2026-12-31:
 - `key(level)` and `item(level)` require the level. With an optional one, a program that forgot it would still get a wrong value without an error.
 - The tree's first estimate of nodes stays at one per 16 bytes of text (figures under Measured).
 - `make bench-deps` may download yyjson and three JSON files at pinned commits. Nothing is vendored.
+- A call of the writer in a wrong order fails an `assert`, and without asserts the builder with `INVALID_SYNTAX`, by a check that keeps what the innermost level is in a field of its own (2027-01-01). It is the rule for all writers ([Parsers](parsers.md)).
 - `lib/` grows by at most 1,850 code lines and 5,400 lines in all for this module. The plan's estimate of 1,250 was too low for an API of many small functions. `skip_unchecked()`, the writer's copy of a text's last bytes by words, and the stack table for duplicate keys stay.
 
 ## Plan choices
@@ -32,6 +33,9 @@ Not the user's, and open to change:
 - The second half of a surrogate pair that does not fit is `INVALID_ESCAPE` at the first half.
 - `key()` with an array's level and `item()` with an object's fail an `assert`, and keep `WRONG_TYPE` without asserts.
 - A failed call of the writer writes nothing of its value, though its comma may stand.
+- The writer keeps what may come next, `_next`, and what may come after each value of the innermost level, `_level`. The levels around it take a byte each, which was up to 4% faster than a bit each and makes the writer 544 bytes, not 88.
+- `finish()` with nothing written is a wrong order too, since an empty text is no JSON.
+- After a refused call, or a level past `MAX_DEPTH`, or a `finish()` too early, the writer refuses every call, also when the program clears the builder. The asserts then stay quiet.
 - Duplicate keys: up to 8 keys are compared with each other, up to 64 go into a table on the stack by a quick hash, and more into an allocated table by SipHash with a random key.
 - A text that is given to the writer may lie in its builder's memory only while the builder need not grow. An `assert` checks it, since the length is measured before the bytes are written. `append_to` follows `Builder::append`'s rule.
 - A text of ASCII passes the UTF-8 check without a call: `utf8::is_valid` tests it 8 bytes at a time in place. The test was `std::json`'s own, and `std::protobuf` shares it (plan `std-protobuf-wire`, 2026-12-31).
@@ -68,6 +72,20 @@ The first estimate of nodes, one per 16 bytes of text, was measured against one 
 - So their sign depends on the size. Over four kinds of generated documents of 8 KB to 4 MB, repeated parses with 8 ran at 0.4 to 2.7 times the speed of 16. Prose gained from 192 KB and lost from 48 to 128 KB. First parses gained up to 1.5 for dense documents of 48 to 96 KB, and were otherwise mostly within 5%.
 - 8 would ask the allocator for 3 bytes per byte of text, not 1.5. The peak of resident memory was the same within 4% for the four large documents, since the array is trimmed after the parse.
 - A program that parses many documents avoids the effect by raising `M_TRIM_THRESHOLD` and `M_MMAP_THRESHOLD` with `mallopt`, as the runs with kept memory did.
+
+The check of the writer's order of calls, on 2027-01-01, at `cove build --release`, the median of five runs in µs. Prototype: a separate test per call, with the level's kind in a field.
+
+| Work | Without the check | Prototype | Now |
+| --- | --- | --- | --- |
+| 2,000 objects of 5 members | 72.7 | 80.7 | 73.7 |
+| the same, with an indent | 99.4 | 104.8 | 98.9 |
+| 2,000 documents of one member | 19.2 | 24.0 | 21.0 |
+| 20,000 strings | 78.6 | 82.4 | 74.9 |
+| 20,000 booleans | 73.1 | 75.3 | 69.3 |
+| 20,000 numbers of one digit | 65.3 | 71.3 | 70.3 |
+| 20,000 empty arrays in 10,000 | 56.7 | 87.9 | 77.9 |
+| twitter.json from the tree | 148.9 | 155.7 | 148.5 |
+| citm_catalog.json from the tree | 300.1 | 333.1 | 300.5 |
 
 Tried without a gain: AVX2, Clinger's fast path, inlining `eisel_lemire` into `decimal_to_double`, and reading an integer's digits eight at a time.
 

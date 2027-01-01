@@ -24,6 +24,7 @@ Not the user's, and open to change:
 - `in_namespace` reads the start tags of the open elements when it is called. An attribute `xmlns` or `xmlns:p` is treated as any other name, so it is not told that it is a declaration.
 - `MISMATCHED_TAG` and `TOO_MANY` are codes of their own. A repeated attribute is `DUPLICATE_KEY`.
 - `take_text()` with an element inside is `WRONG_TYPE`, and so it is with no element open.
+- A call of the writer in a wrong order fails an `assert`, and without asserts the builder with `INVALID_SYNTAX`, the user's rule for all writers of 2027-01-01 ([Parsers](parsers.md)). `finish()` without a root from `begin_element` is one, also when `write_raw` wrote an element. `write_raw` outside the root is not, since a declaration, a comment or a document type may stand there. The check cost at most 4%, within the spread of the runs.
 - The writer adds line breaks only in elements that have no text, nor stand in one that has. `write_raw` counts as text. `write_text("")` writes nothing. It does not find a repeated attribute.
 - The writer keeps views of the names of the open elements, so a name must live until its element ends.
 
@@ -63,5 +64,4 @@ In `bench/compare`, the reader and expat agree on some 20,000 texts, each a samp
 - A tag full of attributes is slow: with 250 of them, a document reads at about 0.04 GB/s, a fifth of expat's speed.
 - `make test` does not run the W3C's suite.
 - There is no Neon file, and the speed is not measured on Arm hardware. The portable code is tested under QEMU.
-- No test empties the builder between two calls of the writer, which its comment allows.
 - `write_raw("")` turns off the line breaks of its element, while `write_text("")` does nothing.

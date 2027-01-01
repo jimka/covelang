@@ -51,6 +51,8 @@ The core of the convention, settled after four parsers (user decisions, 2026-12-
 - A writer appends to a `Builder`.
 - What a hostile text can cost has a limit.
 
+A writer's wrong orders (user decision, 2027-01-01), for every writer: a call in a wrong order fails an `assert`, and without asserts it fails the builder with `INVALID_SYNTAX`. Nothing is written after that, and `finish()` returns the error. All four writers do this. So broken output never comes with success, unless the program clears the builder without testing `error()` first, which forgets the failure. Only `std::json` refuses further calls then too. On a builder that has failed already, `finish()` asserts nothing, since the document need not be whole then; only that of `std::protobuf` still asserts that nothing is open.
+
 What the study suggested and the parsers changed, decided with it:
 
 - A tree is built over the shared scanning code, not over the reader.
@@ -146,6 +148,7 @@ For the parser around it:
 - Keep the place in a local variable during a step, and write `[[inline]]` at the calls of the shared scanning functions.
 - Pass the parts of a place by value on the hot path. A pointer to a struct of them cost about 10%, since the values then lie in memory.
 - Load a struct of marks field by field (`{ self._block.start, … }`) where it was stored field by field. A copy of the struct loads two fields at once, and the processor waits for both stores. That made `std::ini` 1.4 to 1.7 times as fast, and gave `std::csv` nothing.
+- Join a check that nearly always passes to a test that is there already. `std::json::Writer` tests the order of calls together with whether lines are asked for, `(indent | (next ^ wanted)) != 0`. A test of its own made writing small objects about 10% slower, and the joined one 1 to 3%. Empty arrays still take 37% longer, documents of one member 9% and numbers of one digit 8% ([JSON](json.md)).
 - Move what is rare out of the hot function and mark it `gnu::cold` or `gnu::noinline`: errors, references, the reading of what a loop left behind.
 - Check in one pass at the start what no step then needs to check. For XML's characters and UTF-8 that is 8 to 20% of the time.
 - Few allocations matter more than vectors for short texts: a copy of the text, one array of nodes and decoding in place made TOML's tree 3 to 6 times as fast as tomlc17 with a byte-by-byte parser.
@@ -159,7 +162,7 @@ For the parser around it:
 - A program that leaves the loop of a nested value early would go on inside it. So a reader of nested values takes the level in a loop's call, and reads the rest of the deeper values first.
 - An error that a typed read keeps should leave the current piece readable, since the program is still in its loop's body.
 - A writer that measures a text and then writes it must say what holds when the text lies in its output's memory. One that keeps no place in its builder lets a program clear the builder between two pieces.
-- `Builder::clear` forgets a failure with the text. A program that empties a writer's builder between two pieces must test `error()` first, or `finish()` reports no loss. `std::json::Writer`'s comment does not say so yet.
+- `Builder::clear` forgets a failure with the text. A program that empties a writer's builder between two pieces must test `error()` first, or `finish()` reports no loss.
 - Two checks that run one after the other keep the first error found, not the first in the text. XML's prototype read the declaration before it checked the bytes, and gave the wrong error for a wrong byte in it. Read only what is checked.
 - A sender may choose the keys, so a walk to find a repeated key needs a limit, and an index above it a secret.
 - Code that looks at a name's bytes takes another path near the text's end. XML's prototype missed a repeated attribute there. Test at each distance from the end, in a block of the text's exact size under ASan.
