@@ -107,6 +107,25 @@ std::string comment_text(const SourceFile &file, const Comment &comment) {
     return trimmed;
 }
 
+/** The text of a token or comment, and its line. */
+using Part = std::pair<std::string, uint32_t>;
+
+/** Each token of `file`, then each comment as comment_text, which the safety checks compare. */
+std::vector<Part> parts_of(const SourceFile &file) {
+    LexRecords records;
+    std::vector<Part> parts;
+
+    for (const Token &token : tokenize(file, 0, &records)) {
+        parts.emplace_back(token.text, token.loc.line());
+    }
+
+    for (const Comment &comment : records.comments) {
+        parts.emplace_back(comment_text(file, comment), comment.range.line);
+    }
+
+    return parts;
+}
+
 /** A token, a comment, or a run of lines `#if` skips (neither) of the file, with its place and old column. */
 struct Piece {
     const Token *token = nullptr;
@@ -411,6 +430,7 @@ private:
         bool joins = !gap.empty() && piece.line > _prev->end_line;
         line.columns.emplace_back(piece.col, joins ? line.code.find_first_not_of(' ') : width(line.code));
         line.code += piece.token->text;
+        _code = piece.end <= _module.imports.end ? _lines.size() : _code;
         _last = LastToken{piece.token->text, piece.token->kind, piece.mark.role, piece.end,
                           _lines.size() - 1,  line.code.size(),  _lines.size(),   piece.token->loc};
     }
@@ -717,8 +737,8 @@ private:
         std::string text;
 
         for (size_t i = 0; i < _lines.size(); i++) {
-            if (i == 0 || _lines[i - 1].comment.empty() || _lines[i].blank) {
-                align_comments(i);
+            if (i == 0 || _lines[i - 1].comment.empty() || _lines[i].blank || i == _code) {
+                align_comments(i, i < _code ? _code : _lines.size());
             }
 
             text += _lines[i].blank ? "\n" : "";
@@ -729,14 +749,14 @@ private:
     }
 
     /**
-     * Put the end-of-line comments of the consecutive lines from `begin` at one column, four spaces past the longest
-     * code; a comment that would end past MAX_LINE there stays four spaces after its code.
+     * Put the end-of-line comments of the consecutive lines from `begin`, before `stop`, at one column, four spaces
+     * past the longest code; a comment that would end past MAX_LINE there stays four spaces after its code.
      */
-    void align_comments(size_t begin) {
+    void align_comments(size_t begin, size_t stop) {
         size_t end = begin;
         uint32_t col = 0;
 
-        for (; end < _lines.size() && !_lines[end].comment.empty() && (end == begin || !_lines[end].blank); end++) {
+        for (; end < stop && !_lines[end].comment.empty() && (end == begin || !_lines[end].blank); end++) {
             col = std::max(col, width(_lines[end].code) + COMMENT_GAP);
         }
 
@@ -753,28 +773,22 @@ private:
      */
     bool reads_same(const std::string &text) const {
         std::unique_ptr<SourceFile> formatted = make_source(_file.path, text);
-        LexRecords records;
-        std::vector<Token> tokens;
+        std::vector<Part> read;
         std::vector<Diagnostic> found;
 
         try {
             DiagnosticScope scope(found, loc_at(*formatted, 0), loc_at(*formatted, static_cast<uint32_t>(text.size())));
-            tokens = tokenize(*formatted, 0, &records);
+            read = parts_of(*formatted);
         } catch (const FatalError &) {
-            tokens.clear();
+            read.clear();
         }
 
         std::vector<std::string> expected;
-        std::vector<std::pair<std::string, uint32_t>> read;  // each with its line
 
         for (size_t i = 0; i < _tokens.size(); i++) {
             expected.insert(expected.end(), _added[i].first, "{");
             expected.emplace_back(_tokens[i].text);
             expected.insert(expected.end(), _added[i].second, "}");
-        }
-
-        for (const Token &token : tokens) {
-            read.emplace_back(token.text, token.loc.line());
         }
 
         auto code = static_cast<ptrdiff_t>(expected.size());
@@ -783,13 +797,9 @@ private:
             expected.push_back(comment_text(_file, comment));
         }
 
-        for (const Comment &comment : records.comments) {
-            read.emplace_back(comment_text(*formatted, comment), comment.range.line);
-        }
-
         std::ranges::sort(expected.begin() + code, expected.end());
         std::ranges::sort(read.begin() + std::min(code, std::ssize(read)), read.end());
-        auto [at, missing] = std::ranges::mismatch(read, expected, {}, &std::pair<std::string, uint32_t>::first);
+        auto [at, missing] = std::ranges::mismatch(read, expected, {}, &Part::first);
 
         if (found.empty() && at == read.end() && missing == expected.end()) {
             return true;
@@ -819,12 +829,55 @@ private:
     std::vector<uint32_t> _closes;  // the levels of the added `}`s waiting for their lines
     LastToken _last;
     Documented _documented;
+    size_t _code = 0;  // the output line below the import section, across whose end no comments line up
 };
+
+/**
+ * `text`, whose import section can be read, with that sorted (sorted_imports) and laid out, and a blank line below it;
+ * nullopt after reporting that the safety check failed: sorting keeps every token and comment.
+ */
+std::optional<std::string> sort_imports(const std::string &path, const std::string &text) {
+    std::unique_ptr<SourceFile> file = make_source(path, text);
+    ImportSection section;
+    scan_import_section(*file, section);
+
+    if (section.imports.empty()) {
+        return text;
+    }
+
+    SortedImports sorted = sorted_imports(*file, section);
+    std::string above = text.substr(0, sorted.begin) + (sorted.text.starts_with('\n') ? "\n" : "");
+    size_t code = std::min(text.find_first_not_of(" \t\n", sorted.end), text.size());
+    size_t line = text.rfind('\n', code) + 1;  // the code's indentation is its own, but on the last import's line
+    std::string below = text.substr(line > sorted.end ? line : code);
+    std::vector<Part> before = parts_of(*make_source(path, text.substr(sorted.begin, sorted.end - sorted.begin)));
+
+    // The section alone, a file without declarations, needs no marks but those of its own lines.
+    Module lines;
+    lines.file = make_source(path, std::move(sorted.text));
+    scan_import_section(*lines.file, lines.imports);
+    std::vector<Part> after = parts_of(*lines.file);
+    std::ranges::sort(before, {}, &Part::first);
+    std::ranges::sort(after, {}, &Part::first);
+
+    if (!std::ranges::equal(before, after, {}, &Part::first, &Part::first)) {
+        error_general("cove fmt cannot sort the imports of '" + path +
+                      "': the sorted text holds other words, which is a bug in cove fmt; the file is left as it was");
+
+        return std::nullopt;
+    }
+
+    std::optional<std::string> laid_out = Formatter(lines).run();
+
+    return laid_out ? std::optional(above + *laid_out + (below.empty() ? "" : "\n") + below) : std::nullopt;
+}
 
 } // namespace
 
-std::optional<std::string> format_module(const Module &module) {
-    return Formatter(module).run();
+std::optional<std::string> format_module(const Module &module, ImportOrder imports) {
+    std::optional<std::string> text = imports == ImportOrder::Only ? module.file->text : Formatter(module).run();
+
+    return text && imports != ImportOrder::Keep ? sort_imports(module.file->path, *text) : text;
 }
 
 bool format_program(const Program &program, const FormatRequest &request) {
@@ -842,7 +895,7 @@ bool format_program(const Program &program, const FormatRequest &request) {
         }
 
         found = true;
-        std::optional<std::string> text = format_module(*module);
+        std::optional<std::string> text = format_module(*module, request.imports);
 
         if (!text) {
             ok = false;

@@ -39,12 +39,6 @@ std::string unused_import_message(const UnusedImport &unused);
 /** The title of the quick fix that removes a finding. */
 std::string unused_import_title(const UnusedImport &unused);
 
-/** Bytes `begin` to `end` of a file. */
-struct ByteSpan {
-    uint32_t begin = 0;
-    uint32_t end = 0;
-};
-
 /**
  * What to delete of `text`, a file's, to remove from its import statement `import` the entries of its list at the
  * offsets `entries`, or for none the statement: an entry before the last kept one with what stands up to the next; the

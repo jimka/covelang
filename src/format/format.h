@@ -11,18 +11,26 @@
 
 namespace cove {
 
+/** What `cove fmt` does with import and export lines. */
+enum class ImportOrder : uint8_t {
+    Keep,
+    Sort,  // --sort-imports: format the file, then sort them
+    Only,  // --only-imports: sort them, and lay out nothing else
+};
+
 /** What `cove fmt` does with the files it formats (docs/build/commands.md, Formatting). */
 struct FormatRequest {
     bool check = false;      // --check: write nothing, print each file that would change
     std::string print;       // --print FILE: write nothing, print FILE's formatted text
+    ImportOrder imports = ImportOrder::Keep;  // --sort-imports, --only-imports
     bool libraries = false;  // --libraries: also the modules of COVE_PATH and the system directory
 };
 
 /**
  * The formatted text of `module`'s file (docs/conventions.md, Formatting), from its tokens, comments, skipped lines and
- * the marks its parse left; nullopt after reporting that the safety check failed.
+ * the marks its parse left, and its imports as `imports` says; nullopt after reporting that a safety check failed.
  */
-std::optional<std::string> format_module(const Module &module);
+std::optional<std::string> format_module(const Module &module, ImportOrder imports);
 
 /**
  * Format the modules `request` selects of a program whose parse reported no error: a project's source root, or a

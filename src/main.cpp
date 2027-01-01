@@ -209,7 +209,7 @@ struct Options {
     /** `cove check`'s --names: the file to answer the names query for, instead of printing the index. */
     std::string names;
 
-    /** `cove fmt`'s --check, --print and --libraries. */
+    /** `cove fmt`'s --check, --print, --sort-imports, --only-imports and --libraries. */
     cove::FormatRequest format;
 
     /** `cove check`'s --unsaved: read the editor's unsaved files from stdin and check them, not the saved ones. */
@@ -358,6 +358,12 @@ constexpr auto OPTIONS = std::to_array<Option>({
     {"--print", "FILE", "fmt", OptionMode::Any, "",
      [](Options &opts, const std::string &file) { opts.format.print = file; },
      "fmt: write nothing; print FILE's formatted text"},
+    {"--sort-imports", "", "fmt", OptionMode::Any, "",
+     [](Options &opts, const std::string &) { opts.format.imports = cove::ImportOrder::Sort; },
+     "fmt: also sort each file's imports"},
+    {"--only-imports", "", "fmt", OptionMode::Any, "",
+     [](Options &opts, const std::string &) { opts.format.imports = cove::ImportOrder::Only; },
+     "fmt: sort each file's imports and change nothing else, also where the code below them does not parse"},
     {"--libraries", "", "fmt", OptionMode::Any, "",
      [](Options &opts, const std::string &) { opts.format.libraries = true; },
      "fmt: also format the modules read from COVE_PATH and the system directory"},
@@ -1371,6 +1377,13 @@ bool generate_program(const Options &opts, const cove::Project &project, BuildTa
         return true;
     }
 
+    // Sorting imports reads nothing below them.
+    if (opts.format.imports == cove::ImportOrder::Only) {
+        program.formatted = true;
+
+        return cove::format_program(program, opts.format);
+    }
+
     program.mocks.hooks = tests && !opts.release;
     program.keep_cpu_copies = opts.release && program.target_arch == X86_64;
 
@@ -1447,7 +1460,10 @@ int run_program(const Options &opts, const cove::Project &project, const fs::pat
 
     // `cove fmt` that stopped before formatting says why nothing changed.
     if (opts.command == "fmt" && !program->formatted) {
-        std::cerr << "cove: note: nothing is formatted: cove fmt needs a program that parses\n";
+        bool only = opts.format.imports == cove::ImportOrder::Only;
+        std::cerr << (only ? "cove: note: no imports are sorted: cove fmt --only-imports needs every import read and "
+                             "its module found\n"
+                           : "cove: note: nothing is formatted: cove fmt needs a program that parses\n");
     }
 
     ok = (opts.watch_list.empty() || write_watch_list(*program, opts.watch_list)) && ok;
