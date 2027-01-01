@@ -4,12 +4,14 @@
   `_` names included. A function of a trait impl is the one exception ([Modules, types and
   traits](documenting-modules-and-types.md#modules-types-and-traits)).
 - A program documents every function, method and type, and each field or enumerator whose name and type do not say
-  what it holds. A `[[test]]` function needs none, since its name is the sentence.
+  what it holds. `main` needs none, since it does what the program does, nor does a
+  `[[test]]` function, whose name is the sentence.
 - A doc comment is a `/** … */` block directly above the declaration. A field, an enumerator or a one-line declaration
   in a group, such as a typedef, takes a `//` comment at the end of its line instead, when one line says enough. The
   editor shows the comment on hover and in completion
   ([editors](../editors/checking-and-navigation.md#navigation-hover-and-colours)), and writes the layout of a missing
-  one ([Adding a doc comment](../editors/refactoring.md#adding-a-doc-comment)).
+  one ([Adding a doc comment](../editors/refactoring.md#adding-a-doc-comment)). `cove check` warns at
+  each function that needs one and has none ([`warn_missing_docs`](../build/projects.md#coveproject)).
 - Notes on how a declaration is built go in `//` comments inside its body, or above its doc comment when it has no
   body.
 

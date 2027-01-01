@@ -33,6 +33,10 @@ Changes on `main` that are in no release yet. This website describes `main`. [Al
 - `fmt::decimal_to_double` converts digits and a power of ten to the nearest `double`, for a parser of its own.
 - `std::error` has codes for parsers: `INVALID_SYNTAX`, `UNEXPECTED_END`, `TOO_DEEP`, `DUPLICATE_KEY`, `WRONG_TYPE`, `NO_ROOM`, `WRONG_COUNT`, `MISSING_KEY`, `MISMATCHED_TAG` and `TOO_MANY`.
 
+### New in the tools
+
+- `cove check` and VS Code warn at each function without a doc comment, `main` apart, and the warning's quick fix writes the comment's layout. `warn_missing_docs = false` in [`cove.project`](build/projects.md#coveproject) turns the warnings off, as `--no-warn-missing-docs` does for one check and the setting `cove.warnMissingDocs` for single files in VS Code. With `-Werror`, `cove check` now fails where such a comment is missing.
+
 ### New in the documentation
 
 - Cove has a logo, which the README, this website and the VS Code extension show.

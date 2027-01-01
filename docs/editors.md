@@ -49,6 +49,7 @@ Debugging also needs Microsoft's C/C++ extension (`ms-vscode.cpptools`) with gdb
 |---|---|---|
 | `cove.path` | `cove` | The `cove` that checks `.cove` files: a name on `PATH` or an absolute path |
 | `cove.checkOnSave` | `true` | Check the text of the open `.cove` files 300 ms after an edit and when one is saved, and a file of a project or single file with no index yet when it opens; when off, no check runs and navigation and completion have no index |
+| `cove.warnMissingDocs` | `true` | Warn at each function without a doc comment in a file checked alone, outside a project; in a project, [`warn_missing_docs`](build/projects.md#coveproject) in `cove.project` decides |
 
 Point `cove.path` at a release build (`make PROFILE=release`, then `build/release/cove`, or an installed `cove`): the default `build/debug_checked/cove` checks with sanitizers and is about twenty times slower. Take cove and the extension from one checkout: each version of the extension reads one format of the index ([Sections and lines](build/editor-index.md#sections-and-lines)), and at another it says whether cove or the extension is the older.
 

@@ -35,6 +35,7 @@ Where Cove knows the correction of an error or warning, Ctrl+. on it offers the 
 | an item of a brace list `needs braces of its own` | `Add the braces` | each brace, leaving comments and line breaks as they are |
 | `result of 'f()' is unused` | `Cast to (void)`, when the call is the whole statement | `(void)` before the statement |
 | `Cove does not check calls of 'warn' against 'format'` | `Write [[gnu::format(printf, 1, 2)]] before 'warn'` | the attribute, at the start of the function's declaration, or of the trait's for a function of its impl |
+| `'find' has no doc comment` ([`warn_missing_docs`](../build/projects.md#coveproject)) | `Add a doc comment`, when every parameter has a name | the [layout of the comment](refactoring.md#adding-a-doc-comment), without its texts |
 | `impl of trait 'Area' for 'P' is missing 'area'` | `Add the missing functions of 'Area'` | every missing function as the trait declares it, with the names and imports this file needs and `__builtin_trap();` as its body, which stops the program if it is called before you write it |
 | `'struct P' does not satisfy the bound 'Show'` or `does not implement trait 'Show'`, when no impl exists | `Implement 'Show' for 'P'` | an impl with every function of the trait, written the same way |
 | `'helper' is not declared` or `has no member named 'grow'`, at a call | `Create the function 'helper'` or `Create the method 'grow'`, the last fix of the list | a function that fits the call, with `__builtin_trap();` as its body |
