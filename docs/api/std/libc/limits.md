@@ -23,8 +23,8 @@ The public declarations of [lib/std/libc/limits.cove](https://github.com/jimka/c
 It passes on:
 
 ```cove
-export c "limits.h";
 export c "float.h";
+export c "limits.h";
 ```
 
 ## <a id="CHAR_BIT"></a>`CHAR_BIT`
@@ -38,7 +38,7 @@ requires exactly 8.
 
 See: C23 5.2.5.3.2.
 
-[lib/std/libc/limits.cove:35](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L35)
+[lib/std/libc/limits.cove:36](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L36)
 
 ## <a id="CHAR_MIN-CHAR_MAX-CHAR_WIDTH"></a>`CHAR_MIN, CHAR_MAX, CHAR_WIDTH`
 
@@ -52,7 +52,7 @@ equals `SCHAR_MIN` where it is signed. `CHAR_MAX` equals `UCHAR_MAX` or `SCHAR_M
 
 See: C23 5.2.5.3.2.
 
-[lib/std/libc/limits.cove:44](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L44)
+[lib/std/libc/limits.cove:45](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L45)
 
 ## <a id="SCHAR_MIN-SCHAR_MAX-SCHAR_WIDTH"></a>`SCHAR_MIN, SCHAR_MAX, SCHAR_WIDTH`
 
@@ -66,7 +66,7 @@ the target's.
 
 See: C23 5.2.5.3.2.
 
-[lib/std/libc/limits.cove:53](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L53)
+[lib/std/libc/limits.cove:54](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L54)
 
 ## <a id="UCHAR_MAX-UCHAR_WIDTH"></a>`UCHAR_MAX, UCHAR_WIDTH`
 
@@ -79,7 +79,7 @@ The range and width of `unsigned char`: `UCHAR_MAX` is its largest value, 2 to t
 
 See: C23 5.2.5.3.2.
 
-[lib/std/libc/limits.cove:61](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L61)
+[lib/std/libc/limits.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L62)
 
 ## <a id="SHRT_MIN-SHRT_MAX-SHRT_WIDTH"></a>`SHRT_MIN, SHRT_MAX, SHRT_WIDTH`
 
@@ -92,7 +92,7 @@ the sign bit included. C23 requires two's complement, so `SHRT_MIN` is `-SHRT_MA
 
 See: C23 5.2.5.3.2.
 
-[lib/std/libc/limits.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L69)
+[lib/std/libc/limits.cove:70](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L70)
 
 ## <a id="USHRT_MAX-USHRT_WIDTH"></a>`USHRT_MAX, USHRT_WIDTH`
 
@@ -105,7 +105,7 @@ The range and width of `unsigned short`: `USHRT_MAX` is its largest value, 2 to 
 
 See: C23 5.2.5.3.2.
 
-[lib/std/libc/limits.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L77)
+[lib/std/libc/limits.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L78)
 
 ## <a id="INT_MIN-INT_MAX-INT_WIDTH"></a>`INT_MIN, INT_MAX, INT_WIDTH`
 
@@ -118,7 +118,7 @@ sign bit included. C23 requires two's complement, so `INT_MIN` is `-INT_MAX - 1`
 
 See: C23 5.2.5.3.2.
 
-[lib/std/libc/limits.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L85)
+[lib/std/libc/limits.cove:86](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L86)
 
 ## <a id="UINT_MAX-UINT_WIDTH"></a>`UINT_MAX, UINT_WIDTH`
 
@@ -131,7 +131,7 @@ The range and width of `unsigned int`: `UINT_MAX` is its largest value, 2 to the
 
 See: C23 5.2.5.3.2.
 
-[lib/std/libc/limits.cove:93](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L93)
+[lib/std/libc/limits.cove:94](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L94)
 
 ## <a id="LONG_MIN-LONG_MAX-LONG_WIDTH"></a>`LONG_MIN, LONG_MAX, LONG_WIDTH`
 
@@ -144,7 +144,7 @@ the sign bit included. C23 requires two's complement, so `LONG_MIN` is `-LONG_MA
 
 See: C23 5.2.5.3.2.
 
-[lib/std/libc/limits.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L101)
+[lib/std/libc/limits.cove:102](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L102)
 
 ## <a id="ULONG_MAX-ULONG_WIDTH"></a>`ULONG_MAX, ULONG_WIDTH`
 
@@ -157,7 +157,7 @@ The range and width of `unsigned long`: `ULONG_MAX` is its largest value, 2 to t
 
 See: C23 5.2.5.3.2.
 
-[lib/std/libc/limits.cove:109](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L109)
+[lib/std/libc/limits.cove:110](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L110)
 
 ## <a id="LLONG_MIN-LLONG_MAX-LLONG_WIDTH"></a>`LLONG_MIN, LLONG_MAX, LLONG_WIDTH`
 
@@ -171,7 +171,7 @@ target's.
 
 See: C23 5.2.5.3.2.
 
-[lib/std/libc/limits.cove:118](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L118)
+[lib/std/libc/limits.cove:119](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L119)
 
 ## <a id="ULLONG_MAX-ULLONG_WIDTH"></a>`ULLONG_MAX, ULLONG_WIDTH`
 
@@ -184,7 +184,7 @@ The range and width of `unsigned long long`: `ULLONG_MAX` is its largest value, 
 
 See: C23 5.2.5.3.2.
 
-[lib/std/libc/limits.cove:126](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L126)
+[lib/std/libc/limits.cove:127](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L127)
 
 ## <a id="FLT_MANT_DIG-DBL_MANT_DIG-LDBL_MANT_DIG"></a>`FLT_MANT_DIG, DBL_MANT_DIG, LDBL_MANT_DIG`
 
@@ -197,7 +197,7 @@ target's.
 
 See: C23 5.2.5.3.3.
 
-[lib/std/libc/limits.cove:134](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L134)
+[lib/std/libc/limits.cove:135](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L135)
 
 ## <a id="FLT_DIG-DBL_DIG-LDBL_DIG"></a>`FLT_DIG, DBL_DIG, LDBL_DIG`
 
@@ -210,7 +210,7 @@ and back. The values are the target's.
 
 See: C23 5.2.5.3.3.
 
-[lib/std/libc/limits.cove:142](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L142)
+[lib/std/libc/limits.cove:143](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L143)
 
 ## <a id="FLT_DECIMAL_DIG-DBL_DECIMAL_DIG-LDBL_DECIMAL_DIG"></a>`FLT_DECIMAL_DIG, DBL_DECIMAL_DIG, LDBL_DECIMAL_DIG`
 
@@ -223,7 +223,7 @@ decimal text and back. The values are the target's.
 
 See: C23 5.2.5.3.3.
 
-[lib/std/libc/limits.cove:150](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L150)
+[lib/std/libc/limits.cove:151](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L151)
 
 ## <a id="FLT_EPSILON-DBL_EPSILON-LDBL_EPSILON"></a>`FLT_EPSILON, DBL_EPSILON, LDBL_EPSILON`
 
@@ -236,7 +236,7 @@ are the target's.
 
 See: C23 5.2.5.3.3.
 
-[lib/std/libc/limits.cove:158](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L158)
+[lib/std/libc/limits.cove:159](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L159)
 
 ## <a id="FLT_MAX-DBL_MAX-LDBL_MAX"></a>`FLT_MAX, DBL_MAX, LDBL_MAX`
 
@@ -248,7 +248,7 @@ For `float`, `double` and `long double`: the largest finite value of the type. T
 
 See: C23 5.2.5.3.3.
 
-[lib/std/libc/limits.cove:165](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L165)
+[lib/std/libc/limits.cove:166](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L166)
 
 ## <a id="FLT_MIN-DBL_MIN-LDBL_MIN"></a>`FLT_MIN, DBL_MIN, LDBL_MIN`
 
@@ -261,7 +261,7 @@ target's.
 
 See: C23 5.2.5.3.3.
 
-[lib/std/libc/limits.cove:173](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L173)
+[lib/std/libc/limits.cove:174](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L174)
 
 ## <a id="FLT_TRUE_MIN-DBL_TRUE_MIN-LDBL_TRUE_MIN"></a>`FLT_TRUE_MIN, DBL_TRUE_MIN, LDBL_TRUE_MIN`
 
@@ -274,7 +274,7 @@ subnormal values. The values are the target's.
 
 See: C23 5.2.5.3.3.
 
-[lib/std/libc/limits.cove:181](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L181)
+[lib/std/libc/limits.cove:182](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L182)
 
 ## <a id="FLT_NORM_MAX-DBL_NORM_MAX-LDBL_NORM_MAX"></a>`FLT_NORM_MAX, DBL_NORM_MAX, LDBL_NORM_MAX`
 
@@ -287,7 +287,7 @@ unless the format holds larger values that are not normalized. The values are th
 
 See: C23 5.2.5.3.3.
 
-[lib/std/libc/limits.cove:189](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L189)
+[lib/std/libc/limits.cove:190](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L190)
 
 ## <a id="FLT_MAX_EXP-DBL_MAX_EXP-LDBL_MAX_EXP"></a>`FLT_MAX_EXP, DBL_MAX_EXP, LDBL_MAX_EXP`
 
@@ -300,7 +300,7 @@ finite value of the type. The values are the target's.
 
 See: C23 5.2.5.3.3.
 
-[lib/std/libc/limits.cove:197](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L197)
+[lib/std/libc/limits.cove:198](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L198)
 
 ## <a id="FLT_MIN_EXP-DBL_MIN_EXP-LDBL_MIN_EXP"></a>`FLT_MIN_EXP, DBL_MIN_EXP, LDBL_MIN_EXP`
 
@@ -313,7 +313,7 @@ normalized value of the type. The values are the target's.
 
 See: C23 5.2.5.3.3.
 
-[lib/std/libc/limits.cove:205](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L205)
+[lib/std/libc/limits.cove:206](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L206)
 
 ## <a id="FLT_MAX_10_EXP-DBL_MAX_10_EXP-LDBL_MAX_10_EXP"></a>`FLT_MAX_10_EXP, DBL_MAX_10_EXP, LDBL_MAX_10_EXP`
 
@@ -326,7 +326,7 @@ the type. The values are the target's.
 
 See: C23 5.2.5.3.3.
 
-[lib/std/libc/limits.cove:213](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L213)
+[lib/std/libc/limits.cove:214](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L214)
 
 ## <a id="FLT_MIN_10_EXP-DBL_MIN_10_EXP-LDBL_MIN_10_EXP"></a>`FLT_MIN_10_EXP, DBL_MIN_10_EXP, LDBL_MIN_10_EXP`
 
@@ -339,7 +339,7 @@ value of the type. The values are the target's.
 
 See: C23 5.2.5.3.3.
 
-[lib/std/libc/limits.cove:221](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L221)
+[lib/std/libc/limits.cove:222](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L222)
 
 ## <a id="FLT_HAS_SUBNORM-DBL_HAS_SUBNORM-LDBL_HAS_SUBNORM"></a>`FLT_HAS_SUBNORM, DBL_HAS_SUBNORM, LDBL_HAS_SUBNORM`
 
@@ -352,7 +352,7 @@ when it cannot be told. C23 marks these obsolescent. The values are the target's
 
 See: C23 5.2.5.3.3.
 
-[lib/std/libc/limits.cove:229](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L229)
+[lib/std/libc/limits.cove:230](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L230)
 
 ## <a id="BOOL_MAX-BOOL_WIDTH"></a>`BOOL_MAX, BOOL_WIDTH`
 
@@ -365,7 +365,7 @@ value.
 
 See: C23 5.2.5.3.2.
 
-[lib/std/libc/limits.cove:237](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L237)
+[lib/std/libc/limits.cove:238](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L238)
 
 ## <a id="MB_LEN_MAX"></a>`MB_LEN_MAX`
 
@@ -378,7 +378,7 @@ locale's.
 
 See: C23 5.2.5.3.2.
 
-[lib/std/libc/limits.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L245)
+[lib/std/libc/limits.cove:246](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L246)
 
 ## <a id="BITINT_MAXWIDTH"></a>`BITINT_MAXWIDTH`
 
@@ -390,7 +390,7 @@ The largest width `N` that `bitint(N)` may have, at least `ULLONG_WIDTH`. The va
 
 See: C23 5.2.5.3.2.
 
-[lib/std/libc/limits.cove:252](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L252)
+[lib/std/libc/limits.cove:253](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L253)
 
 ## <a id="FLT_RADIX"></a>`FLT_RADIX`
 
@@ -402,7 +402,7 @@ The base of the exponent of the floating types. The value is the target's.
 
 See: C23 5.2.5.3.3.
 
-[lib/std/libc/limits.cove:259](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L259)
+[lib/std/libc/limits.cove:260](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L260)
 
 ## <a id="FLT_ROUNDS"></a>`FLT_ROUNDS`
 
@@ -415,7 +415,7 @@ positive infinity, 3 toward negative infinity. It follows `fesetround`, so it is
 
 See: C23 5.2.5.3.3.
 
-[lib/std/libc/limits.cove:267](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L267)
+[lib/std/libc/limits.cove:268](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L268)
 
 ## <a id="FLT_EVAL_METHOD"></a>`FLT_EVAL_METHOD`
 
@@ -428,7 +428,7 @@ How floating operations evaluate: 0 in their own type, 1 `float` and `double` in
 
 See: C23 5.2.5.3.3.
 
-[lib/std/libc/limits.cove:275](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L275)
+[lib/std/libc/limits.cove:276](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L276)
 
 ## <a id="DECIMAL_DIG"></a>`DECIMAL_DIG`
 
@@ -441,7 +441,7 @@ C23 marks it obsolescent: use `LDBL_DECIMAL_DIG`.
 
 See: C23 5.2.5.3.3.
 
-[lib/std/libc/limits.cove:283](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L283)
+[lib/std/libc/limits.cove:284](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L284)
 
 ## <a id="PATH_MAX-NAME_MAX-PIPE_BUF-MAX_CANON-MAX_INPUT"></a>`PATH_MAX, NAME_MAX, PIPE_BUF, MAX_CANON, MAX_INPUT`
 
@@ -464,7 +464,7 @@ POSIX's limits of paths and files. Each is the system's limit where it is the sa
 
 See: POSIX.1-2024, limits.h.
 
-[lib/std/libc/limits.cove:301](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L301)
+[lib/std/libc/limits.cove:302](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L302)
 
 ## <a id="HOST_NAME_MAX-LOGIN_NAME_MAX-TTY_NAME_MAX"></a>`HOST_NAME_MAX, LOGIN_NAME_MAX, TTY_NAME_MAX`
 
@@ -482,7 +482,7 @@ POSIX's limits of names.
 
 See: POSIX.1-2024, limits.h.
 
-[lib/std/libc/limits.cove:314](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L314)
+[lib/std/libc/limits.cove:315](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L315)
 
 ## <a id="NGROUPS_MAX-RTSIG_MAX-SEM_VALUE_MAX-MQ_PRIO_MAX-AIO_PRIO_DELTA_MAX-DELAYTIMER_MAX-PTHREAD_KEYS_MAX-PTHREAD_DESTRUCTOR_ITERATIONS-PTHREAD_STACK_MIN"></a>`NGROUPS_MAX, RTSIG_MAX, SEM_VALUE_MAX, MQ_PRIO_MAX, AIO_PRIO_DELTA_MAX, DELAYTIMER_MAX, PTHREAD_KEYS_MAX, PTHREAD_DESTRUCTOR_ITERATIONS, PTHREAD_STACK_MIN`
 
@@ -515,7 +515,7 @@ when they set new values.
 
 See: POSIX.1-2024, limits.h.
 
-[lib/std/libc/limits.cove:341](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L341)
+[lib/std/libc/limits.cove:342](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L342)
 
 ## <a id="BC_BASE_MAX-BC_DIM_MAX-BC_SCALE_MAX-BC_STRING_MAX-CHARCLASS_NAME_MAX-COLL_WEIGHTS_MAX-EXPR_NEST_MAX-LINE_MAX-RE_DUP_MAX"></a>`BC_BASE_MAX, BC_DIM_MAX, BC_SCALE_MAX, BC_STRING_MAX, CHARCLASS_NAME_MAX, COLL_WEIGHTS_MAX, EXPR_NEST_MAX, LINE_MAX, RE_DUP_MAX`
 
@@ -546,7 +546,7 @@ POSIX's limits of its utilities, as `bc`, `expr`, the text utilities and regular
 
 See: POSIX.1-2024, limits.h.
 
-[lib/std/libc/limits.cove:367](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L367)
+[lib/std/libc/limits.cove:368](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L368)
 
 ## <a id="SSIZE_MAX"></a>`SSIZE_MAX`
 
@@ -556,7 +556,7 @@ See: POSIX.1-2024, limits.h.
 
 The largest value of `ssize_t`. See: POSIX.1-2024, limits.h.
 
-[lib/std/libc/limits.cove:370](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L370)
+[lib/std/libc/limits.cove:371](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L371)
 
 ## <a id="XATTR_NAME_MAX-XATTR_SIZE_MAX-XATTR_LIST_MAX"></a>`XATTR_NAME_MAX, XATTR_SIZE_MAX, XATTR_LIST_MAX`
 
@@ -574,7 +574,7 @@ Linux's limits of extended attributes, in bytes.
 
 See: Linux's linux/limits.h.
 
-[lib/std/libc/limits.cove:383](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L383)
+[lib/std/libc/limits.cove:384](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L384)
 
 ## <a id="_POSIX_AIO_LISTIO_MAX-_POSIX_AIO_MAX-_POSIX_ARG_MAX-_POSIX_CHILD_MAX-_POSIX_CLOCKRES_MIN-_POSIX_DELAYTIMER_MAX-_POSIX_HOST_NAME_MAX-_POSIX_LINK_MAX-_POSIX_LOGIN_NAME_MAX-_POSIX_MAX_CANON-_POSIX_MAX_INPUT-_POSIX_MQ_OPEN_MAX-_POSIX_MQ_PRIO_MAX-_POSIX_NAME_MAX-_POSIX_NGROUPS_MAX-_POSIX_OPEN_MAX-_POSIX_PATH_MAX-_POSIX_PIPE_BUF-_POSIX_RE_DUP_MAX-_POSIX_RTSIG_MAX-_POSIX_SEM_NSEMS_MAX-_POSIX_SEM_VALUE_MAX-_POSIX_SIGQUEUE_MAX-_POSIX_SSIZE_MAX-_POSIX_STREAM_MAX-_POSIX_SYMLINK_MAX-_POSIX_SYMLOOP_MAX-_POSIX_THREAD_DESTRUCTOR_ITERATIONS-_POSIX_THREAD_KEYS_MAX-_POSIX_THREAD_THREADS_MAX-_POSIX_TIMER_MAX-_POSIX_TTY_NAME_MAX-_POSIX_TZNAME_MAX-_POSIX2_BC_BASE_MAX-_POSIX2_BC_DIM_MAX-_POSIX2_BC_SCALE_MAX-_POSIX2_BC_STRING_MAX-_POSIX2_CHARCLASS_NAME_MAX-_POSIX2_COLL_WEIGHTS_MAX-_POSIX2_EXPR_NEST_MAX-_POSIX2_LINE_MAX-_POSIX2_RE_DUP_MAX"></a>`_POSIX_AIO_LISTIO_MAX, _POSIX_AIO_MAX, _POSIX_ARG_MAX, _POSIX_CHILD_MAX, _POSIX_CLOCKRES_MIN, _POSIX_DELAYTIMER_MAX, _POSIX_HOST_NAME_MAX, _POSIX_LINK_MAX, _POSIX_LOGIN_NAME_MAX, _POSIX_MAX_CANON, _POSIX_MAX_INPUT, _POSIX_MQ_OPEN_MAX, _POSIX_MQ_PRIO_MAX, _POSIX_NAME_MAX, _POSIX_NGROUPS_MAX, _POSIX_OPEN_MAX, _POSIX_PATH_MAX, _POSIX_PIPE_BUF, _POSIX_RE_DUP_MAX, _POSIX_RTSIG_MAX, _POSIX_SEM_NSEMS_MAX, _POSIX_SEM_VALUE_MAX, _POSIX_SIGQUEUE_MAX, _POSIX_SSIZE_MAX, _POSIX_STREAM_MAX, _POSIX_SYMLINK_MAX, _POSIX_SYMLOOP_MAX, _POSIX_THREAD_DESTRUCTOR_ITERATIONS, _POSIX_THREAD_KEYS_MAX, _POSIX_THREAD_THREADS_MAX, _POSIX_TIMER_MAX, _POSIX_TTY_NAME_MAX, _POSIX_TZNAME_MAX, _POSIX2_BC_BASE_MAX, _POSIX2_BC_DIM_MAX, _POSIX2_BC_SCALE_MAX, _POSIX2_BC_STRING_MAX, _POSIX2_CHARCLASS_NAME_MAX, _POSIX2_COLL_WEIGHTS_MAX, _POSIX2_EXPR_NEST_MAX, _POSIX2_LINE_MAX, _POSIX2_RE_DUP_MAX`
 
@@ -599,7 +599,7 @@ may have.
 
 See: POSIX.1-2024, limits.h.
 
-[lib/std/libc/limits.cove:395](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L395)
+[lib/std/libc/limits.cove:396](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L396)
 
 ## <a id="_POSIX_FD_SETSIZE-_POSIX_HIWAT-_POSIX_QLIMIT-_POSIX_UIO_MAXIOV"></a>`_POSIX_FD_SETSIZE, _POSIX_HIWAT, _POSIX_QLIMIT, _POSIX_UIO_MAXIOV`
 
@@ -622,4 +622,4 @@ old code, with `_GNU_SOURCE`, or when a program asks for a POSIX older than POSI
 
 See: glibc's bits/posix1_lim.h.
 
-[lib/std/libc/limits.cove:421](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L421)
+[lib/std/libc/limits.cove:422](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L422)

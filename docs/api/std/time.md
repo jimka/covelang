@@ -27,7 +27,7 @@ The public declarations of [lib/std/time.cove](https://github.com/jimka/covelang
 It passes on:
 
 ```cove
-export { size_t, int32_t, Error, Str };
+export { Error, Str, int32_t, size_t };
 ```
 
 The names it passes on from other modules: [`Error`](error.md#Error), [`Str`](string.md#Str).

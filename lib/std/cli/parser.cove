@@ -38,7 +38,7 @@ import std::string { Builder };
 import std::types { int64_t, size_t };
 
 // Importers get Str, the type of every text here, Slice, the type of a rest's target, and Error, what `read` returns.
-export { Str, Slice, Error };
+export { Error, Slice, Str };
 
 /** The exit status of a misuse: 2, which getopt-based tools give, so that a caller can tell it from a failure. */
 static constexpr int EXIT_MISUSE = 2;

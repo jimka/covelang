@@ -28,16 +28,17 @@
  */
 
 // _Tree is the B-tree OrderedMap and OrderedSet share.
-import std::libc::stddef { size_t };
+
 import std::error { Error };
-import std::mem { Allocator };
-import std::slice { Slice };
-import std::ops;
+import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::libc::string as cstring;    // memcpy and memmove; `as`, since std::string binds `string`
+import std::mem { Allocator };
+import std::ops;
+import std::slice { Slice };
 
 // Importers get size_t, and ordered::Error, the result of every insert, with its methods.
-export { size_t, Error };
+export { Error, size_t };
 
 // A leaf's size, its header and slots; an inner node adds its edges.
 static constexpr size_t NODE_BYTES = 512;

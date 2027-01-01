@@ -25,17 +25,18 @@
  *
  * See: [the std::pool guide](https://covelang.org/std/pool/), [std::pool](https://covelang.org/api/std/pool/).
  */
+
+import std::error { Error };
+import std::libc::assert;
 import std::libc::stddef { size_t };
 import std::libc::stdint { uint32_t };
-import std::error { Error };
+import std::list { List };
 import std::mem { Allocator, Index };
 import std::ops;
-import std::list { List };
-import std::libc::assert;
 
 // Importers get size_t, pool::uint32_t, the default type of index, and pool::Error, the result of add, with its
 // methods.
-export { size_t, uint32_t, Error };
+export { Error, size_t, uint32_t };
 
 /**
  * A link to an item in a `Pool<T, I>`, of `I`'s size, 4 bytes by default: its slot's index plus one, so a

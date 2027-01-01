@@ -27,7 +27,7 @@ The public declarations of [lib/std/text/utf8/scan/portable.cove](https://github
 It passes on:
 
 ```cove
-export { size_t, Str };
+export { Str, size_t };
 ```
 
 The names it passes on from other modules: [`Str`](../../../string.md#Str).

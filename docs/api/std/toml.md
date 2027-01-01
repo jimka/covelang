@@ -28,7 +28,7 @@ The public declarations of [lib/std/toml.cove](https://github.com/jimka/covelang
 It passes on:
 
 ```cove
-export { Str, Error, Allocator, DateTime, size_t, uint32_t, int64_t, uint64_t };
+export { Allocator, DateTime, Error, Str, int64_t, size_t, uint32_t, uint64_t };
 ```
 
 The names it passes on from other modules: [`Allocator`](mem.md#Allocator), [`DateTime`](time.md#DateTime), [`Error`](error.md#Error), [`Str`](string.md#Str).

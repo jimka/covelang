@@ -25,7 +25,7 @@ The public declarations of [lib/std/set.cove](https://github.com/jimka/covelang/
 It passes on:
 
 ```cove
-export { size_t, Error, Iter };
+export { Error, Iter, size_t };
 ```
 
 The names it passes on from other modules: [`Error`](error.md#Error), [`Iter`](map.md#Iter).

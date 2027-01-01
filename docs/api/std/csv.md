@@ -30,7 +30,7 @@ The public declarations of [lib/std/csv.cove](https://github.com/jimka/covelang/
 It passes on:
 
 ```cove
-export { Str, Error, Arena, Builder, Slice, size_t, int64_t, uint64_t };
+export { Arena, Builder, Error, Slice, Str, int64_t, size_t, uint64_t };
 ```
 
 The names it passes on from other modules: [`Arena`](mem/arena.md#Arena), [`Builder`](string.md#Builder), [`Error`](error.md#Error), [`Slice`](slice.md#Slice), [`Str`](string.md#Str).

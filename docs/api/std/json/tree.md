@@ -28,8 +28,8 @@ The public declarations of [lib/std/json/tree.cove](https://github.com/jimka/cov
 It passes on:
 
 ```cove
-export { Str, Error, Kind, Allocator, Writer, size_t, int64_t, uint64_t };
-export { json::OBJECT, json::ARRAY, json::STRING, json::NUMBER, json::BOOLEAN, json::NULL_VALUE };
+export { Allocator, Error, Kind, Str, Writer, int64_t, size_t, uint64_t };
+export { json::ARRAY, json::BOOLEAN, json::NULL_VALUE, json::NUMBER, json::OBJECT, json::STRING };
 ```
 
 The names it passes on from other modules: [`ARRAY`](../json.md#ARRAY), [`Allocator`](../mem.md#Allocator), [`BOOLEAN`](../json.md#BOOLEAN), [`Error`](../error.md#Error), [`Kind`](../json.md#Kind), [`NULL_VALUE`](../json.md#NULL_VALUE), [`NUMBER`](../json.md#NUMBER), [`OBJECT`](../json.md#OBJECT), [`STRING`](../json.md#STRING), [`Str`](../string.md#Str), [`Writer`](../json.md#Writer).

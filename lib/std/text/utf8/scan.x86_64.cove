@@ -23,10 +23,11 @@
 import std::libc::stddef { size_t };
 import std::string { Str };
 import std::text::utf8::scan::portable;
+
 import c "immintrin.h" { __m128i, __m256i };
 
 // Importers get size_t and Str, the types of valid_prefix and count.
-export { size_t, Str };
+export { Str, size_t };
 
 /**
  * A kernel this file compiles, Keiser–Lemire's for `_blocks` and AVX2's for `count`, narrowest first, so a wider one

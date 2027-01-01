@@ -22,13 +22,14 @@
 
 // arrays.x86_64.cove compiles the same functions again for AVX2, so each is inline, and no 32-byte vector is a
 // parameter or a result, which without AVX would change the C ABI. Their pointers need only a Vec3f's alignment.
-import std::types::vector { Vec3f, Vec4f, Vec8f32, Vec3d, Vec4d };
-import std::types::matrix { Mat4f, Mat4d };
+
 import std::libc::stddef { size_t };
 import std::libc::string { memcpy };
+import std::types::matrix { Mat4d, Mat4f };
+import std::types::vector { Vec3d, Vec3f, Vec4d, Vec4f, Vec8f32 };
 
 // Importers get the types of the API.
-export { Vec3f, Vec4f, Vec3d, Vec4d, Mat4f, Mat4d, size_t };
+export { Mat4d, Mat4f, Vec3d, Vec3f, Vec4d, Vec4f, size_t };
 
 /**
  * Turns eight vectors sideways and computes their lengths, the first half of a step of `normalize_f` and `length_f`.

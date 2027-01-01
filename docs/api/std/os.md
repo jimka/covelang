@@ -27,7 +27,7 @@ The public declarations of [lib/std/os.cove](https://github.com/jimka/covelang/b
 It passes on:
 
 ```cove
-export { Error, Str, String, exit, SIGABRT, SIGINT, SIGKILL, SIGTERM };
+export { Error, SIGABRT, SIGINT, SIGKILL, SIGTERM, Str, String, exit };
 ```
 
 The names it passes on from other modules: [`Error`](error.md#Error), [`Str`](string.md#Str), [`String`](string.md#String).

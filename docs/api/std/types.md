@@ -22,10 +22,10 @@ The public declarations of [lib/std/types.cove](https://github.com/jimka/covelan
 It passes on:
 
 ```cove
-export std::types::integer;
 export std::types::floating;
-export std::types::vector;
+export std::types::integer;
 export std::types::matrix;
+export std::types::vector;
 ```
 
-The modules it passes on whole: [`std::types::integer`](types/integer.md), [`std::types::floating`](types/floating.md), [`std::types::vector`](types/vector.md), [`std::types::matrix`](types/matrix.md).
+The modules it passes on whole: [`std::types::floating`](types/floating.md), [`std::types::integer`](types/integer.md), [`std::types::matrix`](types/matrix.md), [`std::types::vector`](types/vector.md).

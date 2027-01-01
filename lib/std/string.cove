@@ -27,22 +27,23 @@
  */
 
 // Its thin functions are `inline` (spec 7.5).
-import std::libc::stddef { size_t };
-import std::libc::assert;
+
 import std::error { Error };
+import std::libc::assert;
 import std::libc::errno { EINVAL };
 import std::libc::io { fprintf, stderr };
+import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::libc::stdlib { abort };
 import std::libc::string;
+import std::list;
 import std::mem { Allocator };
 import std::ops;
-import std::list;
 import std::slice { Slice };
 import std::string::search;
 
 // Importers get size_t, and string::Error, the result of every growth, with its methods.
-export { size_t, Error };
+export { Error, size_t };
 
 /**
  * A view of bytes that it does not own: `data` points to `len` bytes and is never assumed null-terminated.

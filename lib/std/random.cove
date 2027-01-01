@@ -26,13 +26,14 @@
 // values. Bounded integers follow Lemire, "Fast Random Integer Generation in an Interval" (ACM TOMACS, 2019). Every
 // method's results for a given state are fixed: tests/std's known answers pin them.
 import std::error { Error };
-import std::slice { Slice };
 import std::libc::assert;
 import std::libc::errno;             // errno and EINTR
 import std::libc::io { ssize_t };    // getrandom's result
 import std::libc::stddef { size_t };
 import std::libc::stdint { uint8_t, uint64_t };
 import std::libc::string { memcpy };
+import std::slice { Slice };
+
 import c "sys/random.h";    // getrandom
 
 // Importers get random::Error with its methods, and the types of the API's parameters and results.

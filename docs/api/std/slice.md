@@ -78,7 +78,7 @@ Fields:
 
 Impls: [`impl<T> Slice<T>`](#impl-T-Slice-T).
 
-[lib/std/slice.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L66)
+[lib/std/slice.cove:67](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L67)
 
 ### <a id="Slice.data"></a>`Slice.data`
 
@@ -88,7 +88,7 @@ T *data
 
 the first element; may be null when [`len`](#Slice.len) is 0
 
-[lib/std/slice.cove:67](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L67)
+[lib/std/slice.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L68)
 
 ### <a id="Slice.len"></a>`Slice.len`
 
@@ -98,11 +98,11 @@ size_t len
 
 the number of elements at [`data`](#Slice.data)
 
-[lib/std/slice.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L68)
+[lib/std/slice.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L69)
 
 ## <a id="impl-T-Slice-T"></a>`impl<T> Slice<T>`
 
-[lib/std/slice.cove:134](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L134)
+[lib/std/slice.cove:135](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L135)
 
 ### <a id="Slice.at"></a>`Slice::at`
 
@@ -139,7 +139,7 @@ int *third = shelves.at(2);    // the address; shelves[2] is the element itself
 assert(shelves[2] == 6 && stock[2] == 6);
 ```
 
-[lib/std/slice.cove:162](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L162)
+[lib/std/slice.cove:163](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L163)
 
 ### <a id="Slice.slice"></a>`Slice::slice`
 
@@ -181,7 +181,7 @@ assert(shown.len == 3);
 assert(shown[0] == 6 && shown[2] == 4);
 ```
 
-[lib/std/slice.cove:220](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L220)
+[lib/std/slice.cove:221](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L221)
 
 ### <a id="Slice.slice_from"></a>`Slice::slice_from`
 
@@ -218,7 +218,7 @@ assert(text[0] == 'h');
 assert(all.slice_from(all.len).len == 0);    // from the end on, there is nothing
 ```
 
-[lib/std/slice.cove:251](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L251)
+[lib/std/slice.cove:252](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L252)
 
 ### <a id="Slice.as_const"></a>`Slice::as_const`
 
@@ -249,7 +249,7 @@ mixer[0] = 4;
 assert(meter.len == 2 && meter[0] == 4);    // the same elements, not a copy of them
 ```
 
-[lib/std/slice.cove:320](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L320)
+[lib/std/slice.cove:321](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L321)
 
 ### <a id="Slice.iter"></a>`Slice::iter`
 
@@ -285,7 +285,7 @@ assert(total == 183);
 assert(all.len == 3 && walk.len == 0);    // the walk is used up, and the slice is whole
 ```
 
-[lib/std/slice.cove:351](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L351)
+[lib/std/slice.cove:352](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L352)
 
 ### <a id="Slice.next"></a>`Slice::next`
 
@@ -317,7 +317,7 @@ assert(*command == arguments[0]);
 assert(rest.len == 2 && rest[0] == arguments[1]);    // what the command gets
 ```
 
-[lib/std/slice.cove:378](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L378)
+[lib/std/slice.cove:379](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L379)
 
 ## <a id="AsSlice"></a>`AsSlice`
 
@@ -360,7 +360,7 @@ int sum_of_row(const Row *row) {
 
 Impls: [`impl<T: ops::Ord> AsSlice<T> for Heap<T>`](heap.md#impl-T-ops.Ord-AsSlice-T-for-Heap-T), [`impl<T> AsSlice<T> for List<T>`](list.md#impl-T-AsSlice-T-for-List-T), [`impl<T, C> AsSlice<T> for SmallList<T, C>`](list.md#impl-T-C-AsSlice-T-for-SmallList-T-C), [`impl<T> AsSlice<T> for Builder<T>`](mem/arena.md#impl-T-AsSlice-T-for-Builder-T).
 
-[lib/std/slice.cove:424](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L424)
+[lib/std/slice.cove:425](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L425)
 
 ### <a id="AsSlice.as_slice"></a>`AsSlice::as_slice`
 
@@ -393,7 +393,7 @@ auto first_two = times.as_slice()[:2];
 assert(first_two.len == 2 && first_two[0] == 31);
 ```
 
-[lib/std/slice.cove:449](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L449)
+[lib/std/slice.cove:450](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L450)
 
 ## <a id="AsSliceMut"></a>`AsSliceMut`
 
@@ -440,7 +440,7 @@ void clear_row(Row *row) {
 
 Impls: [`impl<T> AsSliceMut<T> for List<T>`](list.md#impl-T-AsSliceMut-T-for-List-T), [`impl<T, C> AsSliceMut<T> for SmallList<T, C>`](list.md#impl-T-C-AsSliceMut-T-for-SmallList-T-C), [`impl<T> AsSliceMut<T> for Builder<T>`](mem/arena.md#impl-T-AsSliceMut-T-for-Builder-T).
 
-[lib/std/slice.cove:488](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L488)
+[lib/std/slice.cove:489](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L489)
 
 ### <a id="AsSliceMut.as_slice_mut"></a>`AsSliceMut::as_slice_mut`
 
@@ -475,4 +475,4 @@ sort::sort(rest);    // leaves the first where it is
 assert(times[0] == 31 && times[1] == 12 && times[2] == 25);
 ```
 
-[lib/std/slice.cove:515](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L515)
+[lib/std/slice.cove:516](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L516)

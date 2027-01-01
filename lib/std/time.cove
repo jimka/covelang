@@ -23,18 +23,18 @@
  * See: [the std::time guide](https://covelang.org/std/time/), [std::time](https://covelang.org/api/std/time/).
  */
 
-import std::libc::stdint { int32_t, int64_t, uint32_t, uint64_t, INT64_MIN, INT64_MAX };
-import std::libc::stddef { size_t };
-import std::libc::time;     // timespec, clock_gettime, nanosleep, the clocks, struct tm and localtime_r
-import std::libc::errno;    // errno and EINTR
-import std::libc::assert;
-import std::ops;
 import std::error { Error };
-import std::string { Str };
+import std::libc::assert;
+import std::libc::errno;    // errno and EINTR
+import std::libc::stddef { size_t };
+import std::libc::stdint { INT64_MAX, INT64_MIN, int32_t, int64_t, uint32_t, uint64_t };
+import std::libc::time;    // timespec, clock_gettime, nanosleep, the clocks, struct tm and localtime_r
+import std::ops;
 import std::slice { Slice };
+import std::string { Str };
 
 // Importers get size_t, int32_t, time::Error and Str, the types the calendar functions take and return.
-export { size_t, int32_t, Error, Str };
+export { Error, Str, int32_t, size_t };
 
 /**
  * A length of time in nanoseconds. It is signed, so a difference of two instants may be negative, and it spans ±292

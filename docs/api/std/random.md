@@ -59,11 +59,11 @@ assert(again == first);
 
 Impls: [`impl Rng`](#impl-Rng).
 
-[lib/std/random.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L62)
+[lib/std/random.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L63)
 
 ## <a id="impl-Rng"></a>`impl Rng`
 
-[lib/std/random.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L66)
+[lib/std/random.cove:67](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L67)
 
 ### <a id="Rng.make"></a>`Rng::make`
 
@@ -102,7 +102,7 @@ for (int i = 0; i < 3; i++) {
 
 See: ported from `splitmix64.c`'s `next`.
 
-[lib/std/random.cove:96](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L96)
+[lib/std/random.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L97)
 
 ### <a id="Rng.from_entropy"></a>`Rng::from_entropy`
 
@@ -135,7 +135,7 @@ assert(!e.failed());
 assert(delay >= 100 && delay < 150);
 ```
 
-[lib/std/random.cove:134](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L134)
+[lib/std/random.cove:135](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L135)
 
 ### <a id="Rng.bits"></a>`Rng::bits`
 
@@ -170,7 +170,7 @@ assert(heads > 31000 && heads < 33000);    // near half of the 64,000
 
 See: ported from `xoshiro256plusplus.c`'s `next`.
 
-[lib/std/random.cove:176](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L176)
+[lib/std/random.cove:177](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L177)
 
 ### <a id="Rng.below"></a>`Rng::below`
 
@@ -209,7 +209,7 @@ for (int i = 0; i < 100; i++) {
 
 See: Lemire, "Fast Random Integer Generation in an Interval".
 
-[lib/std/random.cove:222](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L222)
+[lib/std/random.cove:223](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L223)
 
 ### <a id="Rng.fraction"></a>`Rng::fraction`
 
@@ -246,7 +246,7 @@ double angle = rng.fraction() * 360;
 assert(angle >= 0 && angle < 360);
 ```
 
-[lib/std/random.cove:268](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L268)
+[lib/std/random.cove:269](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L269)
 
 ### <a id="Rng.fraction_float"></a>`Rng::fraction_float`
 
@@ -279,7 +279,7 @@ for (size_t i = 0; i < 3; i++) {
 }
 ```
 
-[lib/std/random.cove:296](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L296)
+[lib/std/random.cove:297](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L297)
 
 ### <a id="Rng.fill"></a>`Rng::fill`
 
@@ -319,7 +319,7 @@ rng.fill(expected);
 assert(memcmp(sent, expected, sizeof(sent)) == 0);
 ```
 
-[lib/std/random.cove:330](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L330)
+[lib/std/random.cove:331](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L331)
 
 ### <a id="Rng.shuffle"></a>`Rng::shuffle`
 
@@ -367,7 +367,7 @@ assert(cards == ((uint64_t)1 << 52) - 1);    // all 52 are still there
 assert(moved > 0);
 ```
 
-[lib/std/random.cove:406](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L406)
+[lib/std/random.cove:407](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L407)
 
 ## <a id="fill_entropy"></a>`fill_entropy`
 
@@ -409,4 +409,4 @@ bool ready = !e.failed();    // when false, the program refuses the login: the b
 assert(ready);
 ```
 
-[lib/std/random.cove:452](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L452)
+[lib/std/random.cove:453](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L453)

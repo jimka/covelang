@@ -29,7 +29,7 @@ import std::string { Str };
 import std::text::ascii;
 import std::text::scan as text_scan;    // `as`, since this module is a `scan` too
 import std::text::utf8;
-import std::types { size_t, int8_t, uint8_t, uint32_t };
+import std::types { int8_t, size_t, uint8_t, uint32_t };
 import std::types::vector { Vec16u8 };
 
 // Importers get Str and the number types of the API.

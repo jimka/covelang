@@ -16,10 +16,12 @@
 // any; otherwise update asks the processor which to run. The folding follows Intel's "Fast CRC Computation for Generic
 // Polynomials Using PCLMULQDQ Instruction" (2009) and crc32fast 1.5.2's, the Rust crate, whose Barrett reduction
 // finishes it.
+
+import std::hash::crc32::portable;
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::string { Str };
-import std::hash::crc32::portable;
+
 import c "immintrin.h" { __m128i, __m256i, __m512i };
 
 // Importers get size_t, the type of a length, and crc32::uint32_t, the type of a CRC.

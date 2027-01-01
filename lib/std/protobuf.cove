@@ -31,12 +31,12 @@ import std::libc::assert;
 import std::libc::string as cstring { memcpy, memmove };    // `as`, since std::string binds `string`
 import std::protobuf::wire;
 import std::slice;    // for [] on what Builder::as_slice_mut gives
-import std::string { Str, Builder };
+import std::string { Builder, Str };
 import std::text::utf8 { Utf8 };
-import std::types { size_t, int32_t, int64_t, uint32_t, uint64_t, INT32_MAX, UINT32_MAX };
+import std::types { INT32_MAX, UINT32_MAX, int32_t, int64_t, size_t, uint32_t, uint64_t };
 
 // Importers get the types of the API: Error, those of the bytes read and written, and the number types.
-export { Str, Error, Builder, size_t, int32_t, int64_t, uint32_t, uint64_t };
+export { Builder, Error, Str, int32_t, int64_t, size_t, uint32_t, uint64_t };
 
 enum : size_t {
     /**

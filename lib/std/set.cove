@@ -21,16 +21,16 @@
  * See: [the std::set guide](https://covelang.org/std/set/), [std::set](https://covelang.org/api/std/set/).
  */
 
-import std::libc::stddef { size_t };
 import std::error { Error };
 import std::hash;
+import std::libc::stddef { size_t };
+import std::map { Iter, _NOT_FOUND, _Table, _same_form };
 import std::mem { Allocator };
 import std::ops;
-import std::map { _Table, _NOT_FOUND, Iter, _same_form };
 
 // Importers get size_t, set::Error, the result of every growth, with its methods, and set::Iter, the walk iter()
 // returns.
-export { size_t, Error, Iter };
+export { Error, Iter, size_t };
 
 /**
  * A hash set of `K`, `std::map`'s table with keys and no values. A zero-initialized `Set` is empty and allocates from

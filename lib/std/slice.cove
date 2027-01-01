@@ -25,8 +25,9 @@
  *
  * See: [the std::slice guide](https://covelang.org/std/slice/), [std::slice](https://covelang.org/api/std/slice/).
  */
-import std::libc::stddef { size_t };
+
 import std::libc::io { fprintf, stderr };
+import std::libc::stddef { size_t };
 import std::libc::stdlib { abort };
 
 // Importers get size_t, the type of every length.

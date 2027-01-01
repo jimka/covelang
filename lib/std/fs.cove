@@ -26,21 +26,21 @@
 // POSIX names come from the headers, through std::posix's modules, so each system's values hold; mkostemp, which
 // _DEFAULT_SOURCE leaves hidden, is declared below. Every descriptor opened here is close-on-exec.
 import std::error { Error };
-import std::string { Str, String };
-import std::slice { Slice };
-import std::mem { Allocator };
-import std::io;                   // to_c_path, PathBuffer, Fd, Mode and _mkostemp
-import std::path;                 // is_absolute, normalize and _normalize_onto, for absolute and canonical
-import std::libc::io as stdio;    // C's remove and rename, which fs's own names hide
+import std::io;    // to_c_path, PathBuffer, Fd, Mode and _mkostemp
 import std::libc::errno;
+import std::libc::io as stdio;    // C's remove and rename, which fs's own names hide
 import std::libc::limits { PATH_MAX };
 import std::libc::stdint { uint64_t };
 import std::libc::stdlib;               // realpath, mkdtemp and getenv
 import std::libc::string as cstring;    // strlen, memchr and memcpy; `as`, since std::string binds `string`
-import std::posix::stat;                // fstatat, fstat and mkdir
-import std::posix::unistd;              // read, close, faccessat, unlinkat, rmdir, getcwd, chdir and readlink
-import std::posix::fcntl;               // open, openat, the O_ flags and the AT_ constants
-import std::posix::dirent;              // DIR, readdir and the DT_ kinds
+import std::mem { Allocator };
+import std::path;             // is_absolute, normalize and _normalize_onto, for absolute and canonical
+import std::posix::dirent;    // DIR, readdir and the DT_ kinds
+import std::posix::fcntl;     // open, openat, the O_ flags and the AT_ constants
+import std::posix::stat;      // fstatat, fstat and mkdir
+import std::posix::unistd;    // read, close, faccessat, unlinkat, rmdir, getcwd, chdir and readlink
+import std::slice { Slice };
+import std::string { Str, String };
 
 // Importers get fs::Error, the last result of every function but `exists`, with its methods, fs::Str, the type of every
 // path, and fs::String and fs::Fd, the paths, texts and descriptors functions give back.

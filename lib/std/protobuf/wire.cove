@@ -21,10 +21,10 @@
  * See: [the std::protobuf guide](https://covelang.org/std/protobuf/),
  * [std::protobuf::wire](https://covelang.org/api/std/protobuf/wire/).
  */
-import std::types { size_t, int64_t, uint32_t, uint64_t };
+import std::types { int64_t, size_t, uint32_t, uint64_t };
 
 // Importers get the types of the API.
-export { size_t, int64_t, uint64_t };
+export { int64_t, size_t, uint64_t };
 
 enum : size_t {
     MAX_VARINT = 10,    // the bytes of the longest varint: 64 bits, 7 a byte

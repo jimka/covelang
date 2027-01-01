@@ -29,8 +29,8 @@ The public declarations of [lib/std/text/simdutf.cove](https://github.com/jimka/
 It passes on:
 
 ```cove
-export { Utf8, REPLACEMENT, ENCODE_BUFFER_SIZE, decode, encode, Str, size_t, uint16_t, uint32_t, Error };
-export { Base64, BASE64, BASE64_URL, BASE64_NO_PADDING, BASE64_URL_PADDED };
+export { BASE64, BASE64_NO_PADDING, BASE64_URL, BASE64_URL_PADDED, Base64 };
+export { ENCODE_BUFFER_SIZE, Error, REPLACEMENT, Str, Utf8, decode, encode, size_t, uint16_t, uint32_t };
 ```
 
 The names it passes on from other modules: [`BASE64`](../encoding.md#BASE64), [`BASE64_NO_PADDING`](../encoding.md#BASE64_NO_PADDING), [`BASE64_URL`](../encoding.md#BASE64_URL), [`BASE64_URL_PADDED`](../encoding.md#BASE64_URL_PADDED), [`Base64`](../encoding.md#Base64), [`ENCODE_BUFFER_SIZE`](utf8.md#ENCODE_BUFFER_SIZE), [`Error`](../error.md#Error), [`REPLACEMENT`](utf8.md#REPLACEMENT), [`Str`](../string.md#Str), [`Utf8`](utf8.md#Utf8), [`decode`](utf8.md#decode), [`encode`](utf8.md#encode).

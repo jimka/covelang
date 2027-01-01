@@ -28,13 +28,13 @@ import std::libc::stddef { size_t };
 import std::libc::stdint { uint32_t, uint64_t };
 import std::libc::string as cstring { memcpy };    // `as`, since std::string binds `string`
 import std::ops;
-import std::string { Str, AsStr };
 import std::slice { Slice };
+import std::string { AsStr, Str };
 import std::text::utf8::scan;
 
 // Importers get uint32_t, the type of a code point, size_t, the type of a length, and utf8::Str, the type Utf8
 // composes, with its methods.
-export { uint32_t, size_t, Str };
+export { Str, size_t, uint32_t };
 
 /**
  * Bytes known to be valid UTF-8, made only by functions that check their input or produce valid UTF-8: `validate`,

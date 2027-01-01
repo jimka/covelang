@@ -33,24 +33,25 @@
 // descriptor. Its functions are `inline`, all but the printfs, open_file, FileWriter's flush, _flush_and_write and
 // writer, temp_file, Fd's four loops, set_nonblocking, LineReader's read_line and poll, so their calls can be inlined
 // (spec 7.5).
-import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t, fileno, fdopen, flockfile, funlockfile };
-import std::libc::assert;
-import std::libc::limits { INT_MAX };
-import std::libc::string as cstring;    // strlen, memchr and memcpy; `as`, since std::string binds `string`
-import std::error { Error };
-import std::libc::errno { ENAMETOOLONG, EINTR };
-import std::posix::unistd;    // read, write, close, unlink and ssize_t; io's write and Fd's close hide C's, so unistd::
-import std::string { Str, Writer, WriterFunctions, NOT_FOUND };
-import std::slice { Slice };
-import std::posix::fcntl;            // fcntl, F_GETFL, F_SETFL and O_NONBLOCK, for set_nonblocking, and O_CLOEXEC
-import std::posix::poll as cpoll;    // poll and struct pollfd; `as`, since io's poll would collide with the module
-import std::libc::stdint { int64_t };
-import std::libc::stddef { offsetof };    // for PollEntry's layout checks
-import std::time;                         // Duration and MILLISECOND, for poll's timeout
 
-// Importers get these six stdio.h names, io::Error, the type of every function's last result, with its methods,
+import std::error { Error };
+import std::libc::assert;
+import std::libc::errno { EINTR, ENAMETOOLONG };
+import std::libc::io { EOF, FILE, fdopen, fileno, flockfile, funlockfile, size_t, stderr, stdin, stdout };
+import std::libc::limits { INT_MAX };
+import std::libc::stddef { offsetof };    // for PollEntry's layout checks
+import std::libc::stdint { int64_t };
+import std::libc::string as cstring;    // strlen, memchr and memcpy; `as`, since std::string binds `string`
+import std::posix::fcntl;               // fcntl, F_GETFL, F_SETFL and O_NONBLOCK, for set_nonblocking, and O_CLOEXEC
+import std::posix::poll as cpoll;       // poll and struct pollfd; `as`, since io's poll would collide with the module
+import std::posix::unistd;    // read, write, close, unlink and ssize_t; io's write and Fd's close hide C's, so unistd::
+import std::slice { Slice };
+import std::string { NOT_FOUND, Str, Writer, WriterFunctions };
+import std::time;    // Duration and MILLISECOND, for poll's timeout
+
+// Importers get six names of stdio.h, io::Error, the type of every function's last result, with its methods,
 // io::Writer, the type FileWriter's writer() returns, and io::Str, the type of text, which read_line returns.
-export { FILE, stdin, stdout, stderr, EOF, size_t, Error, Writer, Str };
+export { EOF, Error, FILE, Str, Writer, size_t, stderr, stdin, stdout };
 
 /** A stream: the same type as `FILE`, under `std::io`'s own name. */
 typedef FILE File;

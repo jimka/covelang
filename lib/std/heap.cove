@@ -24,17 +24,18 @@
  *
  * See: [the std::heap guide](https://covelang.org/std/heap/), [std::heap](https://covelang.org/api/std/heap/).
  */
-import std::libc::stddef { size_t };
+
 import std::error { Error };
-import std::mem { Allocator };
+import std::libc::stddef { size_t };
 import std::list { List };
-import std::slice { Slice, AsSlice };
+import std::mem { Allocator };
 import std::ops;
+import std::slice { AsSlice, Slice };
 import std::sort;
 
 // Importers get size_t, heap::Error, the result of push and reserve, with its methods, heap::List, which from_list
 // takes, and heap::Slice, which as_slice, iter and sort return.
-export { size_t, Error, List, Slice };
+export { Error, List, Slice, size_t };
 
 enum : size_t {
     ARITY = 4,    // children per node: a 4-ary heap measured fastest of 2, 4 and 8 (`docs/std/heap.md`)

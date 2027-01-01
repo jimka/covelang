@@ -26,17 +26,18 @@
  */
 
 // It grows through _grow(), which takes and returns values; the pushes and reserve are `inline`, a hint (spec 8.5).
-import std::libc::stddef { size_t };
+
 import std::error { Error };
-import std::mem { Allocator };
-import std::slice { Slice };
+import std::libc::assert;
+import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::libc::string;
-import std::libc::assert;
+import std::mem { Allocator };
+import std::slice { Slice };
 
 // Importers get size_t, deque::Error, the result of every growth, with its methods, and deque::Slice, the runs of
 // as_slices and make_contiguous, with its methods.
-export { size_t, Error, Slice };
+export { Error, Slice, size_t };
 
 enum : size_t {
     MIN_CAPACITY = 4,    // the first growth's capacity, a power of two, as `List`'s `MIN_CAPACITY`

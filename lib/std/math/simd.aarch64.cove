@@ -37,12 +37,13 @@
 // double's 53. double's last step is written y + y (0.5 - 0.5 x y²), which adds a small correction to y: within 1.1
 // ulp, where a third frsqrts step gave 1.94 over 4,000,000 inputs.
 import std::math::simd::portable { inverse4 };
-import std::types::vector { Vec4f, Vec4d };
-import std::types::matrix { Mat4f, Mat4d };
+import std::types::matrix { Mat4d, Mat4f };
+import std::types::vector { Vec4d, Vec4f };
+
 import c "arm_neon.h";
 
 // Importers get the vector and matrix types of the API and the portable generic inverse, as on every target.
-export { Vec4f, Vec4d, Mat4f, Mat4d, inverse4 };
+export { Mat4d, Mat4f, Vec4d, Vec4f, inverse4 };
 
 /**
  * The pairwise sums of a vector's lanes, repeated: Neon's `vpaddq_f32(v, v)`.

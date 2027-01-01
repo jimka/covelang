@@ -24,7 +24,7 @@ The public declarations of [lib/std/math/arrays/portable.cove](https://github.co
 It passes on:
 
 ```cove
-export { Vec3f, Vec4f, Vec3d, Vec4d, Mat4f, Mat4d, size_t };
+export { Mat4d, Mat4f, Vec3d, Vec3f, Vec4d, Vec4f, size_t };
 ```
 
 The names it passes on from other modules: [`Mat4d`](../../types/matrix.md#Mat4d), [`Mat4f`](../../types/matrix.md#Mat4f), [`Vec3d`](../../types/vector.md#Vec3d), [`Vec3f`](../../types/vector.md#Vec3f), [`Vec4d`](../../types/vector.md#Vec4d), [`Vec4f`](../../types/vector.md#Vec4f).
@@ -67,7 +67,7 @@ normalize_f(arrows, arrows, 1, .fast = true);    // within 4 ulp, which is 2.4e-
 assert(arrows[0].y > 0.6f - 1e-6f && arrows[0].y < 0.6f + 1e-6f);
 ```
 
-[lib/std/math/arrays/portable.cove:95](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L95)
+[lib/std/math/arrays/portable.cove:96](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L96)
 
 ## <a id="length_f"></a>`length_f`
 
@@ -107,7 +107,7 @@ for (size_t i = 0; i < 3; i++) {
 assert(around == 3 + 7 + 9);
 ```
 
-[lib/std/math/arrays/portable.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L155)
+[lib/std/math/arrays/portable.cove:156](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L156)
 
 ## <a id="normalize_d"></a>`normalize_d`
 
@@ -145,7 +145,7 @@ assert(direction[0].x > 0.6 - 1e-9 && direction[0].x < 0.6 + 1e-9);
 assert(direction[0].z > 0.8 - 1e-9 && direction[0].z < 0.8 + 1e-9);
 ```
 
-[lib/std/math/arrays/portable.cove:230](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L230)
+[lib/std/math/arrays/portable.cove:231](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L231)
 
 ## <a id="length_d"></a>`length_d`
 
@@ -179,7 +179,7 @@ length_d(legs, lengths, 2);
 assert(lengths[0] + lengths[1] == 50000001);    // a float would lose the last metre
 ```
 
-[lib/std/math/arrays/portable.cove:284](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L284)
+[lib/std/math/arrays/portable.cove:285](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L285)
 
 ## <a id="transform_f"></a>`transform_f`
 
@@ -223,7 +223,7 @@ transform_f(&m[0], &m[3], true, in, out, 1);    // the whole product: that colum
 assert(out[0].x == 2 && out[0].w == 0);
 ```
 
-[lib/std/math/arrays/portable.cove:376](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L376)
+[lib/std/math/arrays/portable.cove:377](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L377)
 
 ## <a id="transform_d"></a>`transform_d`
 
@@ -261,7 +261,7 @@ assert(points[0].x == 1 && points[1].x == 2);
 assert(points[0].y == 5 && points[1].y == 6);
 ```
 
-[lib/std/math/arrays/portable.cove:443](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L443)
+[lib/std/math/arrays/portable.cove:444](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L444)
 
 ## <a id="affine_f"></a>`affine_f`
 
@@ -300,7 +300,7 @@ assert(models[0][0].x == -2);                           // where the first one's
 assert(models[1][0].x == 3 && models[1][3].y == 20);    // column 3 holds the place
 ```
 
-[lib/std/math/arrays/portable.cove:534](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L534)
+[lib/std/math/arrays/portable.cove:535](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L535)
 
 ## <a id="affine_d"></a>`affine_d`
 
@@ -337,4 +337,4 @@ assert(model[0][2].z == -0.5);    // z is halved, then turned round
 assert(model[0][3].x == 16777217);
 ```
 
-[lib/std/math/arrays/portable.cove:579](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L579)
+[lib/std/math/arrays/portable.cove:580](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L580)

@@ -30,7 +30,7 @@ The public declarations of [lib/std/json/scan.cove](https://github.com/jimka/cov
 It passes on:
 
 ```cove
-export { Str, size_t, int32_t, int64_t, uint32_t, uint64_t };
+export { Str, int32_t, int64_t, size_t, uint32_t, uint64_t };
 ```
 
 The names it passes on from other modules: [`Str`](../string.md#Str).

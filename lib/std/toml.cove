@@ -44,23 +44,23 @@
 // loop, and only _unexpected() asks whether the text has ended.
 import std::error { Error };
 import std::fmt;
-import std::json::scan;
 import std::hash;
+import std::json::scan;
+import std::libc::math { INFINITY, NAN, isinf };
+import std::libc::string as cstring { memcmp, memcpy, memset };    // `as`, since std::string may bind `string`
 import std::map { Map };
 import std::mem { Allocator };
 import std::ops;
 import std::random;
 import std::slice { Slice };
-import std::string { Str, NOT_FOUND };
+import std::string { NOT_FOUND, Str };
 import std::text::ascii;
 import std::text::utf8;
-import std::time { DateTime, BUFFER_SIZE };
-import std::libc::math { isinf, INFINITY, NAN };
-import std::libc::string as cstring { memcmp, memcpy, memset };    // `as`, since std::string may bind `string`
-import std::types { size_t, uint8_t, int32_t, int64_t, uint32_t, uint64_t, INT64_MAX, UINT32_MAX };
+import std::time { BUFFER_SIZE, DateTime };
+import std::types { INT64_MAX, UINT32_MAX, int32_t, int64_t, size_t, uint8_t, uint32_t, uint64_t };
 
 // Importers get the types of the API.
-export { Str, Error, Allocator, DateTime, size_t, uint32_t, int64_t, uint64_t };
+export { Allocator, DateTime, Error, Str, int64_t, size_t, uint32_t, uint64_t };
 
 enum : uint32_t {
     MAX_DEPTH = 512,    // the tables and arrays inside each other, the root included: as many as std::json allows

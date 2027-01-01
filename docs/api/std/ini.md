@@ -29,7 +29,7 @@ The public declarations of [lib/std/ini.cove](https://github.com/jimka/covelang/
 It passes on:
 
 ```cove
-export { Str, Error, size_t, int64_t, uint64_t };
+export { Error, Str, int64_t, size_t, uint64_t };
 ```
 
 The names it passes on from other modules: [`Error`](error.md#Error), [`Str`](string.md#Str).

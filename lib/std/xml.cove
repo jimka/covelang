@@ -30,14 +30,14 @@ import std::error { Error };
 import std::libc::assert;
 import std::libc::string as cstring { memchr, memcmp, memcpy, memset };    // `as`, since std::string binds `string`
 import std::mem::arena { Arena };
-import std::string { Str, Builder, NOT_FOUND };
+import std::string { Builder, NOT_FOUND, Str };
 import std::text::ascii;
 import std::text::utf8 { Utf8 };
-import std::types { size_t, int32_t, uint8_t, uint32_t, uint64_t };
+import std::types { int32_t, size_t, uint8_t, uint32_t, uint64_t };
 import std::xml::scan;
 
 // Importers get the types of the API: Error, those of texts and where they are decoded, and the number types.
-export { Str, Utf8, Error, Arena, Builder, size_t, uint32_t };
+export { Arena, Builder, Error, Str, Utf8, size_t, uint32_t };
 
 enum : size_t {
     MAX_DEPTH = 256,         // the levels of elements that a `Reader` and a `Writer` take

@@ -30,7 +30,7 @@ The public declarations of [lib/std/cli.cove](https://github.com/jimka/covelang/
 It passes on:
 
 ```cove
-export { Str, Slice, Error, size_t };
+export { Error, Slice, Str, size_t };
 ```
 
 The names it passes on from other modules: [`Error`](error.md#Error), [`Slice`](slice.md#Slice), [`Str`](string.md#Str).

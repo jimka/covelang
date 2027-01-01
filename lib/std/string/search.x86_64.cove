@@ -27,11 +27,12 @@ import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::libc::string as cstring;
 import std::string::search::portable;
-import std::types::vector { Vec16u8, Vec16i8, Vec32u8, Vec32i8, Vec4u64 };
+import std::types::vector { Vec4u64, Vec16i8, Vec16u8, Vec32i8, Vec32u8 };
+
 import c "nmmintrin.h" { __m128i };
 
 // Importers get size_t, the type of every length and index here, and the portable rare_pair and memrchr.
-export { size_t, portable::rare_pair, portable::memrchr };
+export { portable::memrchr, portable::rare_pair, size_t };
 
 /**
  * The kernels `find_pair`, `rfind_pair` and `find_any` choose from, narrowest first; this file's own, not the leaf's
