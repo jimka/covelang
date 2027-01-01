@@ -103,7 +103,7 @@ $ cove run counter.cove
 - Watching: `cove run --watch` builds and restarts the program, and `cove test --watch` runs the tests, each time a source file changes ([how](docs/build/commands.md#watching)).
 - Queries: `cove query callers Point::sum` answers where a name is declared, who uses or calls it, what it calls and what implements it in a few lines, for AI agents that would otherwise grep and read files ([how](docs/build/queries.md)).
 - Formatting: `cove fmt` lays out spaces, indentation, braces and end-of-line comments by the code conventions, keeping your line breaks, and VS Code's Format Document runs it ([how](docs/build/commands.md#formatting)).
-- A standard library that costs what its C calls cost: `std::libc`, `std::types`, `std::math`, `std::io`, `std::fs`, `std::path`, `std::os`, `std::net`, `std::cli`, `std::time`, `std::random`, `std::thread`, `std::string`, `std::text` with its simdutf binding, `std::encoding`, `std::error`, `std::mem`, `std::slice`, `std::list`, `std::pool`, `std::heap`, `std::deque`, `std::hash`, `std::sort`, `std::map`, `std::set`, `std::ordered`, `std::bitset`, `std::fmt`, `std::json`, `std::csv`, `std::toml`, `std::ini`, `std::xml`, `std::protobuf`, `std::bench` and `std::test` ([why](docs/rationale/the-standard-library.md)).
+- A standard library that costs what its C calls cost: `std::libc`, `std::types`, `std::math`, `std::io`, `std::fs`, `std::path`, `std::os`, `std::net`, `std::cli`, `std::time`, `std::random`, `std::thread`, `std::string`, `std::text` with its simdutf binding, `std::encoding`, `std::error`, `std::mem`, `std::slice`, `std::list`, `std::pool`, `std::heap`, `std::deque`, `std::hash`, `std::sort`, `std::map`, `std::set`, `std::ordered`, `std::bitset`, `std::fmt`, `std::json`, `std::csv`, `std::toml`, `std::ini`, `std::xml`, `std::protobuf` with `protoc-gen-cove`, a plugin of `protoc`, `std::bench` and `std::test` ([why](docs/rationale/the-standard-library.md)).
 
 ## Documentation
 
@@ -141,7 +141,7 @@ make test                     # runs tests/run.sh on build/release/cove, reusing
 make test FRESH=1             # the same, running every check
 make test-checked             # the same on build/debug_checked/cove, under ASan and UBSan, and std's tests in every configuration
 make lint                     # checks cove's sources with clang-tidy, again only those changed since its last pass
-make PROFILE=release install  # installs /usr/local/bin/cove, cove-perf2cpuprofile, cove-mcp and the standard library; set PREFIX to change
+make PROFILE=release install  # installs /usr/local/bin/cove, cove-perf2cpuprofile, cove-mcp, protoc-gen-cove and the standard library; set PREFIX to change
 make docs                     # builds the website into build/site; the first run downloads MkDocs
 make vscode                   # writes build/cove.vsix, the VS Code extension (docs/editors.md)
 make simdutf                  # builds simdutf into build/simdutf for std::text::simdutf's tests; the first run downloads it

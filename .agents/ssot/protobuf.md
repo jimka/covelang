@@ -1,6 +1,6 @@
 # Protocol Buffers
 
-`std::protobuf`, a tier 3 format written in Cove: a schema-free pull reader and writer of the binary format, a runtime for generated messages, and `protoc-gen-cove`, a protoc plugin written in Cove. The reader and the writer are implemented, from plan `std-protobuf-wire` (2026-12-31), and the runtime, from plan `std-protobuf-messages` (2027-01-01), the first two of four; the rest is decided and not planned. The convention shared with the other parsers is in [Parsers](parsers.md). The guide is `docs/std/protobuf.md`, the reasons `docs/rationale/protobuf.md`.
+`std::protobuf`, a tier 3 format written in Cove: a schema-free pull reader and writer of the binary format, a runtime for generated messages, and `protoc-gen-cove`, a protoc plugin written in Cove. The reader and the writer are implemented, from plan `std-protobuf-wire` (2026-12-31), the runtime, from plan `std-protobuf-messages`, and the plugin, from plan `protoc-gen-cove` (both 2027-01-01), the first three of four; `import generate proto` and ProtoJSON are decided and not planned. The convention shared with the other parsers is in [Parsers](parsers.md). The guide is `docs/std/protobuf.md`, the reasons `docs/rationale/protobuf.md`.
 
 ## Decisions
 
@@ -28,6 +28,13 @@ User decisions (2027-01-01), for the plan `std-protobuf-messages`, the runtime f
 - Maps are entries in the order received, searched with `message::get`.
 - The benchmark may download protobuf 37.1's release archive and use the crate prost 0.14.6, both pinned.
 
+User decisions (2027-01-01), accepting the recommendations of the plan `protoc-gen-cove`:
+
+- A file's path stands in the file: `option optimize_for = CODE_SIZE;` chooses tables, and every other value, or none, direct code. The plugin has no parameter.
+- `set_x(nullptr)` of a message in a `oneof` makes the `oneof` unset, as `set_allocated_x(nullptr)` does in Google's C++.
+- The well-known types wait for the ProtoJSON plan. Until then they are ordinary messages, whose files a program names for protoc.
+- `make conformance` is an opt-in target. It may download protobuf's 37.1 archive, whose checksum is pinned, and through CMake Abseil and jsoncpp, pinned by tag.
+
 ## Plan choices
 
 Of plan `std-protobuf-wire`, not the user's, and open to change:
@@ -48,7 +55,7 @@ Of plan `std-protobuf-wire`, not the user's, and open to change:
 Of plan `std-protobuf-messages` (2027-01-01), the second of four, not the user's, and open to change:
 
 - The runtime is a module of its own, `std::protobuf::message`, beside the reader as `std::json::tree` is. A table row's kind is the number that `descriptor.proto` gives the type, so that ProtoJSON needs only names beside it.
-- **What a generated module promises** is the comment at the top of `lib/std/protobuf/message.cove`. `protoc-gen-cove` must keep to it, and the fixtures `tests/std/source/protobuf/{shop,old,kinds}.cove` show it: every kind of field, both paths, and messages of other files.
+- **What a generated module promises** is the comment at the top of `lib/std/protobuf/message.cove`. `protoc-gen-cove` must keep to it, and the generated fixtures `tests/std/source/protobuf/{shop,old,kinds,awkward,switch_}.cove` show it: every kind of field, both paths, and messages of other files.
 - A direct message has its table too. What is rare goes to the walk over the rows (`_read_other`), so every rule stands once. The direct path adds two functions per message and no rule.
 - `_X_read`, `_X_write` and `_X_table` are exported on both paths. A direct message calls the functions of a nested one, and a walk uses the nested one's rows. So no module knows another's path.
 - Encoding goes from the last field to the first, into the builder's free room, and moves the result once. The prototype took 20.6 µs for `items` so, and 30.0 µs when it computed all sizes first.
@@ -60,7 +67,16 @@ Of plan `std-protobuf-messages` (2027-01-01), the second of four, not the user's
 - A tag is written `N << 3 | type`, with `NU` for a field number of 2^28 or more, whose tag passes `int`.
 - std refuses a varint of more than 64 bits and a tag of more than 32, as the reader does. upb gave the same answer on all 19,000 changed messages of the benchmark's test. protobuf's C++ cuts them (the plan's prototype).
 - `Builder::truncate` asserts that its length is not past the text. Without asserts such a length is the builder's failure `OUT_OF_RANGE`, and the text stays.
-- The user's guide says that the generator is still to come. The plan of `protoc-gen-cove` takes that out, in `docs/std/protobuf.md`, the tour, From C to Cove and the release notes.
+
+Of plan `protoc-gen-cove` (2027-01-01), the third of four, not the user's, and open to change. The guide states the rules for names:
+
+- The plugin is a Cove project in `tools/`, and reads its request by the runtime, with a module that it generated from `schema.proto`, our own words for the parts of Google's descriptors that it needs. Google's files are not copied.
+- **Names are a promise.** A name depends on its own file alone, never on which files a request asks for. Only a keyword changes a module's name, not the names that a generated module imports: `message.proto` is the module `message`.
+- **What the plugin does not know is an error,** never passed over: an edition, a feature's value, a field's type, a file that the request does not describe. It looks at the features that change bytes or code. Others, such as the style of names, are protoc's own, and a feature that is newer than edition 2026 is stopped by `maximum_edition`.
+- A `double`'s or `float`'s default is written with a point, and a `float`'s with an `f`: an integer `-0` has lost its sign.
+- A carriage return in a comment becomes a blank, since Cove takes none.
+- A module's rows take a field's offset by `__builtin_offsetof`, not by the macro `offsetof`. Cove asks libclang for the type of each call of a macro with another text, which the builtin does not need: with an empty header cache, `cove check` of a module of 200 messages took 3 s of processor time instead of 51 s (2027-01-01).
+- Tests replay protoc's recorded requests, so CI needs no protoc.
 
 ## Measured
 
@@ -97,12 +113,9 @@ Generated messages, `bench/compare/source/messages_test.cove` on 2027-01-01, the
 
 - A builder that is cleared inside a message and then filled past the message's start is not found. Without that, `end_message` finds it.
 - protozero reads no groups, so the benchmark's test of damaged messages leaves them out. The recursive reader in `tests/std/source/protobuf_test.cove` covers them.
-- A null given to a `set_x` of a message in a `oneof` leaves the case at that member, and `encode` writes nothing for it. The plan of `protoc-gen-cove` decides what a null means there.
 - `encode` finds a message of 2 GiB or more only once it is written, so the builder takes that memory first.
 - `encode` copies unknown fields as they are, without counting the levels of groups in them. A message moved below another by the program can so be written deeper than 100 levels, which a reader refuses.
-- Google's conformance suite is not run. It needs a program built from its own schema, so it waits for `protoc-gen-cove`. Until then the fixtures are compared with samples that protoc 37.1 encoded, with `Reader` over every changed byte of them, and with upb.
+- An extension stays among the unknown fields, so a text in one is not checked to be UTF-8. That is the one test of Google's conformance suite for the binary format that fails, a recommended one (`tests/conformance/failures.txt`).
+- A plain field named like a C macro in capitals, such as `EOF`, is refused by `cove`, not by the plugin: a list of such names would depend on the C library.
+- A `.proto` file's comments that stand apart from every declaration, such as one at its top, are not in the module.
 - The speed is not measured on Arm hardware. The code has no target files, and std's tests run under QEMU.
-
-## Open
-
-- How a `.proto` file's path is chosen: in the file, on the `import generate` line or in the project. The plan of `protoc-gen-cove` decides it.

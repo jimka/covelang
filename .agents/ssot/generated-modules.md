@@ -16,4 +16,4 @@ User decisions (2026-12-22, [research/protobuf.md](../../research/protobuf.md), 
 
 - How a project registers a generator, and how the build checks that a generator's tool is installed, as `pkg` checks a package.
 - Incremental builds, the editor index and `cove check` on generated modules.
-- The first generator is `proto` ([protobuf.md](protobuf.md)).
+- The first generator is `proto` ([protobuf.md](protobuf.md)). Its plugin, `protoc-gen-cove`, is done: a module's name follows from its file's path, what a module needs to choose stands in the `.proto` file, and the plugin takes no parameter, so the import line needs none.

@@ -4,7 +4,7 @@ Each release publishes a container image that holds `cove` with everything it ne
 
 | Image | Holds |
 |---|---|
-| `ghcr.io/jimka/cove:<version>`, `latest` | `cove` and the standard library, the MCP server `cove-mcp` and the profile converter `cove-perf2cpuprofile` with Python 3, clang 20 and libclang 20 with clang's sanitizer runtimes, llvm-objdump, pkg-config and git, and simdutf 9.5.1's static library for `std::text::simdutf`, on Ubuntu 24.04 |
+| `ghcr.io/jimka/cove:<version>`, `latest` | `cove` and the standard library, the MCP server `cove-mcp` and the profile converter `cove-perf2cpuprofile` with Python 3, `protoc`'s plugin `protoc-gen-cove` ([Generating a module](../std/protobuf.md#generating-a-module)) without `protoc` itself, clang 20 and libclang 20 with clang's sanitizer runtimes, llvm-objdump, pkg-config and git, and simdutf 9.5.1's static library for `std::text::simdutf`, on Ubuntu 24.04 |
 
 `<version>` is the release without its `v`, such as `0.1.0`. In CI, name a version, so that a new release does not change your build; `latest` moves with each release. The image is for x86-64 only. It has no entrypoint, its working directory is `/work`, and with no command it starts `bash`. To build the project in the current directory, or to work in a shell there:
 
@@ -54,7 +54,7 @@ A program built in the image links glibc 2.39 and needs glibc 2.38 or later wher
 ldflags = ["-static"]
 ```
 
-To build the image from a clone of the repository, the last command checking that the installed `cove-mcp` and `cove-perf2cpuprofile` start and that a program built with `-fsanitize=address,undefined` links and runs, then running the test suite against the installed `cove` as an unprivileged user, as CI does, without the website check:
+To build the image from a clone of the repository, the last command checking that the installed `cove-mcp`, `cove-perf2cpuprofile` and `protoc-gen-cove` start and that a program built with `-fsanitize=address,undefined` links and runs, then running the test suite against the installed `cove` as an unprivileged user, as CI does, without the website check:
 
 ```sh
 docker build -t cove .              # cove with clang 20
