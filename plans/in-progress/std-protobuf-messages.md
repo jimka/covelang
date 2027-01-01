@@ -928,3 +928,29 @@ Write all prose by [WRITING.md](../WRITING.md).
     Both paths were compared with each other and with protobuf C++ on random messages of its proto2 and proto3 test schemas, on `items`, the tile and the descriptions, each changed in one or two bytes or cut short, some 70,000 texts. The paths never differed in a value, an encoded byte, an error or a place. What both they and C++ accepted always gave the same message again. Under 1% of the texts were refused by both paths and accepted by C++. In the same test of the earlier prototype with tables alone, each of those had a varint of more than 64 bits, or a tag of more than 32, which C++ cuts and std refuses; here they were not sorted again. Required fields were tested on the tile, and on messages that lack some. About 4,000 texts also ran under ASan and UBSan without a report.
     Builders of every capacity gave the same bytes or the same failure on both paths, also for an `Order` whose `Line` has the other path.
     If the prototype still exists, it is in `/tmp/claude-1000/s/748794610763/scratchpad/plan-protobuf-messages/rev2`: `w/source/message.cove`, the generator `gen3.py`, and the example in `ex/`. The plan does not depend on it.
+
+---
+
+## Implementation Notes
+
+- **The targets hold on eleven rows of twelve. The user accepted the twelfth on 2027-01-01.** Direct code takes 0.41 to 0.54 of the time of the faster of upb and prost on five of its six rows, and tables 0.50 to 0.75 of upb's on all six. Encoding one item takes direct code 12.6 ns and prost 13.2, 0.95 where 0.8 was wanted, and between 0.91 and 0.95 in each of seven runs. In the plan's prototype prost took 22 ns for its message of 43 bytes.
+- **`docs/performance/results.md` is unchanged.** The full `make bench-compare` and the full `make test` are the coordinator's, as this run's rules say.
+- **The size.** `lib/` grows by 1,157 lines of code net, of 1,500 allowed, and 2,778 in all, of 3,400 allowed. Nothing under `src/` changes.
+- **The module is the prototype, rewritten to the conventions,** with these differences:
+    - An array's capacity is judged by its pointer, not its length. An entry of a map of a closed enum that is taken out again leaves an array that may be empty, and by its length each such entry would take new room. With many of them, the prototype needed time and memory that grew with their square.
+    - `_read_long_tag` refuses a tag of 32 set bits, which the prototype compared with the row that ends the table.
+    - A required message or group has no bit in `_has`, since its pointer tells.
+    - A map's value has `_REQUIRED` in its row when its message type has required fields of its own, which is a promise of the generated code.
+- **`Builder::truncate`** has the plan's `assert`. Without asserts, a length past the text is the builder's failure `OUT_OF_RANGE`.
+- **A field number of 2^28 or more** is written `536870911U << 3`. Without the `U`, the shift passes `int`, as UBSan found.
+- **`utf8::is_valid`** has no `#pragma clang loop unroll(disable)`. With it, writing `twitter.json` as JSON took 4% more time or worse, above the 3% allowed. Without it, the best times of 9 and 7 rounds lie between 3.6% less and 1.9% more than before, and two copies of the old code differ by as much.
+- **The enumerators for generated code** start with `_`, as `docs/std/README.md` asks of an internal enum's. The plan listed them without it.
+- **The benchmark.** upb is timed with texts as views and without its check for required fields, which std makes. The test of damaged messages turns the check on, and upb and std agree on every one, so no exception was needed for long varints.
+- **The fixtures** were written by a generator kept outside the repository. `protoc-gen-cove` replaces them. Each of 25 faults put into the module on purpose made one of its tests fail.
+- **The audit** found three things that blocked, in its first round:
+    - On the table path, an entry of a map of messages went to the unknown fields when a closed enum anywhere in its message had no name. The rule is now that an entry is taken out only when its own value is a closed enum, which its table says. `d.unnamed` has one reader, `read_by_row`, and such an entry holds no message that could set it. `Old` has a map of messages with closed enums for it, and the case `a closed enum without a name in a message in a map` failed before.
+    - `Builder::truncate` was silent without asserts. `giving_up_the_text_after_more_than_there_is_is_an_error` failed before.
+    - The enumerators had no `_`, as said above.
+- **A tag with the number 0 and wire type 4 in a group** gives `INVALID_SYNTAX`, as `Reader` does, and not `MISMATCHED_TAG`. The case `a tag of 0 and wire type 4 in a group` failed before.
+- **An unknown group's levels** count with those of the messages around it, so that `decode` and `Reader` draw the same line. The plan counted them from the group's own start, and a message that `Reader` refuses was read. `unknown_groups_count_as_levels` failed before.
+- **Not done by hand:** the hover on `order.` in VS Code.
