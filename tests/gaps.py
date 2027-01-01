@@ -27,6 +27,7 @@ import difflib
 import os
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -147,7 +148,11 @@ def check_area(cove, path, write):
     failed = []
 
     with tempfile.TemporaryDirectory() as tools:
-        os.symlink(os.path.realpath(cove), os.path.join(tools, "cove"))
+        # No gap is about the doc comments its case leaves out, which cove check warns about.
+        wrapper = pathlib.Path(tools, "cove")
+        wrapper.write_text('#!/bin/bash\n[ "$1" != check ] || set -- check --no-warn-missing-docs "${@:2}"\n'
+                           f'exec {shlex.quote(os.path.realpath(cove))} "$@"\n')
+        wrapper.chmod(0o755)
         env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "LC_ALL": "C", "ROOT": str(ROOT)}
 
         for case in cases:

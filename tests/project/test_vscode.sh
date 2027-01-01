@@ -55,6 +55,8 @@ const load = Module._load;
 const warnings = [];
 let covePath = process.env.COVE; // the setting cove.path
 let checkOnSave = true; // the setting cove.checkOnSave
+let warnMissingDocs = true; // the setting cove.warnMissingDocs
+const configurers = []; // every settings' change handler
 let participantsTimeout = 60000; // the setting files.participants.timeout
 let saved = null; // the save handler check.js registers
 let changes = null; // the change handler check.js registers
@@ -213,12 +215,12 @@ const vscode = {
     },
     workspace: {
         isTrusted: true,
-        getConfiguration: () => ({ get: key => ({ checkOnSave, path: covePath,
+        getConfiguration: () => ({ get: key => ({ checkOnSave, warnMissingDocs, path: covePath,
             'participants.timeout': participantsTimeout })[key] }),
         onDidSaveTextDocument: handler => { saved = handler; },
         onDidChangeTextDocument: handler => { changes = handler; },
         onDidOpenTextDocument() {},
-        onDidChangeConfiguration: handler => { configured = handler; },
+        onDidChangeConfiguration: handler => { configured = handler; configurers.push(handler); },
         onDidCloseTextDocument: handler => { closed = handler; },
         onDidGrantWorkspaceTrust() {},
         onWillRenameFiles: handler => { willRename = handler; },
@@ -485,7 +487,7 @@ const early = (async () => {
     const margin = 200; // past the timer, which Node fires a few ms late at most, without slowing the test much
     const typing = `${process.cwd()}/typing`;
     fs.mkdirSync(`${typing}/source`, { recursive: true });
-    fs.writeFileSync(`${typing}/cove.project`, '[project]\nname = "typing"\n');
+    fs.writeFileSync(`${typing}/cove.project`, '[project]\nname = "typing"\n\n[build]\nwarn_missing_docs = false\n');
     fs.writeFileSync(`${typing}/source/main.cove`, 'int main() {\n    return 0;\n}\n');
     const typed = `${typing}/source/main.cove`;
     const buffer = 'int main() {\n    int n = 0;\n\n    return "\u00e9\u00e9"[n] +;\n}\n';
@@ -521,6 +523,29 @@ const early = (async () => {
     await checked;
     await pause(CHECK_DELAY_MS);
     assert.strictEqual(spawned.length, count + 2);
+
+    // A file checked alone warns at a function without a doc comment, with the fix, unless cove.warnMissingDocs is off,
+    // whose change checks the open ones again; a project's check never gets the option.
+    const single = `${typing}/single.cove`;
+    fs.writeFileSync(single, 'int two() {\n    return 2;\n}\n\nint main() {\n    return two() - 2;\n}\n');
+    const [alone, reconfigure] = [document(single, fs.readFileSync(single, 'utf8')), configurers.at(-1)];
+    vscode.workspace.textDocuments = [dirty, alone];
+    await checkNow(checkTarget(single));
+    assert.strictEqual(spawned.at(-1), 'check --index single.cove --unsaved');
+    assert.deepStrictEqual(shown.get(single).map(d => [d.message, d.severity, d.fixes.map(fix => fix.title)]),
+        [["'two' has no doc comment (warn_missing_docs)", 1, ['Add a doc comment']]]);
+    warnMissingDocs = false;
+    count = spawned.length;
+    reconfigure({ affectsConfiguration: name => name === 'cove.path' });
+    assert.strictEqual(spawned.length, count);
+    reconfigure({ affectsConfiguration: name => name === 'cove.warnMissingDocs' });
+    await checked;
+    assert.deepStrictEqual(spawned.slice(count), ['check --no-warn-missing-docs --index single.cove --unsaved']);
+    assert.ok(!shown.has(single));
+    await checkNow(checkTarget(typed));
+    assert.strictEqual(spawned.at(-1), 'check --index --unsaved');
+    warnMissingDocs = true;
+    vscode.workspace.textDocuments = [dirty];
 
     // checkNow's promise resolves once the check's index has reached the store.
     index.outdate(typed);
@@ -2769,8 +2794,8 @@ int main() {
 }
 `;
 fs.writeFileSync(itemsFile, itemsText);
-const typesRun = childProcess.spawnSync(process.env.COVE, ['check', '--index'], { maxBuffer: indexBytes,
-    cwd: itemsProject });
+const typesRun = childProcess.spawnSync(process.env.COVE, ['check', '--index', '--no-warn-missing-docs'],
+    { maxBuffer: indexBytes, cwd: itemsProject });
 assert.strictEqual(typesRun.stderr.toString(), '');
 itemsIndex = typesRun.stdout.toString();
 itemsStore.update(checkTarget(itemsFile), itemsIndex);
@@ -3468,7 +3493,7 @@ const libcImports = ['libc', ...Object.keys(posixHeaders).map(name => `posix::${
 // A probe's index, checked with `flags`, with its text and its diagnostics, once its check reports no diagnostic but
 // those `expected` matches, so that a probe that cove cannot read in full fails here instead of dropping what it checks.
 const probeIndex = (expected, flags = []) => {
-    const run = childProcess.spawnSync(process.env.COVE, ['check', '--index', ...flags],
+    const run = childProcess.spawnSync(process.env.COVE, ['check', '--index', '--no-warn-missing-docs', ...flags],
         { maxBuffer: indexBytes, cwd: libcProbe });
     assert.deepStrictEqual(run.stderr.toString().split('\n').filter(line => /^\S/.test(line) &&
         !expected?.test(line)), []);

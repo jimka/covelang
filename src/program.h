@@ -537,6 +537,9 @@ struct Program : BuildSettings {
     /** Warn at each unused import, entry or `*` of source-root modules (warn_unused_imports); set by the driver. */
     bool warn_unused_imports = false;
 
+    /** Warn at each function of source-root modules without a doc comment (warn_missing_docs); set for a check. */
+    bool warn_missing_docs = false;
+
     /**
      * The components the modules of `component` import, other than itself, each once, in the order the modules and
      * their imports come: whose types headers its own includes (spec 2.4).

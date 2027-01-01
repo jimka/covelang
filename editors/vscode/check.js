@@ -163,6 +163,9 @@ function registerCheckOnSave(context, index) {
     context.subscriptions.push(collection, vscode.workspace.onDidSaveTextDocument(checkDocument), { dispose: stopAll },
         vscode.workspace.onDidChangeTextDocument(onChange), vscode.workspace.onDidOpenTextDocument(onOpen),
         vscode.workspace.onDidCloseTextDocument(onClose),
+        vscode.workspace.onDidChangeConfiguration(event => event.affectsConfiguration('cove.warnMissingDocs') &&
+            vscode.workspace.textDocuments.filter(enabled).map(d => checkTarget(d.uri.fsPath))
+                .filter(target => target.key !== target.cwd).forEach(run)),
         index.onDidChange(() => vscode.workspace.textDocuments.forEach(onOpen)),
         vscode.workspace.onDidGrantWorkspaceTrust(() => vscode.workspace.textDocuments.forEach(onOpen)));
     vscode.workspace.textDocuments.forEach(onOpen);
@@ -262,7 +265,10 @@ function runCheck(target, collection, checks, reports, index) {
     const check = checks.get(target.key) ?? { child: null };
     const report = reports.get(keyOf(target)) ?? { found: new Map(), failure: null, sent: null };
     const cove = vscode.workspace.getConfiguration('cove').get('path');
-    const run = checkWith(target, new Map());
+    // A project says it in cove.project, which a file checked alone has none of.
+    const quiet = target.key !== target.cwd && !vscode.workspace.getConfiguration('cove').get('warnMissingDocs');
+    const args = quiet ? ['check', '--no-warn-missing-docs', ...target.args.slice(1)] : target.args;
+    const run = checkWith({ ...target, args }, new Map());
 
     check.child?.kill();
     check.child = run.child;

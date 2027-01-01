@@ -10,6 +10,9 @@ source "$(dirname "$0")/lib.sh"
 # The header cache of this script's runs alone, as the checks of a run write the run's at once.
 export XDG_CACHE_HOME=$PWD/xdg
 
+# Its programs have no doc comments, whose warnings test_missing_docs.sh checks.
+printf '\n[build]\nwarn_missing_docs = false\n' >>cove.project
+
 # outputs: each file under build/ with its time.
 outputs() {
     stamps build

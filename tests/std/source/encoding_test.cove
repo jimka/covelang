@@ -378,16 +378,19 @@ static Str escape_of(Slice<char> out, char c, UrlPart part) {
 // another buffer and in place, and nothing past the least room is written.
 struct Sample { Str data; char text[TEXT_MAX + BEYOND]; char back[TEXT_MAX + BEYOND]; }
 
+/** Fills both buffers of `s` with `FILL`. */
 static void clear(Sample *s) {
     memset(s.text, FILL, sizeof(s.text));
     memset(s.back, FILL, sizeof(s.back));
 }
 
+/** Checks that `what` gave the sample's bytes back as the `n` bytes at `data`, without an error `e`. */
 static void check_back(Sample *s, size_t n, Error e, const char *what, const char *data) {
     test::checkf(!e.failed() && (Str){ data, n } == s.data, "%s of %zu bytes came back as %zu, %s", what, s.data.len, n,
                  e.message());
 }
 
+/** Checks the sample as hexadecimal, there and back. */
 static void hex_round_trip(Sample *s, bool upper) {
     clear(s);
     size_t len = encoding::to_hex(s.data, s.text, upper);
@@ -402,6 +405,7 @@ static void hex_round_trip(Sample *s, bool upper) {
     check_back(s, n, e, "from_hex in place", s.text);
 }
 
+/** Checks the sample as base64 of `alphabet`, there and back. */
 static void base64_round_trip(Sample *s, Base64 alphabet) {
     clear(s);
     size_t len = encoding::to_base64(s.data, s.text, alphabet);
@@ -417,6 +421,7 @@ static void base64_round_trip(Sample *s, Base64 alphabet) {
     check_back(s, n, e, "from_base64 in place", s.text);
 }
 
+/** Checks the sample as URL text for `part`, there and back. */
 static void url_round_trip(Sample *s, UrlPart part) {
     clear(s);
     size_t len = encoding::to_url(s.data, s.text, part);
@@ -504,37 +509,37 @@ static void url_round_trip(Sample *s, UrlPart part) {
 
 [[test]] void to_hex_of_a_short_buffer_names_the_line() {
     char out[3];
-    test::expect_abort("encoding_test.cove:508: the buffer has length 3 and needs at least 4");
+    test::expect_abort("encoding_test.cove:513: the buffer has length 3 and needs at least 4");
     (void)encoding::to_hex("ab", out);
 }
 
 [[test]] void from_hex_of_a_short_buffer_names_the_line() {
     char out[1];
-    test::expect_abort("encoding_test.cove:514: the buffer has length 1 and needs at least 2");
+    test::expect_abort("encoding_test.cove:519: the buffer has length 1 and needs at least 2");
     (void)encoding::from_hex("zzzz", out);    // before the text is judged
 }
 
 [[test]] void to_base64_of_a_short_buffer_names_the_line() {
     char out[3];
-    test::expect_abort("encoding_test.cove:520: the buffer has length 3 and needs at least 4");
+    test::expect_abort("encoding_test.cove:525: the buffer has length 3 and needs at least 4");
     (void)encoding::to_base64("a", out, BASE64);
 }
 
 [[test]] void from_base64_of_a_short_buffer_names_the_line() {
     char out[2];
-    test::expect_abort("encoding_test.cove:526: the buffer has length 2 and needs at least 3");
+    test::expect_abort("encoding_test.cove:531: the buffer has length 2 and needs at least 3");
     (void)encoding::from_base64("YWJj", out, BASE64);
 }
 
 [[test]] void to_url_of_a_short_buffer_names_the_line() {
     char out[4];
-    test::expect_abort("encoding_test.cove:532: the buffer has length 4 and needs at least 5");
+    test::expect_abort("encoding_test.cove:537: the buffer has length 4 and needs at least 5");
     (void)encoding::to_url("a b", out, URL_COMPONENT);
 }
 
 [[test]] void from_url_of_a_short_buffer_names_the_line() {
     char out[4];
-    test::expect_abort("encoding_test.cove:538: the buffer has length 4 and needs at least 5");
+    test::expect_abort("encoding_test.cove:543: the buffer has length 4 and needs at least 5");
     (void)encoding::from_url("a%20b", out, URL_COMPONENT);
 }
 
@@ -545,49 +550,49 @@ static void url_round_trip(Sample *s, UrlPart part) {
 
 [[test]] void to_hex_refuses_to_work_in_place() {
     char buffer[8] = "ab";
-    test::expect_abort("encoding_test.cove:549: the buffer overlaps the input");
+    test::expect_abort("encoding_test.cove:554: the buffer overlaps the input");
     (void)encoding::to_hex(text_of(buffer, 2), buffer);
 }
 
 [[test]] void to_base64_refuses_to_work_in_place() {
     char buffer[8] = "ab";
-    test::expect_abort("encoding_test.cove:555: the buffer overlaps the input");
+    test::expect_abort("encoding_test.cove:560: the buffer overlaps the input");
     (void)encoding::to_base64(text_of(buffer, 2), buffer, BASE64);
 }
 
 [[test]] void to_url_refuses_to_work_in_place() {
     char buffer[8] = "ab";
-    test::expect_abort("encoding_test.cove:561: the buffer overlaps the input");
+    test::expect_abort("encoding_test.cove:566: the buffer overlaps the input");
     (void)encoding::to_url(text_of(buffer, 2), buffer, URL_PATH);
 }
 
 [[test]] void to_url_refuses_a_buffer_its_escapes_would_outgrow() {
     char buffer[32] = " aaaaaaaa";    // the escape would land in text not yet read, and be escaped again
-    test::expect_abort("encoding_test.cove:567: the buffer overlaps the input");
+    test::expect_abort("encoding_test.cove:572: the buffer overlaps the input");
     (void)encoding::to_url(text_of(buffer, 9), buffer[1:12], URL_COMPONENT);
 }
 
 [[test]] void from_hex_refuses_a_shifted_buffer() {
     char buffer[8] = "6162";
-    test::expect_abort("encoding_test.cove:573: the buffer overlaps the input but does not start with it");
+    test::expect_abort("encoding_test.cove:578: the buffer overlaps the input but does not start with it");
     (void)encoding::from_hex(text_of(buffer, 4), buffer[1:]);
 }
 
 [[test]] void from_base64_refuses_a_shifted_buffer() {
     char buffer[8] = "YWJj";
-    test::expect_abort("encoding_test.cove:579: the buffer overlaps the input but does not start with it");
+    test::expect_abort("encoding_test.cove:584: the buffer overlaps the input but does not start with it");
     (void)encoding::from_base64(text_of(buffer, 4), buffer[1:], BASE64);
 }
 
 [[test]] void from_base64_refuses_a_buffer_over_the_padding() {
     char buffer[16] = "YWJjZA==";    // digits written over the `=` would count as text
-    test::expect_abort("encoding_test.cove:585: the buffer overlaps the input but does not start with it");
+    test::expect_abort("encoding_test.cove:590: the buffer overlaps the input but does not start with it");
     (void)encoding::from_base64(text_of(buffer, 8), buffer[5:9], BASE64);
 }
 
 [[test]] void from_url_refuses_a_shifted_buffer() {
     char buffer[8] = "abcd";
-    test::expect_abort("encoding_test.cove:591: the buffer overlaps the input but does not start with it");
+    test::expect_abort("encoding_test.cove:596: the buffer overlaps the input but does not start with it");
     (void)encoding::from_url(text_of(buffer, 4), buffer[1:], URL_PATH);
 }
 

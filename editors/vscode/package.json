@@ -69,6 +69,12 @@
           "type": "boolean",
           "default": true,
           "description": "Run `cove check --index` on the text of the open .cove files 300 ms after an edit, when one is saved, and when one is opened while its project has no index, and show its errors and warnings; navigation, completion and semantic colours use its index."
+        },
+        "cove.warnMissingDocs": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Warn at each function without a doc comment in a file checked alone, outside a project. In a project, `warn_missing_docs = false` in cove.project turns the warnings off."
         }
       }
     }

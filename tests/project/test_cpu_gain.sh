@@ -110,7 +110,7 @@ fails "error: 'half': the \"avx2\" copy uses no instruction" "$COVE" build --rel
 
 # 6. Debug builds and `cove check` check nothing and keep no copy; a release build keeps each of the ten copies.
 [ -z "$(gains "$COVE" build)" ]
-[ -z "$(gains "$COVE" check)" ]
+[ -z "$(gains "$COVE" check --no-warn-missing-docs)" ]
 [ "$(grep -c 'gnu::used' build/debug/c/geo.c || true)" -eq 0 ]
 [ "$(grep -c 'gnu::used' build/release/c/geo.c)" -eq 10 ]
 

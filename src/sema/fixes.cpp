@@ -662,8 +662,18 @@ std::string doc_comment_layout(const Module &module, const Decl *decl, const std
     return text + indent + " */\n";
 }
 
-/** Write the `rewrite` line that adds a doc comment without its texts to `group`, at its name, unless it has one. */
-void write_doc_rewrite(const Module &module, const DeclGroup &group, std::ostream &out) {
+/** A declaration without a doc comment (missing_doc). */
+struct MissingDoc {
+    const Ident *name;
+    bool warned;              // a function, a method or a trait's function, but the program's `main`
+    std::vector<Edit> edits;  // add the comment without its texts; none where it has no layout or no line of its own
+};
+
+/** The title of the edits that add a doc comment, as a fix and as a rewrite. */
+constexpr const char *ADD_DOC_COMMENT = "Add a doc comment";
+
+/** What `group` declares, if it has a name, no doc comment and no mark of a test, whose name says what it tests. */
+std::optional<MissingDoc> missing_doc(const Module &module, const DeclGroup &group) {
     const Decl *decl = group.decl;
     const TagDecl *tag = group.defined_tag();
     const Ident *name = decl != nullptr                        ? &decl->name
@@ -671,31 +681,61 @@ void write_doc_rewrite(const Module &module, const DeclGroup &group, std::ostrea
                         : tag != nullptr && tag->has_name()    ? &tag->name.segments.back()
                                                                : nullptr;
 
-    // A test's name says what it tests.
     if (name == nullptr || find_attribute(group.attrs, "test") || find_attribute(group.attrs, "bench")) {
-        return;
+        return std::nullopt;
     }
 
     const Loc &signature_end = decl != nullptr          ? decl->signature_end
                                : group.trait != nullptr ? group.trait->signature_end
                                                         : tag->signature_end;
+
+    if (doc_comment(module.comments, group.loc.line(), signature_end.line()).line != 0) {
+        return std::nullopt;
+    }
+
+    bool function = decl != nullptr && decl->is_function() && (group.storage & STORAGE_TYPEDEF) == 0;
+    MissingDoc missing{.name = name, .warned = function, .edits = {}};
     uint32_t start = module.file->line_starts[group.loc.line() - 1];
     std::string indent = module.file->text.substr(start, group.loc.offset - start);
 
-    if (indent.find_first_not_of(" \t") != std::string::npos ||
-        doc_comment(module.comments, group.loc.line(), signature_end.line()).line != 0) {
-        return;
+    if (indent.find_first_not_of(" \t") == std::string::npos) {
+        const std::vector<TypeParam> &type_params = decl != nullptr          ? decl->type_params
+                                                    : group.trait != nullptr ? group.trait->type_params
+                                                                             : tag->type_params;
+        std::string text = doc_comment_layout(module, decl, type_params, indent);
+
+        if (!text.empty()) {
+            missing.edits.push_back({.at = loc_at(*module.file, start), .text = text});
+        }
     }
 
-    const std::vector<TypeParam> &type_params = decl != nullptr          ? decl->type_params
-                                                : group.trait != nullptr ? group.trait->type_params
-                                                                         : tag->type_params;
-    std::string text = doc_comment_layout(module, decl, type_params, indent);
+    return missing;
+}
 
-    if (!text.empty()) {
-        write_rewrite(name->loc.offset, end_of(*name), "Add a doc comment",
-                      {{.at = loc_at(*module.file, start), .text = text}}, out);
+/** The items of `module` and the functions of its traits and inherent impls that lack a doc comment, in file order. */
+std::vector<MissingDoc> missing_docs(const Module &module) {
+    std::vector<MissingDoc> found;
+    auto add = [&](const DeclGroup *group, bool is_item) {
+        if (std::optional<MissingDoc> missing = missing_doc(module, *group)) {
+            // `main` does what the program does; a method of that name is like any other.
+            missing->warned = missing->warned && !(is_item && missing->name->name == "main");
+            found.push_back(std::move(*missing));
+        }
+    };
+
+    for (const DeclGroup *item : module.ast.items) {
+        add(item, true);
+        // A trait impl's function has the trait's doc comment.
+        bool inherent = item->impl != nullptr && !item->impl->is_trait_impl();
+
+        for (const DeclGroup *function : inherent                 ? item->impl->items
+                                         : item->trait != nullptr ? item->trait->items
+                                                                  : std::vector<DeclGroup *>{}) {
+            add(function, false);
+        }
     }
+
+    return found;
 }
 
 } // namespace
@@ -1068,20 +1108,31 @@ void offer_impl(const Program &program, const Module &module, const Loc &loc, co
     }
 }
 
+void warn_missing_docs(const Program &program) {
+    for (const auto &module : program.modules) {
+        for (const MissingDoc &missing : module->in_source_root ? missing_docs(*module) : std::vector<MissingDoc>{}) {
+            if (!missing.warned) {
+                continue;
+            }
+
+            warning(missing.name->loc, "'" + missing.name->name + "' has no doc comment (warn_missing_docs)");
+
+            if (!missing.edits.empty()) {
+                offer(*module, ADD_DOC_COMMENT, missing.edits);
+            }
+        }
+    }
+}
+
 void write_rewrites(const Program &program, const Module &module, std::ostream &out) {
     if (!module.in_source_root) {
         return;
     }
 
-    for (const DeclGroup *item : module.ast.items) {
-        write_doc_rewrite(module, *item, out);
-        // A trait impl's function has the trait's doc comment.
-        bool inherent = item->impl != nullptr && !item->impl->is_trait_impl();
-
-        for (const DeclGroup *function : inherent                 ? item->impl->items
-                                         : item->trait != nullptr ? item->trait->items
-                                                                  : std::vector<DeclGroup *>{}) {
-            write_doc_rewrite(module, *function, out);
+    for (const MissingDoc &missing : missing_docs(module)) {
+        // A warning offers the edits itself (warn_missing_docs).
+        if (!missing.edits.empty() && !(missing.warned && program.warn_missing_docs)) {
+            write_rewrite(missing.name->loc.offset, end_of(*missing.name), ADD_DOC_COMMENT, missing.edits, out);
         }
     }
 

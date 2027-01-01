@@ -49,10 +49,11 @@ prints() {
 }
 
 # index_rows ARGS...: the rows of the index that `cove check ARGS` prints, each with its places in full and its tabs as
-# `|` (tools/docs/cove_index.py), with cove's status.
+# `|` (tools/docs/cove_index.py), with cove's status. Without the warnings at functions without a doc comment, so each has
+# its `rewrite` line.
 index_rows() {
     local printed status=0
-    printed=$("$COVE" check "$@") || status=$?
+    printed=$("$COVE" check --no-warn-missing-docs "$@") || status=$?
     [ -z "$printed" ] || python3 -B "$(dirname "${BASH_SOURCE[0]}")/../../tools/docs/cove_index.py" <<<"$printed" | tr '\t' '|'
 
     return "$status"
