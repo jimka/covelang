@@ -41,7 +41,7 @@ The compiler runs in stages, each described in detail on a page of `architecture
 7. **[Driver](architecture/7-driver.md)** (`src/main.cpp`, `src/project/`): the command line, `cove.project` and its profiles, `cove run` on files and scripts, `cove check`, its `--index` and `--extract`, `cove query`, `cove fmt`, and `--watch`.
 8. **[Tests](architecture/8-tests.md)** (`src/sema/tests.cpp`, `src/project/test_runner.cpp`, `src/backend/mocks.cpp`): `cove test`, mocks and benchmarks.
 9. **[Editor support](architecture/9-editor-support.md)** (`editors/vscode/`, `tools/vscode/`): the VS Code extension, fed by `cove check --index` and `--extract`.
-10. **[Formatter](architecture/10-formatter.md)** (`src/format/`): `cove fmt`, which keeps line breaks and lays out the whitespace between tokens by the roles the parser marks on them (`Module::token_marks`), adding braces to one-statement bodies.
+10. **[Formatter](architecture/10-formatter.md)** (`src/format/`): `cove fmt`, which puts each item on a line of its own, adds the conventions' blank lines and lays out the whitespace between tokens by the roles the parser marks on them (`Module::token_marks`), adding braces to one-statement bodies.
 
 The scaffold's known gaps, limits the implementation accepts that the spec does not decide, are in the area files of [.agents/ssot/](.agents/ssot/README.md), beside the decisions; read the ones of the area you change, and record a new one there in the same change. A gap that a program can show names its case in `tests/gaps/`, which `make test` runs, so closing a gap fails its case: remove both, and test the right behaviour ([tests/CLAUDE.md](tests/CLAUDE.md), Known gaps).
 

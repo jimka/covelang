@@ -14,4 +14,4 @@ How the Cove compiler works, stage by stage, with the functions and fields each 
 7. [Driver](architecture/7-driver.md) (`src/main.cpp`, `src/project/`): the command line, the projects and the order of the stages. The page also covers `--watch`, `cove check` with its `--extract` and `--index`, `cove query` and `cove-mcp`.
 8. [Tests](architecture/8-tests.md) (`src/sema/tests.cpp`, `src/project/test_runner.cpp`, `src/backend/mocks.cpp`): `cove test`, from the marks it finds to the verdict of each test, with mocks and benchmarks.
 9. [Editor support](architecture/9-editor-support.md) (`editors/vscode/`, `tools/vscode/`, `tools/docs/gen_api.py`): the VS Code extension, file by file, and the generator of the API reference, which reads the same index.
-10. [Formatter](architecture/10-formatter.md) (`src/format/`): `cove fmt`, which keeps line breaks and lays out the whitespace between tokens.
+10. [Formatter](architecture/10-formatter.md) (`src/format/`): `cove fmt`, which puts each item on a line of its own, adds blank lines and lays out the whitespace between tokens.
