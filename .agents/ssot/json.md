@@ -37,7 +37,7 @@ Not the user's, and open to change:
 - `finish()` with nothing written is a wrong order too, since an empty text is no JSON.
 - After a refused call, or a level past `MAX_DEPTH`, or a `finish()` too early, the writer refuses every call, also when the program clears the builder. The asserts then stay quiet.
 - Duplicate keys: up to 8 keys are compared with each other, up to 64 go into a table on the stack by a quick hash, and more into an allocated table by SipHash with a random key.
-- A text that is given to the writer may lie in its builder's memory only while the builder need not grow. An `assert` checks it, since the length is measured before the bytes are written. `append_to` follows `Builder::append`'s rule.
+- A text that is given to the writer may not lie in its builder's memory ([Parsers](parsers.md)), also when the builder need not grow: allowing it there would make a call right or wrong by the room left. `append_to` follows `Builder::append`'s rule.
 - A text of ASCII passes the UTF-8 check without a call: `utf8::is_valid` tests it 8 bytes at a time in place. The test was `std::json`'s own, and `std::protobuf` shares it (plan `std-protobuf-wire`, 2026-12-31).
 - The search for the end of plain text in a string is `std::text::stop` and `std::text::scan`, shared with `std::xml` (plan `std-xml`, 2026-12-31): an SSE2 file for x86-64 and portable code for the rest. AVX2 gained nothing. The marks of 64 bytes that `skip_unchecked()` uses are `std::text::marks`, shared with `std::csv` (plan `std-csv`, 2026-12-31).
 
