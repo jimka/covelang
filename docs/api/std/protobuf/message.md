@@ -69,7 +69,7 @@ Fields:
 - [`K key`](#Entry.key): 0, false or empty when the entry left it out
 - [`V value`](#Entry.value): the same
 
-[lib/std/protobuf/message.cove:153](https://github.com/jimka/covelang/blob/main/lib/std/protobuf/message.cove#L153)
+[lib/std/protobuf/message.cove:154](https://github.com/jimka/covelang/blob/main/lib/std/protobuf/message.cove#L154)
 
 ### <a id="Entry.key"></a>`Entry.key`
 
@@ -79,7 +79,7 @@ K key
 
 0, false or empty when the entry left it out
 
-[lib/std/protobuf/message.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/protobuf/message.cove#L155)
+[lib/std/protobuf/message.cove:156](https://github.com/jimka/covelang/blob/main/lib/std/protobuf/message.cove#L156)
 
 ### <a id="Entry.value"></a>`Entry.value`
 
@@ -89,7 +89,7 @@ V value
 
 the same
 
-[lib/std/protobuf/message.cove:156](https://github.com/jimka/covelang/blob/main/lib/std/protobuf/message.cove#L156)
+[lib/std/protobuf/message.cove:157](https://github.com/jimka/covelang/blob/main/lib/std/protobuf/message.cove#L157)
 
 ## <a id="get"></a>`get`
 
@@ -133,4 +133,4 @@ assert(*pears == 4);    // the last entry's
 assert(plums == nullptr);
 ```
 
-[lib/std/protobuf/message.cove:192](https://github.com/jimka/covelang/blob/main/lib/std/protobuf/message.cove#L192)
+[lib/std/protobuf/message.cove:193](https://github.com/jimka/covelang/blob/main/lib/std/protobuf/message.cove#L193)

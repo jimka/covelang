@@ -5,9 +5,10 @@
 // std::xml's API (docs/std/xml.md): Reader, by its steps and by its helpers, and Writer. The texts are copied into
 // blocks of their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
 import std::error {
-    Error, DUPLICATE_KEY, INVALID_ENCODING, INVALID_ESCAPE, INVALID_SYNTAX, OUT_OF_MEMORY, STD, TOO_DEEP,
-    TOO_MANY, UNEXPECTED_END, WRONG_TYPE
+    Error, DUPLICATE_KEY, INVALID_ENCODING, INVALID_ESCAPE, INVALID_SYNTAX, OUT_OF_MEMORY, STD, TOO_DEEP, TOO_MANY,
+    UNEXPECTED_END, WRONG_TYPE, ERRNO,
 };
+import std::libc::errno { EINVAL };
 import std::fmt;
 import std::fs;
 import std::io;
@@ -925,6 +926,73 @@ static void check_mistake(size_t which) {
 
 [[test]] void finishing_without_a_root_is_refused() {
     check_mistake(14);
+}
+
+/**
+ * Gives a text of the builder's own to the call that a letter names: `b` for begin_element(), `n` and `v` for the name
+ * and the value of an attribute, `t` for write_text() and `r` for write_raw(). It must fail the assert, or without
+ * asserts the builder, which keeps what it held. The builder fills a caller's buffer, so the first byte written would
+ * move the text out of it, and it would no longer be found.
+ */
+static void check_own_text(char call) {
+    char buffer[64];
+    Builder out = Builder::over(buffer);
+    defer out.free();
+    Writer w = Writer::over(&out, .indent = 2);
+    w.begin_element("a");
+
+    while (out.len() < out.capacity()) {
+        out.append_byte('a');
+    }
+
+    test::succeeded(out.error());
+    Str kept = out.as_str();
+    Str own = kept.slice_from(1);    // a valid name
+
+    if (test::debug_checks()) {
+        test::expect_abort("the text lies in the builder's memory, which this write changes");
+    }
+
+    switch (call) {
+    case 'b':
+        w.begin_element(own);
+        break;
+    case 'n':
+        w.attribute(own, "v");
+        break;
+    case 'v':
+        w.attribute("n", own);
+        break;
+    case 't':
+        w.write_text(own);
+        break;
+    default:
+        w.write_raw(own);
+        break;
+    }
+
+    test::check(out.error().is(EINVAL, ERRNO) && w.finish().is(EINVAL, ERRNO));
+    test::check(out.as_str().data == kept.data && out.len() == kept.len);
+}
+
+[[test]] void an_element_name_of_the_builders_own_is_refused() {
+    check_own_text('b');
+}
+
+[[test]] void an_attribute_name_of_the_builders_own_is_refused() {
+    check_own_text('n');
+}
+
+[[test]] void an_attribute_value_of_the_builders_own_is_refused() {
+    check_own_text('v');
+}
+
+[[test]] void a_text_of_the_builders_own_is_refused() {
+    check_own_text('t');
+}
+
+[[test]] void raw_xml_of_the_builders_own_is_refused() {
+    check_own_text('r');
 }
 
 [[test]] void finish_after_a_failure_may_leave_elements_open() {

@@ -33,7 +33,7 @@ import std::mem::arena { Arena };
 import std::string { Str, Builder, NOT_FOUND };
 import std::text::ascii;
 import std::text::utf8 { Utf8 };
-import std::types { size_t, int32_t, uint8_t, uint32_t, uint64_t, uintptr_t };
+import std::types { size_t, int32_t, uint8_t, uint32_t, uint64_t };
 import std::xml::scan;
 
 // Importers get the types of the API: Error, those of texts and where they are decoded, and the number types.
@@ -1745,7 +1745,7 @@ impl Reader {
  * The writer holds no memory and no place in the builder, so between two calls a program may write the builder's text
  * to a file and `clear()` it. That forgets a failure too, so test the builder's `error()` first. The writer keeps the
  * names of the open elements as views, so a name must live until its element ends. No text that a call is given may lie
- * in the builder's own memory. The writer takes 4.2 KB, so keep one rather than copy it.
+ * in the builder's own memory, as `Builder::refuse_own` says. The writer takes 4.2 KB, so keep one rather than copy it.
  *
  * Example:
  * ```cove
@@ -1832,23 +1832,6 @@ impl Writer {
     }
 
     /**
-     * Whether a text lies outside the builder's memory, for the asserts.
-     *
-     * Parameters:
-     * - `text`: the text.
-     *
-     * Returns:
-     * - `bool`: whether it does, or is empty.
-     *
-     * Cost:
-     * Four loads, a subtraction and two compares.
-     */
-    bool _is_outside(Str text) const {
-        // A text before the builder's memory wraps to a distance past the capacity.
-        return text.len == 0 || (uintptr_t)text.data - (uintptr_t)self._out.as_str().data >= self._out.capacity();
-    }
-
-    /**
      * Whether spaces would change the innermost open element.
      *
      * Returns:
@@ -1917,7 +1900,6 @@ impl Writer {
      * step, and a `Builder::append`; for each escape another one.
      */
     void _escape(Str text, bool value) {
-        assert(self._is_outside(text) && "the text lies in the builder's memory, which this write changes");
         _, bool ok = utf8::validate(text);
 
         if (!ok || scan::legal_prefix(text) != text.len) {
@@ -1985,7 +1967,6 @@ impl Writer {
      * O(n) in `name`'s bytes: a `utf8::validate` and a `scan::name_end`, then a `Builder::append`.
      */
     void _write_name(Str name) {
-        assert(self._is_outside(name) && "the name lies in the builder's memory, which this write changes");
         _, bool ok = utf8::validate(name);
         const char *end = name.data + name.len;
 
@@ -2025,6 +2006,7 @@ impl Writer {
     void begin_element(Str name) {
         assert((self._depth > 0 || !self._after_element) && "a document has one root element");
         self._require(self._depth > 0 || !self._after_element);
+        self._out.refuse_own(name);
         self._begin_content(false);
 
         if (self._depth == MAX_DEPTH) {
@@ -2084,6 +2066,8 @@ impl Writer {
     void attribute(Str name, Str value) {
         assert((self._in_tag || self._out.error().failed()) && "an attribute comes right after begin_element()");
         self._require(self._in_tag);
+        self._out.refuse_own(name);
+        self._out.refuse_own(value);
         self._out.append_byte(' ');
         self._write_name(name);
         self._out.append("=\"");
@@ -2124,6 +2108,7 @@ impl Writer {
         self._require(self._depth > 0);
 
         if (text.len > 0) {
+            self._out.refuse_own(text);
             self._begin_content(true);
             self._escape(text, false);
         }
@@ -2156,7 +2141,7 @@ impl Writer {
      * ```
      */
     void write_raw(Str xml) {
-        assert(self._is_outside(xml) && "the text lies in the builder's memory, which this write changes");
+        self._out.refuse_own(xml);
         self._begin_content(true);
         self._out.append(xml);
     }

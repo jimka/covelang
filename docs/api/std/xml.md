@@ -874,7 +874,7 @@ mistakes of the program and fail an `assert`; without asserts they fail the buil
 The writer holds no memory and no place in the builder, so between two calls a program may write the builder's text
 to a file and `clear()` it. That forgets a failure too, so test the builder's `error()` first. The writer keeps the
 names of the open elements as views, so a name must live until its element ends. No text that a call is given may lie
-in the builder's own memory. The writer takes 4.2 KB, so keep one rather than copy it.
+in the builder's own memory, as [`Builder::refuse_own`](string.md#Builder.refuse_own) says. The writer takes 4.2 KB, so keep one rather than copy it.
 
 Example:
 
@@ -982,7 +982,7 @@ w.end_element();
 assert(text.as_str() == "<br/>");
 ```
 
-[lib/std/xml.cove:2025](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2025)
+[lib/std/xml.cove:2006](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2006)
 
 ### <a id="Writer.attribute"></a>`Writer::attribute`
 
@@ -1021,7 +1021,7 @@ w.end_element();
 assert(text.as_str() == "<a href=\"/find?a=1&amp;b=2\"/>");
 ```
 
-[lib/std/xml.cove:2084](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2084)
+[lib/std/xml.cove:2066](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2066)
 
 ### <a id="Writer.write_text"></a>`Writer::write_text`
 
@@ -1058,7 +1058,7 @@ w.end_element();
 assert(text.as_str() == "<p>1 &lt; 2</p>");
 ```
 
-[lib/std/xml.cove:2122](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2122)
+[lib/std/xml.cove:2106](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2106)
 
 ### <a id="Writer.write_raw"></a>`Writer::write_raw`
 
@@ -1093,7 +1093,7 @@ w.end_element();
 assert(text.as_str() == "<?xml version=\"1.0\"?>\n<note/>");
 ```
 
-[lib/std/xml.cove:2158](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2158)
+[lib/std/xml.cove:2143](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2143)
 
 ### <a id="Writer.end_element"></a>`Writer::end_element`
 
@@ -1125,7 +1125,7 @@ w.end_element();
 assert(text.as_str() == "<ul><li/></ul>");
 ```
 
-[lib/std/xml.cove:2188](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2188)
+[lib/std/xml.cove:2173](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2173)
 
 ### <a id="Writer.finish"></a>`Writer::finish`
 
@@ -1163,4 +1163,4 @@ xml::Error e = w.finish();
 assert(e.is(error::INVALID_SYNTAX, error::STD));
 ```
 
-[lib/std/xml.cove:2248](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2248)
+[lib/std/xml.cove:2233](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2233)

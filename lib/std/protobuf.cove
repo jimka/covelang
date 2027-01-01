@@ -33,7 +33,7 @@ import std::protobuf::wire;
 import std::slice;    // for [] on what Builder::as_slice_mut gives
 import std::string { Str, Builder };
 import std::text::utf8 { Utf8 };
-import std::types { size_t, int32_t, int64_t, uint32_t, uint64_t, uintptr_t, INT32_MAX, UINT32_MAX };
+import std::types { size_t, int32_t, int64_t, uint32_t, uint64_t, INT32_MAX, UINT32_MAX };
 
 // Importers get the types of the API: Error, those of the bytes read and written, and the number types.
 export { Str, Error, Builder, size_t, int32_t, int64_t, uint32_t, uint64_t };
@@ -1280,8 +1280,8 @@ static constexpr size_t OPEN_RUN = (size_t)1 << 62;
  *
  * It leaves one byte for the length of a message and fills it in at the end. A message of 128 bytes or more needs a
  * longer length, so its bytes are moved then. So the builder must not be cleared while a message is open. Between
- * messages it may be. That forgets a failure too, so test the builder's `error()` first. No text that a call is given
- * may lie in the builder's own memory.
+ * messages it may be. That forgets a failure too, so test the builder's `error()` first. No text that a
+ * call is given may lie in the builder's own memory, as `Builder::refuse_own` says.
  *
  * Example:
  * ```cove
@@ -1821,31 +1821,12 @@ impl Writer {
     }
 
     /**
-     * Whether a text lies outside the builder's memory, for the asserts: a write may move that memory before it reads
-     * the text.
-     *
-     * Parameters:
-     * - `text`: the text.
-     *
-     * Returns:
-     * - `bool`: whether it does.
-     *
-     * Cost:
-     * Three loads, a subtract and two compares.
-     */
-    bool _is_outside(Str text) const {
-        // A text before the builder's memory wraps to a distance past the capacity.
-        return text.len == 0 || (uintptr_t)text.data - (uintptr_t)self._out.as_str().data >= self._out.capacity();
-    }
-
-    /**
      * Writes a `bytes` field. It also writes a message that is there as bytes, and an array of `fixed32`, `fixed64`,
      * `float` or `double` as a packed run: `w.write_bytes(4, string::bytes_of(prices))`.
      *
      * Parameters:
      * - `number`: the field's number, 1 to `MAX_NUMBER`; another fails the builder with `INVALID_SYNTAX`.
-     * - `bytes`: the bytes; 2 GiB or more fail the builder with `OUT_OF_RANGE`. They may not lie in the builder's
-     *   memory, which a write can move; debug builds assert it.
+     * - `bytes`: the bytes; 2 GiB or more fail the builder with `OUT_OF_RANGE`.
      *
      * Cost:
      * O(n) in `bytes`: a `memcpy`, after a `Builder::spare` and the `wire::write_varint` of the tag and the length.
@@ -1867,7 +1848,7 @@ impl Writer {
      * ```
      */
     inline void write_bytes(uint32_t number, Str bytes) {
-        assert(self._is_outside(bytes) && "the bytes lie in the builder's memory, which this write changes");
+        self._out.refuse_own(bytes);
 
         if (__builtin_expect(bytes.len > INT32_MAX, 0)) {
             self._out.fail(error::from_std(error::OUT_OF_RANGE));
@@ -1893,7 +1874,7 @@ impl Writer {
      * Parameters:
      * - `number`: the field's number, 1 to `MAX_NUMBER`; another fails the builder with `INVALID_SYNTAX`.
      * - `text`: the text; one that is not UTF-8 fails the builder with `INVALID_ENCODING`, and one of 2 GiB or more
-     *   with `OUT_OF_RANGE`. It may not lie in the builder's memory, which a write can move; debug builds assert it.
+     *   with `OUT_OF_RANGE`.
      *
      * Cost:
      * O(n) in `text`'s bytes: a `utf8::is_valid`, and what `write_bytes` costs.
@@ -1924,8 +1905,7 @@ impl Writer {
      * Writes fields that are there as bytes, tags included, as `Reader::skip` gives them.
      *
      * Parameters:
-     * - `fields`: the bytes, which are not checked. They may not lie in the builder's memory, which a write can move;
-     *   debug builds assert it.
+     * - `fields`: the bytes, which are not checked.
      *
      * Cost:
      * O(n) in `fields`: a `Builder::append`.
@@ -1953,9 +1933,9 @@ impl Writer {
      */
     void write_raw(Str fields) {
         assert(!self._packed && "a packed run holds only numbers");
-        assert(self._is_outside(fields) && "the bytes lie in the builder's memory, which this write changes");
 
         self._require(!self._packed);
+        self._out.refuse_own(fields);
         self._out.append(fields);
     }
 

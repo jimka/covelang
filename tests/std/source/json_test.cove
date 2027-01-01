@@ -6,8 +6,10 @@
 // reader with the tree. The texts are copied into blocks of their exact size, so that a run with
 // `--cflag -fsanitize=address` finds a read past them.
 import std::error {
-    Error, INVALID_ENCODING, INVALID_SYNTAX, OUT_OF_MEMORY, OUT_OF_RANGE, STD, TOO_DEEP, UNEXPECTED_END, WRONG_TYPE
+    Error, INVALID_ENCODING, INVALID_SYNTAX, OUT_OF_MEMORY, OUT_OF_RANGE, STD, TOO_DEEP, UNEXPECTED_END, WRONG_TYPE,
+    ERRNO,
 };
+import std::libc::errno { EINVAL };
 import std::json {
     Kind, Reader, Writer, END, KEY, OBJECT, OBJECT_END, ARRAY, ARRAY_END, STRING, NUMBER, BOOLEAN, NULL_VALUE
 };
@@ -1088,36 +1090,6 @@ static void check_round_trip(Str text) {
     }
 }
 
-// The builder's own text, escaped into the room after it: exactly as much room as that takes, which is less than the
-// most it could, and in both layouts.
-[[test]] void writes_a_text_of_its_own_builder_that_need_not_grow() {
-    static const Str text = "a \"b\" of 24 bytes or so\n";
-
-    for (uint32_t indent = 0; indent <= 2; indent += 2) {
-        Builder out = {};
-        defer out.free();
-        out.append(text);
-        out.reserve(text.len + 128);    // 128: more than it takes escaped, and less than six bytes for each
-        Writer w = Writer::over(&out, indent);
-        w.begin_array();
-        w.write_str(out.as_str().slice(0, text.len));
-        w.write_raw(out.as_str().slice(2, 5));    // the text's `"b"`
-        w.end_array();
-        test::succeeded(w.finish());
-        test::equal_text(out.as_str().slice(0, text.len), text);
-
-        Reader r = Reader::over(out.as_str().slice_from(text.len));
-        Builder decoded = {};
-        defer decoded.free();
-        r.enter_array();
-        test::check(r.item(1) && r.next() == STRING);
-        r.append_to(&decoded);
-        test::equal_text(decoded.as_str(), text);
-        test::check(r.item(1) && r.next() == STRING && r.is("b"));
-        test::succeeded(r.finish());
-    }
-}
-
 /** Checks that a write failed with `code`, and what stands before it; then frees the builder. */
 static void check_failed_write(Writer *w, Builder *out, int32_t code, Str written) {
     test::check(w.finish().is(code, STD));
@@ -1519,62 +1491,62 @@ static void check_steps(Str text, Str calls) {
     }
 }
 
-/** Starts a writer in the state that a misuse test needs, and skips the test in a build without asserts. */
-static Writer writer_with_asserts(Builder *out) {
-    if (!test::debug_checks()) {
-        test::skip("built without asserts");
-    }
-
-    return Writer::over(out);
-}
-
-[[test]] void a_text_of_a_builder_that_must_grow_is_refused() {
-    Builder out = {};
-    Writer w = writer_with_asserts(&out);
-    w.write_raw("\"some text to fill the first block of the builder\"");
-    Writer next = Writer::over(&out);
-    test::expect_abort("the text lies in the builder's memory, which this write changes");
-    next.write_str(out.as_str());
-}
-
-// Nothing may grow the builder before the test, a line break neither.
-[[test]] void a_text_that_a_line_break_moves_is_refused() {
-    Builder out = {};
+/**
+ * Writes a text of the builder's own, as a key, a string or raw JSON, after a comma and a line break. It must fail the
+ * assert, or without asserts the builder, which keeps what it held. `room` is what the builder has left. With none, the
+ * first byte written would move the text out of the caller's buffer, and it would no longer be found.
+ */
+static void check_own_text(char call, size_t room) {
+    char buffer[256];
+    Builder out = Builder::over(buffer);
+    defer out.free();
     Writer w = Writer::over(&out, .indent = 2);
-    (void)writer_with_asserts(&out);
-    w.begin_array();
-    out.append("some text to fill the first block of the builder");
 
-    while (out.len() < out.capacity()) {
+    if (call == 'k') {
+        w.begin_object();
+        w.key("k");
+    } else {
+        w.begin_array();
+    }
+
+    w.write_null();
+
+    while (out.capacity() - out.len() > room) {
         out.append_byte('.');
     }
 
-    test::expect_abort("the text lies in the builder's memory, which this write changes");
-    w.write_str(out.as_str());
-}
+    Str own = out.as_str();
 
-[[test]] void a_raw_text_of_a_builder_that_must_grow_is_refused() {
-    Builder out = {};
-    Writer w = writer_with_asserts(&out);
-    w.begin_array();
-    out.append("some text to fill the first block of the builder");
-
-    while (out.len() < out.capacity()) {
-        out.append_byte('.');
+    if (test::debug_checks()) {
+        test::expect_abort("the text lies in the builder's memory, which this write changes");
     }
 
-    test::expect_abort("the text lies in the builder's memory, which this write changes");
-    w.write_raw(out.as_str());
+    if (call == 'k') {
+        w.key(own);
+    } else if (call == 's') {
+        w.write_str(own);
+    } else {
+        w.write_raw(own);
+    }
+
+    test::check(out.error().is(EINVAL, ERRNO) && w.finish().is(EINVAL, ERRNO));
+    test::check(out.as_str().data == own.data && out.len() == own.len);
 }
 
-// Its length is measured, then writing changes the bytes that were measured.
-[[test]] void a_text_in_the_room_of_the_builder_is_refused() {
-    static char buf[40];
-    memcpy(buf + 8, "\"\"\"\"\"\"\"\"\"\"", 10);
-    Builder out = Builder::over(buf, &mem::failing);
-    Writer w = writer_with_asserts(&out);
-    test::expect_abort("the text lies in the builder's memory, which this write changes");
-    w.write_str((Str){ buf + 8, 10 });
+[[test]] void a_key_of_the_builders_own_is_refused() {
+    check_own_text('k', 0);
+}
+
+[[test]] void a_string_of_the_builders_own_is_refused() {
+    check_own_text('s', 0);
+}
+
+[[test]] void a_string_of_a_builder_with_room_is_refused() {
+    check_own_text('s', 200);    // 200: more than it would take
+}
+
+[[test]] void a_raw_value_of_the_builders_own_is_refused() {
+    check_own_text('r', 0);
 }
 
 // Checks std::json against a clone of JSONTestSuite, whose files' first letters say what a parser must do: `y`, accept;

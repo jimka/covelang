@@ -5,8 +5,10 @@
 // std::protobuf's API (docs/std/protobuf.md): Reader, cut_delimited and Writer. The messages are copied into blocks of
 // their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
 import std::error {
-    Error, INVALID_ENCODING, INVALID_SYNTAX, OUT_OF_MEMORY, OUT_OF_RANGE, STD, TOO_DEEP, UNEXPECTED_END, WRONG_TYPE
+    Error, INVALID_ENCODING, INVALID_SYNTAX, OUT_OF_MEMORY, OUT_OF_RANGE, STD, TOO_DEEP, UNEXPECTED_END, WRONG_TYPE,
+    ERRNO,
 };
+import std::libc::errno { EINVAL };
 import std::list { List };
 import std::mem;
 import std::protobuf { Reader, Writer, WireType, EGROUP, I32, I64, LEN, MAX_DEPTH, MAX_NUMBER, SGROUP, VARINT };
@@ -1108,11 +1110,11 @@ static void make_mistake(int which, Writer *w, Builder *out) {
         (void)w.finish();    // aborts
         break;
     case 11:
-        w.write_bytes(1, "0123456789");
+        w.write_bytes(1, "0123456789012");    // fills the caller's buffer, which the next write would leave
         w.write_bytes(2, out.as_str());
         break;
     case 12:
-        w.write_bytes(1, "0123456789");
+        w.write_bytes(1, "0123456789012");
         w.write_raw(out.as_str());
         break;
     case 13:
@@ -1154,8 +1156,8 @@ static const Str MISTAKES[] = {
     "a packed run is ended by end_packed()",
     "a message of a stream is inside no other",
     "a message, group or packed run is still open",
-    "the bytes lie in the builder's memory",
-    "the bytes lie in the builder's memory",
+    "the text lies in the builder's memory",
+    "the text lies in the builder's memory",
     "a packed run holds only numbers",
     "a packed run holds only numbers",
     "no packed run is open",
@@ -1164,9 +1166,10 @@ static const Str MISTAKES[] = {
     "no message, group or packed run is open",
 };
 
-/** Makes a mistake, which must fail its assert, or without asserts the builder, but for bytes of the builder's own. */
+/** Makes a mistake, which must fail its assert, or without asserts the builder. */
 static void check_mistake(int which) {
-    Builder out = {};
+    char buffer[16];
+    Builder out = Builder::over(buffer);
     defer out.free();
     Writer w = Writer::over(&out);
 
@@ -1177,11 +1180,12 @@ static void check_mistake(int which) {
         return;
     }
 
-    if (which != 11 && which != 12) {
-        make_mistake(which, &w, &out);
-        test::checkf(out.error().is(INVALID_SYNTAX, STD), "mistake %d", which);    // before finish(), which finds more
-        test::check(w.finish().is(INVALID_SYNTAX, STD));
-    }
+    bool own = which == 11 || which == 12;    // a text in the builder's memory
+    int32_t code = own ? EINVAL : INVALID_SYNTAX;
+    uint32_t domain = own ? ERRNO : STD;
+    make_mistake(which, &w, &out);
+    test::checkf(out.error().is(code, domain), "mistake %d", which);    // before finish(), which finds more
+    test::check(w.finish().is(code, domain));
 }
 
 [[test]] void ending_no_message_is_a_mistake() {
