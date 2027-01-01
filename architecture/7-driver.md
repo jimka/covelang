@@ -25,6 +25,8 @@ Every command's compiler is `CLANG`, the `COVE_CLANG` the Makefile fixes from `l
 
 `Program::warn_unused_imports` is set the same way from `--warn-unused-imports` and `[build] warn_unused_imports`; `generate_c` takes `find_unused_imports`' findings after an error-free check, when that or `--index` asks, warns at each when it is on, before `-Werror`'s count, and hands them to `write_index`, which writes an `unused` line per finding with its message, title and deletions (`Indexer::unused_lines`, `import_removal`), or, when the check had errors and the findings are null, one `paused` line with `error_count()`.
 
+`Program::warn_missing_docs` is set for `cove check` alone, unless `--no-warn-missing-docs` or `[build] warn_missing_docs = false` turns it off (`Project::warn_missing_docs`, true by default, a single file's too); once the names are resolved, whatever errors the check found, `generate_c` calls `warn_missing_docs` (`src/sema/fixes.cpp`), which warns at each function of a source-root module that `missing_docs` finds and offers its edits as the fix.
+
 ## The C compiler's command
 
 `make_cc_command` passes `-D_DEFAULT_SOURCE` (`DEFAULT_SOURCE_FLAG`, spec 2.4) `-Wno-psabi` (spec 7.11) and `MINMAX_NUM_FLAGS`, which keep clang 20 from its wrong code for `fmaximum_num` and `fminimum_num`, after `-std=c2x`, before every other flag. Every link command starts with `-Wl,-z,now` (`BIND_NOW_FLAG`), after `-flto=auto` and the compression flag and before the user's link flags, which are `[build]`'s `ldflags`, the profile's, then the `--cflag`s, in a project and for a single file alike.
@@ -204,7 +206,7 @@ There is a `scope` line per pair of modules for which `impl_in_scope` holds, a `
 
 ## Rewrites and exports
 
-A module has its `skip` lines and its `rewrite` lines (`write_rewrites` in `src/sema/fixes.cpp`): one per declaration of its items, its traits and its inherent impls that lacks a doc comment (`write_doc_rewrite`, the labels from the parsed type parameters and parameters and from `returned_text` in `src/sema/extract.cpp`), then one per `switch` whose missing cases `missing_cases` finds from `Program::enumerator_values`. Each module has `export` lines of what `m::name` reaches through it (`Indexer::exports`, `resolved`, by `meaning_in`; statics marked, `test` lines naming test files), only where that differs from the first module it passes on whole, to which a `passes` line points, with `none` for a name it does not reach.
+A module has its `skip` lines and its `rewrite` lines (`write_rewrites` in `src/sema/fixes.cpp`): one per declaration of its items, its traits and its inherent impls that lacks a doc comment (`missing_docs`, a function left out when its warning offers the edits, `Program::warn_missing_docs`; the labels from the parsed type parameters and parameters and from `returned_text` in `src/sema/extract.cpp`), then one per `switch` whose missing cases `missing_cases` finds from `Program::enumerator_values`. Each module has `export` lines of what `m::name` reaches through it (`Indexer::exports`, `resolved`, by `meaning_in`; statics marked, `test` lines naming test files), only where that differs from the first module it passes on whole, to which a `passes` line points, with `none` for a name it does not reach.
 
 ## Blocks, bindings and words
 

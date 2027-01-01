@@ -183,6 +183,15 @@ Its form is the plan's choice, not the user's, and open to change (`plans/implem
 - It is a `rewrite` line on the declaration's name, holding the labels of docs/conventions.md without texts, by `doc_comment`'s answer that no comment is there; none for a trait impl's function, a test or benchmark, an unnamed parameter, a result's type on both sides of the name, or a declaration that does not start its line.
 - `Type parameters:` first for a function, a struct and a trait that declare some (plan `type-parameter-docs`).
 
+A check warns at a function without a doc comment, and a code action adds a well formatted one; the warning is on by default, for single files too, with a flag to turn it off there, and `main` is exempt (user decisions, 2027-01-01). Not the user's; open to change:
+
+- `cove check` alone warns, which the editor runs: a build or `cove run` of a script would print the warnings each time.
+- Off by `[build] warn_missing_docs = false`, by `--no-warn-missing-docs`, and for a file that the editor checks alone by the setting `cove.warnMissingDocs`, whose change checks the open ones again; a project's files follow `cove.project` only.
+- The documents' programs have no doc comments, and The Book of Cove says so where it introduces functions; the action is still offered on `main`.
+- Functions only, as asked: methods, a trait's functions, statics and test files' helpers, but no test, benchmark or trait impl's function, which docs/conventions.md exempts; the action stays on types and variables too.
+- One detection, `missing_docs`, for the action and the warning. With the warnings on, a warned function's edits are the warning's fix and no `rewrite` line, so that the light bulb lists them once.
+- The warnings come with other errors in the program too, since no error changes whether a comment is there.
+
 ## Known gaps
 
 - The call hierarchy can show one caller as two items, each with some of its calls, while two indexes, as the program's and the test build's, read different texts of its file and the caller's line differs in the two or was edited (plan `exact-line-mapping`).
