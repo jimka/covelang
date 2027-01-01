@@ -25,7 +25,7 @@ Not the user's, and open to change:
 - A call of the writer in a wrong order fails an `assert`, and without asserts the builder with `INVALID_SYNTAX`, the user's rule for all writers of 2027-01-01 ([Parsers](parsers.md)). The wrong orders are an `end_row()` without a field, as in `write_row` of no texts, and a `finish()` in the middle of a row. The check is in those two alone, so a field costs nothing more. Writing the five texts of `bench/compare` took from 5% less to 2% more time, rows of three numbers 12 to 16% less, and rows of one text of two letters 13% more. Joining it to the test for an empty row gained nothing.
 - A delimiter that is not allowed fails an `assert`, and without asserts it is `INVALID_SYNTAX` in the reader, at byte 0, and in the writer's builder (user decision, 2027-01-01). It is tested once, when the reader or writer is made. The writer's test goes away for a constant.
 - The writer keeps no place in the builder, only whether its row is still empty, so a program may clear the builder between rows.
-- `write_str` asserts that the text does not lie in the builder's memory. It may always move, and `spare` gives room before the copy.
+- No text may lie in the builder's memory ([Parsers](parsers.md)). `write_row` tests all its texts before it writes the first, which can move that memory.
 - The writer quotes a first field that starts with a byte order mark of UTF-8 or UTF-16, since the reader would skip or refuse it.
 - `nan` and `inf` are written and read, as `std::fmt` does.
 - The writer tests eight bytes of a field at a time with `std::text::stop::portable`, which it shares with `std::json` (plan `std-xml`, 2026-12-31).

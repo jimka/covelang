@@ -228,6 +228,10 @@ How a failure is kept, on `Builder b = Builder::make(&mem::failing);`, whose fir
 - `as_str()`, `as_slice_mut()` and `data()` point into the block or the caller's buffer, and growth, `finish()` and
   `free()` invalidate them. A view passed to `append` may point into the builder's own text only when the append needs
   no growth, which `reserve` can ensure, as for `String`.
+- A function of yours that writes a text in several steps calls `refuse_own(text)` before the first. A text in the
+  builder's own memory then fails an `assert`, or without asserts the builder, with `EINVAL` in `error::ERRNO`. It
+  would otherwise be read after a step had moved it. The writers of `std::json`, `std::csv`, `std::xml` and
+  `std::protobuf` do this. `text.overlaps(memory)` is the test alone.
 - A builder has one owner: a copy of the struct shares its block. The buffer of `over` must outlive the builder, and
   `free()` never gives it back. `free()` and `finish()` leave a builder made `over` a buffer as `make(alloc)` would.
 - `spare(n)` and `commit(n)` let code write straight into the builder: `std::fmt` formats numbers there. A `commit` of

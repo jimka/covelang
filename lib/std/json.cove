@@ -38,7 +38,7 @@ import std::string { Str, Builder };
 import std::text::marks;
 import std::text::stop::portable;
 import std::text::utf8 { Utf8 };
-import std::types { size_t, uint8_t, int32_t, int64_t, uint32_t, uint64_t, uintptr_t, INT64_MAX };
+import std::types { size_t, uint8_t, int32_t, int64_t, uint32_t, uint64_t, INT64_MAX };
 
 // Importers get the types of the API: Error, those of texts and where they are decoded, and the number types.
 export { Str, Utf8, Error, Arena, Builder, size_t, int64_t, uint32_t, uint64_t };
@@ -1799,10 +1799,9 @@ enum _Next : uint32_t {
  * mistakes of the program and fail an `assert`; without asserts they fail the builder with `INVALID_SYNTAX`.
  *
  * The writer holds no memory and no place in the builder, so between two calls a program may write the builder's text
- * to a file and `clear()` it. That forgets a failure too, so test the builder's `error()` first. As for
- * `Builder::append`, a text that a call is given may lie in that builder's own text only when the builder needs no
- * growth, which `reserve` can ensure, and never in the room after it. The writer takes 544 bytes, so pass a pointer to
- * one rather than copy it.
+ * to a file and `clear()` it. That forgets a failure too, so test the builder's `error()` first. No text that a call
+ * is given may lie in the builder's own memory, as `Builder::refuse_own` says. The writer takes 544 bytes, so pass a
+ * pointer to one rather than copy it.
  *
  * Example:
  * ```cove
@@ -2040,31 +2039,8 @@ impl Writer {
     }
 
     /**
-     * Whether a write leaves a text's bytes as they are, for the asserts: they lie outside the builder's memory, or in
-     * what it holds already while it need not grow.
-     *
-     * Parameters:
-     * - `text`: the text.
-     * - `size`: the bytes that the write makes room for.
-     *
-     * Returns:
-     * - `bool`: whether it does.
-     *
-     * Cost:
-     * Six loads and a few adds and compares.
-     */
-    bool _may_read(Str text, size_t size) const {
-        const Builder *out = self._out;
-        size_t at = (uintptr_t)text.data - (uintptr_t)out.as_str().data;    // past the capacity for one before it
-
-        return text.len == 0 || at >= out.capacity() ||
-               (at + text.len <= out.len() && size <= out.capacity() - out.len());
-    }
-
-    /**
      * Writes a text as a JSON string after what comes before it, or on a failure nothing; refuses one in a wrong
-     * place. It makes room for all of that at once, so that nothing grows the builder between the `assert` and the
-     * reading of the text.
+     * place. It makes room for all of that at once.
      *
      * Parameters:
      * - `text`: the text, valid UTF-8.
@@ -2089,6 +2065,7 @@ impl Writer {
             before += key ? self._line_size(self._depth) : self._line_before_value();
         }
 
+        out.refuse_own(text);
         self._comma = !key;
         self._next = key ? _NEXT_VALUE : self._level;
 
@@ -2099,8 +2076,6 @@ impl Writer {
         if (out.capacity() - out.len() < size) {
             size = escaped_length(text) + around;    // exactly, so that a fixed buffer fills to its last byte
         }
-
-        assert(self._may_read(text, size) && "the text lies in the builder's memory, which this write changes");
 
         char *start = out.spare(size);
 
@@ -2599,9 +2574,7 @@ impl Writer {
      * ```
      */
     void write_raw(Str json) {
-        assert(self._may_read(json, (size_t)self._comma + self._line_before_value() + json.len) &&
-               "the text lies in the builder's memory, which this write changes");
-
+        self._out.refuse_own(json);
         self._before_value();
         self._out.append(json);
     }

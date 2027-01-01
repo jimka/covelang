@@ -55,8 +55,9 @@ import std::slice { Slice };
 import std::string { Str, Builder };
 import std::text::utf8 { Utf8 };
 import std::libc::assert;
+import std::libc::errno { EINVAL };
 import std::libc::string as cstring { memcpy, memmove, memset };    // `as`, since std::string binds `string`
-import std::types { size_t, uint8_t, int32_t, int64_t, uint32_t, uint64_t, uintptr_t, INT32_MAX, UINT32_MAX };
+import std::types { size_t, uint8_t, int32_t, int64_t, uint32_t, uint64_t, INT32_MAX, UINT32_MAX };
 
 // Importers get the types of the API and of a generated struct's fields.
 export { Str, Slice, Error, Arena, Builder };
@@ -263,6 +264,7 @@ struct _Encoder {
     char *high;        // the end of that room, where the message ends
     uint32_t depth;    // how many more messages may be open
     int32_t code;      // the error's code in `error::STD`
+    Str own;           // the builder's memory at the start, in which no text may lie: a growth frees it
 }
 
 /** Reads the fields of a message from `p` to `end` into the struct at `to`; null after an error. */
@@ -1938,6 +1940,26 @@ static bool is_whole(const _Table *table, const char *message) {
 }
 
 /**
+ * Fails the builder for a text in its own memory with `EINVAL` in `error::ERRNO`, as `Builder::refuse_own` does; debug
+ * builds stop at an assert.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ *
+ * Returns:
+ * - `char *`: null.
+ *
+ * Cost:
+ * A few stores.
+ */
+[[gnu::cold, gnu::noinline]] char *_refuse_own(_Encoder *e) {
+    assert(false && "the message holds a text in the memory of the builder that it is written to");
+    e.out.fail((Error){ EINVAL, error::ERRNO });    // kept, whatever code follows
+
+    return nullptr;
+}
+
+/**
  * Asks the builder for more room, and moves what is written to the end of the larger block.
  *
  * Parameters:
@@ -2170,24 +2192,6 @@ inline uint64_t _to_varint(uint8_t kind, const char *from) {
 }
 
 /**
- * Whether a text lies outside the builder's memory, for the asserts: the encoder moves that memory and writes there.
- *
- * Parameters:
- * - `e`: the encoder.
- * - `text`: the text.
- *
- * Returns:
- * - `bool`: whether it does.
- *
- * Cost:
- * Two loads, a subtract and two compares.
- */
-inline bool _is_outside(const _Encoder *e, Str text) {
-    // A text before the builder's memory wraps to a distance past the capacity.
-    return text.len == 0 || (uintptr_t)text.data - (uintptr_t)e.out.as_str().data >= e.out.capacity();
-}
-
-/**
  * Writes a `string` or `bytes` field.
  *
  * Parameters:
@@ -2212,7 +2216,11 @@ inline bool _is_outside(const _Encoder *e, Str text) {
 
     Str text;
     memcpy(&text, from, sizeof(text));
-    assert(_is_outside(e, text) && "the message holds a text in the memory of the builder that it is written to");
+
+    if (__builtin_expect(text.overlaps(e.own), 0)) {
+        return _refuse_own(e);
+    }
+
     [[inline]] bool valid = kind != _STRING || utf8::is_valid(text);
 
     if (__builtin_expect(!valid, 0)) {
@@ -2254,7 +2262,11 @@ inline bool _is_outside(const _Encoder *e, Str text) {
 
     for (size_t i = views.len; i-- > 0;) {
         Str view = views[i];
-        assert(_is_outside(e, view) && "the message holds a field in the memory of the builder that it is written to");
+
+        if (view.overlaps(e.own)) {
+            return _refuse_own(e);
+        }
+
         p = _room(e, p, view.len);
 
         if (p == nullptr) {
@@ -2634,7 +2646,7 @@ char *_write_table(_Encoder *e, char *p, const _Table *table, const void *from) 
  *
  * Parameters:
  * - `table`: the message's table.
- * - `message`: its struct, which holds no view of the builder's memory; debug builds assert it.
+ * - `message`: its struct. No text in it may lie in the builder's memory, as `Builder::refuse_own` says.
  * - `out`: the builder. After an error it has failed with it, and holds the text that it held.
  * - `write`: the message's writing function; null, its default, to walk its rows.
  *
@@ -2654,7 +2666,8 @@ Error _encode(const _Table *table, const void *message, Builder *out, _Write wri
     size_t room = out.capacity() - out.len();
     char empty[1];    // where to end without any room, as a null pointer takes no offset
     char *low = room != 0 ? out.spare(room) : empty;
-    _Encoder e = { out, low, low + room, MAX_DEPTH + 1, 0 };    // + 1: the outermost message takes one
+    Str own = { out.as_str().data, out.capacity() };
+    _Encoder e = { out, low, low + room, MAX_DEPTH + 1, 0, own };    // + 1: the outermost message takes one
     char *p = _body(&e, e.high, table, write, message);
     size_t len = p != nullptr ? (size_t)(e.high - p) : 0;
 

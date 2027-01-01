@@ -30,6 +30,7 @@
 import std::libc::stddef { size_t };
 import std::libc::assert;
 import std::error { Error };
+import std::libc::errno { EINVAL };
 import std::libc::io { fprintf, stderr };
 import std::libc::stdint;
 import std::libc::stdlib { abort };
@@ -518,6 +519,37 @@ impl Str {
      */
     inline Str _slice_from(size_t start, const char *file, int line) const {
         return self._slice(start, self.len, file, line);
+    }
+
+    /**
+     * Whether the view and some memory have a byte in common, such as a buffer that is about to be written or freed.
+     *
+     * Parameters:
+     * - `memory`: the memory, as a view of all its bytes.
+     *
+     * Returns:
+     * - `bool`: true when they have one; false when either is empty, wherever it points.
+     *
+     * Cost:
+     * Four adds and subtracts and a compare; two more compares when that holds.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Str };
+     *
+     * Str line = "host=example.org";
+     * Str host = line.slice_from(5);
+     *
+     * assert(host.overlaps(line));
+     * assert(!host.overlaps(line.slice(0, 5)));
+     * ```
+     */
+    inline bool overlaps(Str memory) const {
+        // How far the view's last byte is past the memory's start. It wraps to a large number for one before it.
+        size_t last = (uintptr_t)self.data - (uintptr_t)memory.data + self.len - 1;
+
+        return last < memory.len + self.len - 1 && self.len != 0 && memory.len != 0;
     }
 
     /**
@@ -2310,6 +2342,48 @@ impl Builder {
     inline void fail(Error e) {
         if (!self._error.failed()) {
             self._error = e;
+        }
+    }
+
+    /**
+     * Refuses a text with a byte in the builder's own memory, for code that writes a text in several steps: a step can
+     * move or change that memory before the text is read. Call it before the first step. Debug builds assert that the
+     * text lies elsewhere. Without asserts, such a text fails the builder with `EINVAL` in `error::ERRNO`, so that
+     * nothing of it is written.
+     *
+     * Parameters:
+     * - `text`: the text that will be written.
+     *
+     * Cost:
+     * Two loads and a `Str::overlaps`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Builder, Str };
+     *
+     * void append_tag(Builder *out, Str name) {
+     *     out.refuse_own(name);
+     *     out.append_byte('<');    // may move the builder's memory
+     *     out.append(name);
+     *     out.append_byte('>');
+     * }
+     *
+     * int main() {
+     *     Builder page = {};
+     *     defer page.free();
+     *     append_tag(&page, "p");
+     *
+     *     assert(!page.error().failed() && page.as_str() == "<p>");
+     * }
+     * ```
+     */
+    inline void refuse_own(Str text) {
+        bool own = text.overlaps((Str){ self._ptr, self._cap });
+        assert(!own && "the text lies in the builder's memory, which this write changes");
+
+        if (__builtin_expect(own, 0)) {
+            self.fail((Error){ EINVAL, error::ERRNO });
         }
     }
 

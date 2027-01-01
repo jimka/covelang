@@ -53,6 +53,15 @@ The core of the convention, settled after four parsers (user decisions, 2026-12-
 
 A writer's wrong orders (user decision, 2027-01-01), for every writer: a call in a wrong order fails an `assert`, and without asserts it fails the builder with `INVALID_SYNTAX`. Nothing is written after that, and `finish()` returns the error. All four writers do this. So broken output never comes with success, unless the program clears the builder without testing `error()` first, which forgets the failure. Only `std::json` refuses further calls then too. On a builder that has failed already, `finish()` asserts nothing, since the document need not be whole then; only that of `std::protobuf` still asserts that nothing is open.
 
+A text in the builder's own memory (the user asked for the check in every build, 2027-01-01; how it is made is not the user's): `Builder::refuse_own(text)` is the test, which each writer calls before it writes anything; the encoder of `std::protobuf::message` has its own, below. It fails an `assert`, and without asserts the builder with `EINVAL` in `error::ERRNO`, since none of std's own codes says it.
+
+- The test must come first. A step before it, such as a comma or a line break, can move the builder's memory, and the text then lies in a freed block that no test recognises. Until 2027-01-01 `std::xml` and `std::csv::Writer::write_row` tested too late, so that even debug builds read freed memory.
+- `std::protobuf::message` writes many texts in one call, so its encoder keeps the memory that the builder had at the start and tests each text against that with `Str::overlaps`.
+- A text that begins before the builder's memory and reaches into it is refused too, as a builder over the middle of a caller's array allows.
+- `csv::Field::append_to` does the same with its field, which it decodes into the builder. `Builder::append` itself keeps its rule: a text of its own is right while it need not grow, and nothing tests that.
+- Not chosen: to follow the text when the builder moves it. Only the text of the current call can be followed. A value of an XML attribute, a later text of a CSV row and a later text of a message would still point at the freed block, and so would the program's own view in its next call.
+- Cost, against a test in debug builds alone, at `-O3`: rows, records and whole messages take 1 to 7% more time, a JSON string of two letters 15% (0.6 ns), two raw bytes of `std::protobuf` 27% (0.13 ns), a raw JSON value 21% less. A cold function for the failure made some works faster and others slower, so there is none.
+
 What the study suggested and the parsers changed, decided with it:
 
 - A tree is built over the shared scanning code, not over the reader.

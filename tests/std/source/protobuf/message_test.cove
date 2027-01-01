@@ -6,8 +6,9 @@
 // on the table path, with direct functions beside. Each case runs on both paths, over one table. The messages lie in
 // blocks of their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
 import std::error {
-    Error, INVALID_ENCODING, MISSING_KEY, OUT_OF_MEMORY, OUT_OF_RANGE, STD, TOO_DEEP, UNKNOWN
+    Error, INVALID_ENCODING, MISSING_KEY, OUT_OF_MEMORY, OUT_OF_RANGE, STD, TOO_DEEP, UNKNOWN, ERRNO,
 };
+import std::libc::errno { EINVAL };
 import std::mem;
 import std::mem::arena { Arena };
 import std::protobuf { Reader, Writer, WireType, I32, I64, LEN, MAX_DEPTH, SGROUP, VARINT };
@@ -937,16 +938,49 @@ static void check_length(Arena *arena, size_t len) {
     test::equal_text(out.as_str(), "\x07\x0A\x05pears\x08\x05");
 }
 
-[[test]] void a_text_in_the_builders_memory_is_caught() {
-    if (!test::debug_checks()) {
-        test::skip("built without asserts");
+/**
+ * Encodes a message with a text in the builder's memory, a caller's buffer. It must fail the assert, or without asserts
+ * the builder, which keeps its `pears`.
+ */
+static void check_own_text(Line *line, Builder *out) {
+    if (test::debug_checks()) {
+        test::expect_abort("the message holds a text in the memory of the builder");
     }
 
-    Builder out = {};
+    test::check(line.encode(out).is(EINVAL, ERRNO) && out.error().is(EINVAL, ERRNO));
+    test::equal_text(out.as_str(), "pears");
+}
+
+[[test]] void a_text_in_the_builders_memory_is_refused() {
+    char buffer[64];
+    Builder out = Builder::over(buffer);
+    defer out.free();
     out.append("pears");
     Line line = { .name = out.as_str() };
-    test::expect_abort("the message holds a text in the memory of the builder");
-    (void)line.encode(&out);    // the call aborts
+    check_own_text(&line, &out);
+}
+
+// The fields are written from the last to the first, so the numbers make the builder leave the buffer before the name is
+// read there.
+[[test]] void a_text_in_memory_that_the_builder_has_left_is_refused() {
+    static int32_t sizes[100] = {};
+    char buffer[8];
+    Builder out = Builder::over(buffer);
+    defer out.free();
+    out.append("pears");
+    Line line = { .name = out.as_str(), .sizes = sizes };
+    check_own_text(&line, &out);
+}
+
+// The same with unknown fields, which are written from the last too.
+[[test]] void an_unknown_field_in_memory_that_the_builder_has_left_is_refused() {
+    char buffer[8];
+    Builder out = Builder::over(buffer);
+    defer out.free();
+    out.append("pears");
+    Str unknown[] = { out.as_str(), "longer than the buffer" };
+    Line line = { ._unknown = unknown };
+    check_own_text(&line, &out);
 }
 
 [[test]] void a_group_and_a_closed_enum_are_read_by_their_names() {

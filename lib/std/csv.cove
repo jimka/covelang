@@ -37,7 +37,7 @@ import std::string { Str, Builder, NOT_FOUND };
 import std::text::ascii;
 import std::text::marks;
 import std::text::stop::portable;
-import std::types { size_t, int32_t, int64_t, uint32_t, uint64_t, uintptr_t };
+import std::types { size_t, int32_t, int64_t, uint32_t, uint64_t };
 
 // Importers get the types of the API: Error, those of texts, of rows and of where texts are decoded, and the numbers.
 export { Str, Error, Arena, Builder, Slice, size_t, int64_t, uint64_t };
@@ -190,7 +190,8 @@ impl Field {
      *
      * Parameters:
      * - `out`: the builder, which keeps `OUT_OF_MEMORY` when it cannot grow. A field with `""` needs room for `raw.len`
-     *   bytes, also when it decodes to fewer. The field may not lie in the builder's memory.
+     *   bytes, also when it decodes to fewer. The field may not lie in the builder's memory, as `Builder::refuse_own`
+     *   says.
      *
      * Cost:
      * A `Builder::append`; for a field with `""`, a `Builder::spare` and O(n) in its bytes to decode it.
@@ -214,6 +215,8 @@ impl Field {
      * ```
      */
     void append_to(Builder *out) const {
+        out.refuse_own(self.raw);
+
         if (!self.escaped) {
             out.append(self.raw);
 
@@ -1437,7 +1440,8 @@ static inline void copy_text(char *out, Str text) {
  * mistakes of the program and fail an `assert`; without asserts they fail the builder with `INVALID_SYNTAX`.
  *
  * A program that writes more than it wants in memory takes the text out of the builder between two rows and clears it.
- * That forgets a failure too, so test the builder's `error()` first.
+ * That forgets a failure too, so test the builder's `error()` first. No text that a call is given may lie in the
+ * builder's own memory, as `Builder::refuse_own` says.
  *
  * A spreadsheet runs a field that starts with `=`, `+`, `-` or `@` as a formula, and quotes do not prevent it. The
  * writer does not change such a text, since every other program would then read another text. Where the texts come from
@@ -1592,8 +1596,7 @@ impl Writer {
      * Writes a text as the row's next field, in quotes where it needs them.
      *
      * Parameters:
-     * - `text`: the text, of any bytes. It may not lie in the builder's memory, which a write can move; debug builds
-     *   assert it.
+     * - `text`: the text, of any bytes.
      *
      * Cost:
      * O(n) in the text's bytes: a search 8 or 64 bytes a step and a copy, with room made for both at once. A text that
@@ -1616,10 +1619,21 @@ impl Writer {
      * ```
      */
     void write_str(Str text) {
-        Builder *out = self._out;
+        self._out.refuse_own(text);
+        self._write(text);
+    }
 
-        assert((text.len == 0 || (uintptr_t)text.data - (uintptr_t)out.as_str().data >= out.capacity()) &&
-               "the text lies in the builder's memory");
+    /**
+     * `write_str` for a text that lies outside the builder's memory.
+     *
+     * Parameters:
+     * - `text`: the text.
+     *
+     * Cost:
+     * What `write_str` costs, without that check.
+     */
+    void _write(Str text) {
+        Builder *out = self._out;
 
         if (needs_quotes(text, self._delimiter) || (out.len() == 0 && mark_len(text) != 0)) {
             self._separate();
@@ -1797,8 +1811,12 @@ impl Writer {
      * ```
      */
     void write_row(Slice<const Str> texts) {
+        for (size_t i = 0; i < texts.len; i++) {    // all before the first write, which can move the builder's memory
+            self._out.refuse_own(texts.data[i]);
+        }
+
         for (size_t i = 0; i < texts.len; i++) {
-            self.write_str(texts.data[i]);
+            self._write(texts.data[i]);
         }
 
         self.end_row();

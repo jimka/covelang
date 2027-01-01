@@ -1072,8 +1072,8 @@ mistakes of the program and fail an `assert`; without asserts they fail the buil
 
 It leaves one byte for the length of a message and fills it in at the end. A message of 128 bytes or more needs a
 longer length, so its bytes are moved then. So the builder must not be cleared while a message is open. Between
-messages it may be. That forgets a failure too, so test the builder's `error()` first. No text that a call is given
-may lie in the builder's own memory.
+messages it may be. That forgets a failure too, so test the builder's `error()` first. No text that a
+call is given may lie in the builder's own memory, as [`Builder::refuse_own`](string.md#Builder.refuse_own) says.
 
 Example:
 
@@ -1581,8 +1581,7 @@ Writes a `bytes` field. It also writes a message that is there as bytes, and an 
 Parameters:
 
 - `number`: the field's number, 1 to [`MAX_NUMBER`](#MAX_NUMBER); another fails the builder with `INVALID_SYNTAX`.
-- `bytes`: the bytes; 2 GiB or more fail the builder with `OUT_OF_RANGE`. They may not lie in the builder's
-memory, which a write can move; debug builds assert it.
+- `bytes`: the bytes; 2 GiB or more fail the builder with `OUT_OF_RANGE`.
 
 Cost:  
 O(n) in `bytes`: a `memcpy`, after a [`Builder::spare`](string.md#Builder.spare) and the [`wire::write_varint`](protobuf/wire.md#write_varint) of the tag and the length.
@@ -1604,7 +1603,7 @@ w.write_bytes(2, string::bytes_of(corner));
 assert(out.as_str() == "\x0A\x02\xFF\x00\x12\x08\x00\x00\xC0\x3F\x00\x00\x00\x00");
 ```
 
-[lib/std/protobuf.cove:1869](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L1869)
+[lib/std/protobuf.cove:1850](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L1850)
 
 ### <a id="Writer.write_string"></a>`Writer::write_string`
 
@@ -1618,7 +1617,7 @@ Parameters:
 
 - `number`: the field's number, 1 to [`MAX_NUMBER`](#MAX_NUMBER); another fails the builder with `INVALID_SYNTAX`.
 - `text`: the text; one that is not UTF-8 fails the builder with `INVALID_ENCODING`, and one of 2 GiB or more
-with `OUT_OF_RANGE`. It may not lie in the builder's memory, which a write can move; debug builds assert it.
+with `OUT_OF_RANGE`.
 
 Cost:  
 O(n) in `text`'s bytes: a [`utf8::is_valid`](text/utf8.md#is_valid), and what [`write_bytes`](#Writer.write_bytes) costs.
@@ -1638,7 +1637,7 @@ w.write_string(1, "pear");
 assert(out.as_str() == "\x0A\x04pear");
 ```
 
-[lib/std/protobuf.cove:1915](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L1915)
+[lib/std/protobuf.cove:1896](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L1896)
 
 ### <a id="Writer.write_raw"></a>`Writer::write_raw`
 
@@ -1650,8 +1649,7 @@ Writes fields that are there as bytes, tags included, as [`Reader::skip`](#Reade
 
 Parameters:
 
-- `fields`: the bytes, which are not checked. They may not lie in the builder's memory, which a write can move;
-debug builds assert it.
+- `fields`: the bytes, which are not checked.
 
 Cost:  
 O(n) in `fields`: a [`Builder::append`](string.md#Builder.append).
@@ -1678,7 +1676,7 @@ protobuf::Error e = r.finish();
 assert(!e.failed() && out.as_str() == "\x12\x02hi");
 ```
 
-[lib/std/protobuf.cove:1954](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L1954)
+[lib/std/protobuf.cove:1934](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L1934)
 
 ### <a id="Writer.begin_message"></a>`Writer::begin_message`
 
@@ -1713,7 +1711,7 @@ w.end_message();
 assert(out.as_str() == "\x0A\x02\x08\x05");
 ```
 
-[lib/std/protobuf.cove:2108](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L2108)
+[lib/std/protobuf.cove:2088](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L2088)
 
 ### <a id="Writer.end_message"></a>`Writer::end_message`
 
@@ -1746,7 +1744,7 @@ w.end_message();
 assert(out.as_str() == "\x1A\x00");    // an empty message is there, unlike one that is not written
 ```
 
-[lib/std/protobuf.cove:2138](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L2138)
+[lib/std/protobuf.cove:2118](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L2118)
 
 ### <a id="Writer.begin_packed"></a>`Writer::begin_packed`
 
@@ -1786,7 +1784,7 @@ w.end_packed();
 assert(out.as_str() == "\x22\x05\x64\xC8\x01\xAC\x02");    // one tag, a length, then 100, 200 and 300
 ```
 
-[lib/std/protobuf.cove:2174](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L2174)
+[lib/std/protobuf.cove:2154](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L2154)
 
 ### <a id="Writer.end_packed"></a>`Writer::end_packed`
 
@@ -1818,7 +1816,7 @@ w.end_packed();
 assert(out.as_str() == "\x0A\x02\x01\x00");
 ```
 
-[lib/std/protobuf.cove:2203](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L2203)
+[lib/std/protobuf.cove:2183](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L2183)
 
 ### <a id="Writer.begin_group"></a>`Writer::begin_group`
 
@@ -1853,7 +1851,7 @@ w.end_group();
 assert(out.as_str() == "\x0B\x10\x07\x0C");
 ```
 
-[lib/std/protobuf.cove:2234](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L2234)
+[lib/std/protobuf.cove:2214](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L2214)
 
 ### <a id="Writer.end_group"></a>`Writer::end_group`
 
@@ -1883,7 +1881,7 @@ w.end_group();
 assert(out.as_str() == "\x2B\x2C");    // the tags of the start and the end
 ```
 
-[lib/std/protobuf.cove:2266](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L2266)
+[lib/std/protobuf.cove:2246](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L2246)
 
 ### <a id="Writer.begin_delimited"></a>`Writer::begin_delimited`
 
@@ -1918,7 +1916,7 @@ for (int id = 1; id <= 2; id++) {
 assert(out.as_str() == "\x02\x08\x01\x02\x08\x02");
 ```
 
-[lib/std/protobuf.cove:2304](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L2304)
+[lib/std/protobuf.cove:2284](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L2284)
 
 ### <a id="Writer.finish"></a>`Writer::finish`
 
@@ -1955,4 +1953,4 @@ protobuf::Error e = w.finish();
 assert(e.is(error::INVALID_ENCODING, error::STD));
 ```
 
-[lib/std/protobuf.cove:2338](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L2338)
+[lib/std/protobuf.cove:2318](https://github.com/jimka/covelang/blob/main/lib/std/protobuf.cove#L2318)

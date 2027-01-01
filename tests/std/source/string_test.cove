@@ -4,7 +4,7 @@
 
 // std::string's API (docs/std/string.md): Str views, bytes_of, room_of, String, which owns its bytes, on the heap, from
 // an arena and from a counting allocator told to fail; Builder, which keeps its first failure, and Writer.
-import std::error { Error, OUT_OF_MEMORY, OUT_OF_RANGE, STD };
+import std::error { Error, ERRNO, OUT_OF_MEMORY, OUT_OF_RANGE, STD };
 import std::list { List, Slice };
 import std::mem { Allocator };
 import std::mem::arena { Arena, GUARD_SIZE };
@@ -12,6 +12,7 @@ import std::string { Str, String, Builder, Writer, WriterFunctions, bytes_of, vi
 import std::text::utf8 { Utf8 };
 import std::types;
 import std::test;
+import std::libc::errno { EINVAL };
 import std::libc::io as cio;
 import std::libc::string as cstring;
 import std::libc::stdlib;
@@ -520,35 +521,35 @@ static void bench_find(const char *name, Str needle) {
 [[test]] void at_past_the_end_aborts_in_every_build() {
     Str s = "banana";
 
-    test::expect_abort("string_test.cove:524: index 6 is past the end of a Str of length 6");
+    test::expect_abort("string_test.cove:525: index 6 is past the end of a Str of length 6");
     (void)s.at(6);
 }
 
 [[test]] void at_on_an_unset_view_aborts() {
     Str unset = {};
 
-    test::expect_abort("string_test.cove:531: index 0 is past the end of a Str of length 0");
+    test::expect_abort("string_test.cove:532: index 0 is past the end of a Str of length 0");
     (void)unset.at(0);
 }
 
 [[test]] void slice_past_the_end_aborts_in_every_build() {
     Str s = "banana";
 
-    test::expect_abort("string_test.cove:538: range 0:9 is not within a Str of length 6");
+    test::expect_abort("string_test.cove:539: range 0:9 is not within a Str of length 6");
     (void)s.slice(0, 9);
 }
 
 [[test]] void crossed_bounds_abort_in_every_build() {
     Str s = "banana";
 
-    test::expect_abort("string_test.cove:545: range 3:2 is not within a Str of length 6");
+    test::expect_abort("string_test.cove:546: range 3:2 is not within a Str of length 6");
     (void)s.slice(3, 2);
 }
 
 [[test]] void slice_from_past_the_end_aborts_in_every_build() {
     Str s = "banana";
 
-    test::expect_abort("string_test.cove:552: range 7:6 is not within a Str of length 6");
+    test::expect_abort("string_test.cove:553: range 7:6 is not within a Str of length 6");
     (void)s.slice_from(7);
 }
 
@@ -556,7 +557,7 @@ static void bench_find(const char *name, Str needle) {
     Str s = "banana";
     size_t n = s.len;
 
-    test::expect_abort("string_test.cove:560: index 6 is past the end of a Str of length 6");
+    test::expect_abort("string_test.cove:561: index 6 is past the end of a Str of length 6");
     (void)s[n];
 }
 
@@ -564,7 +565,7 @@ static void bench_find(const char *name, Str needle) {
     Str s = "banana";
     size_t n = s.len;
 
-    test::expect_abort("string_test.cove:568: range 1:7 is not within a Str of length 6");
+    test::expect_abort("string_test.cove:569: range 1:7 is not within a Str of length 6");
     (void)s[1:n + 1];
 }
 
@@ -572,7 +573,7 @@ static void bench_find(const char *name, Str needle) {
     Str s = "banana";
     size_t n = s.len;
 
-    test::expect_abort("string_test.cove:576: range 0:9 is not within a Str of length 6");
+    test::expect_abort("string_test.cove:577: range 0:9 is not within a Str of length 6");
     (void)s[:n + 3];
 }
 
@@ -580,7 +581,7 @@ static void bench_find(const char *name, Str needle) {
     Str s = "banana";
     size_t n = s.len;
 
-    test::expect_abort("string_test.cove:584: range 7:6 is not within a Str of length 6");
+    test::expect_abort("string_test.cove:585: range 7:6 is not within a Str of length 6");
     (void)s[n + 1:];
 }
 
@@ -588,7 +589,7 @@ static void bench_find(const char *name, Str needle) {
     Str s = "banana";
     size_t n = s.len;
 
-    test::expect_abort("string_test.cove:592: range 3:2 is not within a Str of length 6");
+    test::expect_abort("string_test.cove:593: range 3:2 is not within a Str of length 6");
     (void)s[3:n - 4];
 }
 
@@ -596,7 +597,7 @@ static void bench_find(const char *name, Str needle) {
     Str unset = {};
 
     test::equal<size_t>(unset[:].len, 0);
-    test::expect_abort("string_test.cove:600: index 0 is past the end of a Str of length 0");
+    test::expect_abort("string_test.cove:601: index 0 is past the end of a Str of length 0");
     (void)unset[0];
 }
 
@@ -604,14 +605,14 @@ static void bench_find(const char *name, Str needle) {
     Utf8 text, bool ok = utf8::validate("banana");
     test::check(ok);
 
-    test::expect_abort("string_test.cove:608: range 0:9 is not within a Str of length 6");
+    test::expect_abort("string_test.cove:609: range 0:9 is not within a Str of length 6");
     (void)text.slice(0, 9);
 }
 
 [[test]] void set_len_past_the_inline_bytes_aborts_in_every_build() {
     String s = {};
 
-    test::expect_abort("string_test.cove:615: 23 is above the capacity of the String, 22");
+    test::expect_abort("string_test.cove:616: 23 is above the capacity of the String, 22");
     s.set_len(23);
 }
 
@@ -620,14 +621,14 @@ static void bench_find(const char *name, Str needle) {
     defer s.free();
     test::succeeded(s.reserve(40));
 
-    test::expect_abort("string_test.cove:624: 41 is above the capacity of the String, 40");
+    test::expect_abort("string_test.cove:625: 41 is above the capacity of the String, 40");
     s.set_len(41);
 }
 
 [[test]] void an_inlined_set_len_aborts_at_the_call() {
     String s = {};
 
-    test::expect_abort("string_test.cove:631: 23 is above the capacity of the String, 22");
+    test::expect_abort("string_test.cove:632: 23 is above the capacity of the String, 22");
     [[inline]] s.set_len(23);
 }
 
@@ -650,7 +651,7 @@ static void bench_find(const char *name, Str needle) {
     Builder b = Builder::over(local);
 
     // One of the 16 bytes is the terminator's.
-    test::expect_abort("string_test.cove:654: 16 is above the room of the Builder, 15");
+    test::expect_abort("string_test.cove:655: 16 is above the room of the Builder, 15");
     b.commit(16);
 }
 
@@ -659,14 +660,14 @@ static void bench_find(const char *name, Str needle) {
     Builder b = Builder::over(local);
     b.append("0123456789");
 
-    test::expect_abort("string_test.cove:663: 6 is above the room of the Builder, 5");
+    test::expect_abort("string_test.cove:664: 6 is above the room of the Builder, 5");
     b.commit(6);
 }
 
 [[test]] void commit_without_a_block_aborts() {
     Builder b = {};
 
-    test::expect_abort("string_test.cove:670: 1 is above the room of the Builder, 0");
+    test::expect_abort("string_test.cove:671: 1 is above the room of the Builder, 0");
     b.commit(1);
 }
 
@@ -675,7 +676,7 @@ static void bench_find(const char *name, Str needle) {
     Builder b = Builder::over(local);
     b.append("a");
 
-    test::expect_abort("string_test.cove:679: 18446744073709551615 is above the room of the Builder, 14");
+    test::expect_abort("string_test.cove:680: 18446744073709551615 is above the room of the Builder, 14");
     b.commit(SIZE_MAX);
 }
 
@@ -1618,6 +1619,64 @@ static void fill_and_empty(Counter *counter, String *s, Str text, size_t capacit
     b.truncate(7);    // without asserts, the builder fails
     test::check(b.error().is(OUT_OF_RANGE, STD));
     test::equal_text(b.as_str(), "abcdef");
+}
+
+[[test]] void overlaps_finds_a_byte_in_common() {
+    Str whole = "0123456789";
+
+    for (size_t a = 0; a <= whole.len; a++) {
+        for (size_t b = a; b <= whole.len; b++) {
+            for (size_t c = 0; c <= whole.len; c++) {
+                for (size_t d = c; d <= whole.len; d++) {
+                    bool common = (a > c ? a : c) < (b < d ? b : d);
+                    test::check(whole.slice(a, b).overlaps(whole.slice(c, d)) == common);
+                }
+            }
+        }
+    }
+
+    test::check(!whole.overlaps((Str){}));
+    test::check(!((Str){}).overlaps(whole));
+    test::check(!((Str){}).overlaps((Str){}));
+}
+
+[[test]] void a_builder_takes_a_text_from_elsewhere() {
+    char buffer[16] = "0123456789";
+    Builder b = {};
+    b.refuse_own(view(buffer));    // it has no memory yet
+    b.refuse_own("");
+    b = Builder::over(buffer);
+    b.refuse_own("0123456789");
+    b.refuse_own(b.as_str());    // empty, although it points there
+    test::succeeded(b.error());
+}
+
+/** Gives a builder a text in its memory, which must fail the assert, or without asserts the builder. */
+static void check_own_text(size_t start, size_t end) {
+    char page[32] = "0123456789";
+    Builder b = Builder::over(page[8:24]);
+    b.append("01234");
+
+    if (test::debug_checks()) {
+        test::expect_abort("the text lies in the builder's memory, which this write changes");
+    }
+
+    b.refuse_own(((Str){ page, sizeof(page) }).slice(start, end));
+    test::check(b.error().is(EINVAL, ERRNO));
+    test::equal_text(b.as_str(), "01234");
+}
+
+[[test]] void a_builder_refuses_a_part_of_its_text() {
+    check_own_text(8, 10);
+}
+
+// A view from before a clear() or truncate() may lie there.
+[[test]] void a_builder_refuses_a_text_in_its_room() {
+    check_own_text(15, 17);
+}
+
+[[test]] void a_builder_refuses_a_text_that_reaches_into_its_memory() {
+    check_own_text(4, 9);
 }
 
 [[test]] void a_builders_as_slice_mut_is_its_text() {

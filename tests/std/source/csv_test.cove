@@ -6,13 +6,13 @@
 // into blocks of their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
 import std::csv { Field, Reader, Writer };
 import std::error {
-    Error, DUPLICATE_KEY, ERRNO, INVALID_ENCODING, INVALID_NUMBER, INVALID_SYNTAX, MISSING_KEY, NO_ROOM, OUT_OF_MEMORY,
-    OUT_OF_RANGE, STD, UNEXPECTED_END, WRONG_COUNT
+    Error, DUPLICATE_KEY, ERRNO, INVALID_ENCODING, INVALID_NUMBER, INVALID_SYNTAX, MISSING_KEY, NO_ROOM,
+    OUT_OF_MEMORY, OUT_OF_RANGE, STD, UNEXPECTED_END, WRONG_COUNT,
 };
 import std::fmt;
 import std::fs;
 import std::io;
-import std::libc::errno { EBADF };
+import std::libc::errno { EBADF, EINVAL };
 import std::libc::math { isinf, isnan, INFINITY, NAN };
 import std::libc::stdlib { free, malloc };
 import std::libc::string as cstring { memcpy };    // `as`, since std::string binds `string`
@@ -1134,14 +1134,55 @@ static void check_read_back(Str text, Str calls) {
 }
 
 [[test]] void a_text_in_the_builders_memory_is_refused() {
-    if (!test::debug_checks()) {
-        test::skip("asserts are off");
-    }
-
-    Builder out = {};
+    char buffer[2];    // full, so that a comma would move the text out of it
+    Builder out = Builder::over(buffer);
     defer out.free();
     Writer w = Writer::over(&out);
     w.write_str("a");
-    test::expect_abort("the text lies in the builder's memory");
+
+    if (test::debug_checks()) {
+        test::expect_abort("the text lies in the builder's memory, which this write changes");
+    }
+
     w.write_str(out.as_str());
+    test::check(w.finish().is(EINVAL, ERRNO));
+    test::equal_text(out.as_str(), "a");
+}
+
+// The first text makes the builder leave the caller's buffer, where the second lies.
+[[test]] void a_later_text_of_a_row_in_the_builders_memory_is_refused() {
+    char buffer[8];
+    Builder out = Builder::over(buffer);
+    defer out.free();
+    Writer w = Writer::over(&out);
+    w.write_str("first");
+    w.end_row();
+    Str texts[] = { "longer than the buffer", out.as_str().slice(0, 5) };
+
+    if (test::debug_checks()) {
+        test::expect_abort("the text lies in the builder's memory, which this write changes");
+    }
+
+    w.write_row(texts);
+    test::check(out.error().is(EINVAL, ERRNO) && w.finish().is(EINVAL, ERRNO));
+    test::equal_text(out.as_str(), "first\n");
+}
+
+[[test]] void a_field_in_the_builders_memory_is_refused() {
+    char buffer[8];
+    Builder out = Builder::over(buffer);
+    defer out.free();
+    out.append("\"a\"\"b\"");
+    Str kept = out.as_str();
+    Field fields[1];
+    Reader r = Reader::over(kept, fields);
+    test::check(r.next_row());
+
+    if (test::debug_checks()) {
+        test::expect_abort("the text lies in the builder's memory, which this write changes");
+    }
+
+    r.row[0].append_to(&out);
+    test::check(out.error().is(EINVAL, ERRNO));
+    test::equal_text(out.as_str(), kept);
 }

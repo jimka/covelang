@@ -96,7 +96,6 @@ Generated messages, `bench/compare/source/messages_test.cove` on 2027-01-01, the
 ## Known gaps
 
 - A builder that is cleared inside a message and then filled past the message's start is not found. Without that, `end_message` finds it.
-- The test that a text lies outside the builder's memory has five copies: `std::protobuf`, `std::protobuf::message`, `std::xml`, `std::json` and `std::csv`. One method of `Builder` could replace them, and could fail the builder. Without asserts, all five write a text from a block that growth has freed, and report nothing.
 - protozero reads no groups, so the benchmark's test of damaged messages leaves them out. The recursive reader in `tests/std/source/protobuf_test.cove` covers them.
 - A null given to a `set_x` of a message in a `oneof` leaves the case at that member, and `encode` writes nothing for it. The plan of `protoc-gen-cove` decides what a null means there.
 - `encode` finds a message of 2 GiB or more only once it is written, so the builder takes that memory first.
