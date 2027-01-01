@@ -83,10 +83,12 @@ COPY --chown=tester lib ./lib
 COPY --chown=tester tests ./tests
 COPY --chown=tester .agents/ssot ./.agents/ssot
 USER tester
-# What the image installs works: the Python scripts start, python3 running each and loading its imports, and a
-# program built with the sanitizers docs/build.md and docs/profiling.md name links and runs.
+# What the image installs works: the Python scripts start, python3 running each and loading its imports,
+# protoc-gen-cove answers an empty request, and a program built with the sanitizers docs/build.md and docs/profiling.md
+# name links and runs.
 RUN echo '{"jsonrpc":"2.0","id":1,"method":"ping"}' | cove-mcp | grep -qx '{"jsonrpc": "2.0", "id": 1, "result": {}}' \
     && cove-perf2cpuprofile </dev/null 2>&1 | grep -q 'no samples in the input' \
+    && protoc-gen-cove </dev/null >/dev/null \
     && echo 'int main(void) { return 0; }' | clang-20 -x c -fsanitize=address,undefined -o /tmp/sanitized - \
     && ASAN_OPTIONS=detect_leaks=0 /tmp/sanitized
 # Every std run, its target runs included (tests/CLAUDE.md, Container image and CI): CI is the only run of them per
