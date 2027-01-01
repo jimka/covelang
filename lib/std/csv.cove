@@ -33,14 +33,14 @@ import std::libc::assert;
 import std::libc::string as cstring { memcpy, memmove, memset };    // `as`, since std::string binds `string`
 import std::mem::arena { Arena };
 import std::slice { Slice };
-import std::string { Str, Builder, NOT_FOUND };
+import std::string { Builder, NOT_FOUND, Str };
 import std::text::ascii;
 import std::text::marks;
 import std::text::stop::portable;
-import std::types { size_t, int32_t, int64_t, uint32_t, uint64_t };
+import std::types { int32_t, int64_t, size_t, uint32_t, uint64_t };
 
 // Importers get the types of the API: Error, those of texts, of rows and of where texts are decoded, and the numbers.
-export { Str, Error, Arena, Builder, Slice, size_t, int64_t, uint64_t };
+export { Arena, Builder, Error, Slice, Str, int64_t, size_t, uint64_t };
 
 /**
  * One field of a row: a view of the text that the `Reader` reads. It is valid as long as that text, or until the next

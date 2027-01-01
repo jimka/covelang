@@ -1,5 +1,5 @@
 import c "long/evil.h";
 
-int longer_value(void) {
+int replacer_value(void) {
     return 1;
 }

@@ -28,23 +28,34 @@ function registerFormatting(context) {
  * @param document - the document to format.
  * @returns no edit when the text is formatted already, when it changed while cove ran or when cove failed; else one.
  */
-async function format(document) {
+function format(document) {
+    return layOut(document, document.getText(), [], 'Format Document');
+}
+
+/**
+ * The edit that makes the document's text what `cove fmt --print` with `options` prints for `given` in its place, as
+ * format says.
+ *
+ * @param given - the text cove reads for the document: its own, or that with unused imports removed.
+ * @param name - the command, as its messages name it.
+ */
+async function layOut(document, given, options, name) {
     const file = document.uri.fsPath;
     const { version } = document;
     const text = document.getText();
     const target = checkTarget(file);
 
     if (!vscode.workspace.isTrusted) {
-        vscode.window.showErrorMessage('Format Document runs cove, which waits until the workspace is trusted.');
+        vscode.window.showErrorMessage(`${name} runs cove, which waits until the workspace is trusted.`);
         return [];
     }
 
-    const args = ['fmt', '--print', file, ...(target.key === file ? [path.basename(file)] : [])];
-    const run = await checkWith({ cwd: target.cwd, args }, new Map([[file, text]]))
+    const args = ['fmt', '--print', file, ...options, ...(target.key === file ? [path.basename(file)] : [])];
+    const run = await checkWith({ cwd: target.cwd, args }, new Map([[file, given]]))
         .catch(error => ({ failure: error.message }));
     const failure = run.failure ?? [
         // Status 2 is a command line cove rejects, which only a cove older than this extension does.
-        [run.status === 2, 'This cove does not know fmt; point cove.path at a cove built with the extension.'],
+        [run.status === 2, 'This cove is older than the extension; point cove.path at a cove built with it.'],
         [run.status !== 0, run.stderr.split('\n')[0] || `cove gave no answer (status ${run.status}).`],
     ].find(([found]) => found)?.[1];
 
@@ -90,4 +101,4 @@ function changedPart(document, old, formatted) {
     return vscode.TextEdit.replace(range, formatted.slice(start, formatted.length - end));
 }
 
-module.exports = { registerFormatting };
+module.exports = { registerFormatting, layOut };

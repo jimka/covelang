@@ -28,7 +28,7 @@ The public declarations of [lib/std/sort.cove](https://github.com/jimka/covelang
 It passes on:
 
 ```cove
-export { size_t, Error };
+export { Error, size_t };
 ```
 
 The names it passes on from other modules: [`Error`](error.md#Error).
@@ -70,7 +70,7 @@ for (size_t i = 1; i < 5; i++) {
 }
 ```
 
-[lib/std/sort.cove:156](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L156)
+[lib/std/sort.cove:157](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L157)
 
 ## <a id="small_sort"></a>`small_sort`
 
@@ -111,7 +111,7 @@ sort::small_sort(hand, sort::less<int>);
 assert(hand[0] == 2 && hand[1] == 3 && hand[2] == 8 && hand[3] == 11 && hand[4] == 13);
 ```
 
-[lib/std/sort.cove:534](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L534)
+[lib/std/sort.cove:535](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L535)
 
 ## <a id="sort_with"></a>`sort_with`
 
@@ -157,7 +157,7 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:642](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L642)
+[lib/std/sort.cove:643](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L643)
 
 ## <a id="less"></a>`less`
 
@@ -199,7 +199,7 @@ sort::sort_with(depths, sort::less<int>);    // what sort::sort does
 assert(depths[0] == 3);
 ```
 
-[lib/std/sort.cove:698](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L698)
+[lib/std/sort.cove:699](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L699)
 
 ## <a id="sort"></a>`sort`
 
@@ -241,7 +241,7 @@ sort::sort(names);    // the whole array, by <
 assert(names[0] == "Ada" && names[1] == "Bob" && names[2] == "Cy" && names[3] == "Di");
 ```
 
-[lib/std/sort.cove:734](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L734)
+[lib/std/sort.cove:735](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L735)
 
 ## <a id="search"></a>`search`
 
@@ -289,7 +289,7 @@ i, _ = sort::search(limits, 900);
 assert(i == 3);    // heavier than every limit
 ```
 
-[lib/std/sort.cove:775](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L775)
+[lib/std/sort.cove:776](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L776)
 
 ## <a id="search_with"></a>`search_with`
 
@@ -344,7 +344,7 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:838](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L838)
+[lib/std/sort.cove:839](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L839)
 
 ## <a id="sort_stable_with"></a>`sort_stable_with`
 
@@ -406,7 +406,7 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:1475](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1475)
+[lib/std/sort.cove:1476](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1476)
 
 ## <a id="sort_stable"></a>`sort_stable`
 
@@ -462,7 +462,7 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:1531](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1531)
+[lib/std/sort.cove:1532](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1532)
 
 ## <a id="sort_stable_scratch"></a>`sort_stable_scratch`
 
@@ -510,4 +510,4 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:1573](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1573)
+[lib/std/sort.cove:1574](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1574)

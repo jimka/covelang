@@ -50,10 +50,10 @@ import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::libc::string as cstring;    // memcpy; `as`, since std::string binds `string`
 import std::string { Str };
-import std::types::vector { Vec16u8, Vec16i8, Vec2u64 };
+import std::types::vector { Vec2u64, Vec16i8, Vec16u8 };
 
 // Importers get size_t and Str, the types of valid_prefix and count.
-export { size_t, Str };
+export { Str, size_t };
 
 // The validator's error bits, with simdutf's names. Each table gives, for a nibble of a byte or of its predecessor,
 // the errors that nibble allows; a byte is in error where its three entries share a bit. Internal to the target files.

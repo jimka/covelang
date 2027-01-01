@@ -18,12 +18,12 @@
  * See: [the std::types guide](https://covelang.org/std/types/), [std::types](https://covelang.org/api/std/types/).
  */
 
-import std::types::integer;
 import std::types::floating;
-import std::types::vector;
+import std::types::integer;
 import std::types::matrix;
+import std::types::vector;
 
-export std::types::integer;
 export std::types::floating;
-export std::types::vector;
+export std::types::integer;
 export std::types::matrix;
+export std::types::vector;

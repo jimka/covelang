@@ -47,20 +47,20 @@
 // - Before `_read_message` reads a member of a `oneof`, a direct `_X_read` sets its pointer to null, unless the case is
 //   that member already.
 import std::error { Error };
-import std::mem::arena { Arena };
-import std::ops;
-import std::protobuf { Reader, WireType, MAX_DEPTH, VARINT, I64, LEN, SGROUP, EGROUP, I32 };
-import std::protobuf::wire;
-import std::slice { Slice };
-import std::string { Str, Builder };
-import std::text::utf8 { Utf8 };
 import std::libc::assert;
 import std::libc::errno { EINVAL };
 import std::libc::string as cstring { memcpy, memmove, memset };    // `as`, since std::string binds `string`
-import std::types { size_t, uint8_t, int32_t, int64_t, uint32_t, uint64_t, INT32_MAX, UINT32_MAX };
+import std::mem::arena { Arena };
+import std::ops;
+import std::protobuf { EGROUP, I32, I64, LEN, MAX_DEPTH, Reader, SGROUP, VARINT, WireType };
+import std::protobuf::wire;
+import std::slice { Slice };
+import std::string { Builder, Str };
+import std::text::utf8 { Utf8 };
+import std::types { INT32_MAX, UINT32_MAX, int32_t, int64_t, size_t, uint8_t, uint32_t, uint64_t };
 
 // Importers get the types of the API and of a generated struct's fields.
-export { Str, Slice, Error, Arena, Builder };
+export { Arena, Builder, Error, Slice, Str };
 
 static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "fixed numbers are copied as they are, low byte first");
 

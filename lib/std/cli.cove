@@ -26,15 +26,15 @@
  * See: [the std::cli guide](https://covelang.org/std/cli/), [std::cli](https://covelang.org/api/std/cli/).
  */
 
-import std::libc::stddef { size_t };
 import std::error { Error };
+import std::libc::stddef { size_t };
 import std::list { List };
-import std::string { Str };
 import std::slice { Slice };
+import std::string { Str };
 
 // Importers get Str, the text of each argument, Slice, what rest returns, Error, what extend_args returns, and size_t,
 // an argument's index.
-export { Str, Slice, Error, size_t };
+export { Error, Slice, Str, size_t };
 
 /**
  * One argument, as `Args`'s `next()` gives it. Its text points into `argv`, so it lives as long as `argv` does: the

@@ -1,6 +1,6 @@
 import good;
-import a;
+import late;
 
 int unused(void) {
-    return a::a_value();
+    return late::late_value();
 }

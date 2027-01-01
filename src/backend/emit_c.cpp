@@ -232,7 +232,7 @@ std::string emit_cycle_types_header(const Program &program, size_t component, co
     std::string text = generated_banner(modules.front()->file->path) + "#ifndef " + guard + "\n#define " + guard +
                        "\n\n#include \"" + TYPES_HEADER + "\"\n";
 
-    for (size_t dependency : program.dependencies(component)) {
+    for (size_t dependency : program.dependencies[component]) {
         text += "#include \"" + cycle_types_header(program, dependency) + "\"\n";
     }
 

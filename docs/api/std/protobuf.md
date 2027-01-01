@@ -31,7 +31,7 @@ The public declarations of [lib/std/protobuf.cove](https://github.com/jimka/cove
 It passes on:
 
 ```cove
-export { Str, Error, Builder, size_t, int32_t, int64_t, uint32_t, uint64_t };
+export { Builder, Error, Str, int32_t, int64_t, size_t, uint32_t, uint64_t };
 ```
 
 The names it passes on from other modules: [`Builder`](string.md#Builder), [`Error`](error.md#Error), [`Str`](string.md#Str).

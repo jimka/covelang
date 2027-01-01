@@ -19,27 +19,28 @@
  * [std::types::integer](https://covelang.org/api/std/types/integer/).
  */
 
-import std::libc::stdint {
-    int8_t, int16_t, int32_t, int64_t, uint8_t, uint16_t, uint32_t, uint64_t, intptr_t, uintptr_t, intmax_t, uintmax_t,
-    INT8_MIN, INT16_MIN, INT32_MIN, INT64_MIN, INT8_MAX, INT16_MAX, INT32_MAX, INT64_MAX,
-    UINT8_MAX, UINT16_MAX, UINT32_MAX, UINT64_MAX,
-    INTPTR_MIN, INTPTR_MAX, UINTPTR_MAX, INTMAX_MIN, INTMAX_MAX, UINTMAX_MAX, PTRDIFF_MIN, PTRDIFF_MAX, SIZE_MAX
-};
-import std::libc::stddef { size_t, ptrdiff_t, max_align_t, nullptr_t };
 import std::libc::limits {
-    CHAR_BIT, CHAR_MIN, CHAR_MAX, SCHAR_MIN, SCHAR_MAX, UCHAR_MAX, SHRT_MIN, SHRT_MAX, USHRT_MAX,
-    INT_MIN, INT_MAX, UINT_MAX, LONG_MIN, LONG_MAX, ULONG_MAX, LLONG_MIN, LLONG_MAX, ULLONG_MAX
+    CHAR_BIT, CHAR_MAX, CHAR_MIN, INT_MAX, INT_MIN, LLONG_MAX, LLONG_MIN, LONG_MAX, LONG_MIN,
+    SCHAR_MAX, SCHAR_MIN, SHRT_MAX, SHRT_MIN, UCHAR_MAX, UINT_MAX, ULLONG_MAX, ULONG_MAX, USHRT_MAX
+};
+import std::libc::stddef { max_align_t, nullptr_t, ptrdiff_t, size_t };
+import std::libc::stdint {
+    INT8_MAX, INT8_MIN, INT16_MAX, INT16_MIN, INT32_MAX, INT32_MIN, INT64_MAX, INT64_MIN,
+    INTMAX_MAX, INTMAX_MIN, INTPTR_MAX, INTPTR_MIN, PTRDIFF_MAX, PTRDIFF_MIN, SIZE_MAX,
+    UINT8_MAX, UINT16_MAX, UINT32_MAX, UINT64_MAX, UINTMAX_MAX, UINTPTR_MAX,
+    int8_t, int16_t, int32_t, int64_t, intmax_t, intptr_t, uint8_t, uint16_t, uint32_t, uint64_t, uintmax_t, uintptr_t
 };
 
 // Importers get these names of each topic, unqualified and as integer::name.
+
 export {
-    int8_t, int16_t, int32_t, int64_t, uint8_t, uint16_t, uint32_t, uint64_t, intptr_t, uintptr_t, intmax_t, uintmax_t,
-    INT8_MIN, INT16_MIN, INT32_MIN, INT64_MIN, INT8_MAX, INT16_MAX, INT32_MAX, INT64_MAX,
-    UINT8_MAX, UINT16_MAX, UINT32_MAX, UINT64_MAX,
-    INTPTR_MIN, INTPTR_MAX, UINTPTR_MAX, INTMAX_MIN, INTMAX_MAX, UINTMAX_MAX, PTRDIFF_MIN, PTRDIFF_MAX, SIZE_MAX
+    CHAR_BIT, CHAR_MAX, CHAR_MIN, INT_MAX, INT_MIN, LLONG_MAX, LLONG_MIN, LONG_MAX, LONG_MIN,
+    SCHAR_MAX, SCHAR_MIN, SHRT_MAX, SHRT_MIN, UCHAR_MAX, UINT_MAX, ULLONG_MAX, ULONG_MAX, USHRT_MAX
 };
-export { size_t, ptrdiff_t, max_align_t, nullptr_t };
 export {
-    CHAR_BIT, CHAR_MIN, CHAR_MAX, SCHAR_MIN, SCHAR_MAX, UCHAR_MAX, SHRT_MIN, SHRT_MAX, USHRT_MAX,
-    INT_MIN, INT_MAX, UINT_MAX, LONG_MIN, LONG_MAX, ULONG_MAX, LLONG_MIN, LLONG_MAX, ULLONG_MAX
+    INT8_MAX, INT8_MIN, INT16_MAX, INT16_MIN, INT32_MAX, INT32_MIN, INT64_MAX, INT64_MIN,
+    INTMAX_MAX, INTMAX_MIN, INTPTR_MAX, INTPTR_MIN, PTRDIFF_MAX, PTRDIFF_MIN, SIZE_MAX,
+    UINT8_MAX, UINT16_MAX, UINT32_MAX, UINT64_MAX, UINTMAX_MAX, UINTPTR_MAX,
+    int8_t, int16_t, int32_t, int64_t, intmax_t, intptr_t, uint8_t, uint16_t, uint32_t, uint64_t, uintmax_t, uintptr_t
 };
+export { max_align_t, nullptr_t, ptrdiff_t, size_t };

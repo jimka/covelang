@@ -39,11 +39,16 @@
     3. Notes for maintainers, as `//` comments. Ported code gives its source, the commit and the license notice here.
     4. The imports, a blank line, then the export lines ([spec 2.1](../spec/2-modules.md#21-placement-rule)). An export
        line has a comment saying why importers need what it passes on.
+       Write both in the order that `cove fmt --sort-imports` gives
+       ([Sorting imports](../build/commands.md#sorting-imports)): `std`'s modules, `ext`'s, the others, the `import c`
+       lines, the export lines, with a blank line between these parts.
     5. Constants, then types, impls and functions.
 - A helper comes before the first function or impl that calls it. A reader then meets each name before its use, as
   in C. Functions that call each other keep any order.
 - An impl follows its type, after the helpers it calls.
 - Import the names you use unqualified with a list: `import std::types { size_t };`. Import a module whole to
   qualify its names: `io::printf`.
+- A `//` comment about one import goes directly above its line or after its `;`. A heading for a group of imports is a
+  `/* … */` comment, or a `//` comment with a blank line below it.
 - A rename with `as` has a comment saying why.
 - `static` keeps a function or variable inside its module ([spec 2.2](../spec/2-modules.md#22-visibility)).

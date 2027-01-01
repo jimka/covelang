@@ -29,7 +29,7 @@ The public declarations of [lib/std/cli/parser.cove](https://github.com/jimka/co
 It passes on:
 
 ```cove
-export { Str, Slice, Error };
+export { Error, Slice, Str };
 ```
 
 The names it passes on from other modules: [`Error`](../error.md#Error), [`Slice`](../slice.md#Slice), [`Str`](../string.md#Str).

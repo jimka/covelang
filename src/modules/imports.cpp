@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <array>
+#include <ranges>
 #include <string_view>
+#include <tuple>
 
 #include "lex/lexer.h"
 #include "support/diag.h"
@@ -55,7 +57,7 @@ bool is_package_requirement(std::string_view text) {
  */
 class ImportScanner {
 public:
-    explicit ImportScanner(const SourceFile &file) : _lexer(file) {
+    explicit ImportScanner(const SourceFile &file) : _lexer(file, 0, &_records) {
         _tok = _lexer.next();
     }
 
@@ -81,6 +83,7 @@ public:
         }
 
         out.words = std::move(_words);
+        out.comments = std::move(_records.comments);
     }
 
 private:
@@ -424,6 +427,7 @@ private:
         _tok = _lexer.next();
     }
 
+    LexRecords _records;  // before the lexer, which fills it
     Lexer _lexer;
     Token _tok;
     std::vector<Token> _words;  // ImportSection::words, kept as the scan reads them
@@ -492,11 +496,15 @@ void attach_entry(ImportSection &section, ExportedName &entry) {
             return;
         }
     } else {
-        auto lists = [&](const Import &each) {
-            return each.kind == ImportKind::Module &&
-                   std::ranges::count(each.names, entry.name, &ImportedName::binding) > 0;
-        };
-        import = find_import(section, lists);
+        // Two lists may hold one C name; the first by place passes it on, as the lines' order means nothing (spec 2.4).
+        for (Import &each : section.imports) {
+            bool lists = each.kind == ImportKind::Module &&
+                         std::ranges::count(each.names, entry.name, &ImportedName::binding) > 0;
+
+            if (lists && (!import || module_place(each.module_name()) < module_place(import->module_name()))) {
+                import = &each;
+            }
+        }
 
         if (import == nullptr) {
             return;
@@ -534,7 +542,188 @@ void attach_exports(ImportSection &section) {
     }
 }
 
+/** Where a part of the import section stands: its section, then its order there. */
+using Place = std::tuple<int, int, std::string>;
+
+/** The places after the modules' (module_place): of C headers, and of export lines, or of lists among those. */
+constexpr int C_HEADERS = 3;
+constexpr int EXPORTS = 4;
+
+/** The bytes of `comment` in `file`. */
+ByteSpan span_of(const SourceFile &file, const Comment &comment) {
+    const TextRange &range = comment.range;
+
+    return {file.line_starts[range.line - 1] + range.col - 1, file.line_starts[range.end_line - 1] + range.end_col - 1};
+}
+
+/**
+ * Where the `#!` line and the comments that may be about the file end: the one that starts it, every `//` and every doc
+ * comment, with what stands above them or on their last line, but not on a line that goes on with the first import.
+ */
+uint32_t head_end(const SourceFile &file, const ImportSection &section) {
+    uint32_t end = file.text.starts_with("#!") ? file.line_starts[1] - 1 : 0;
+    uint32_t line = 0;  // the last line of the last comment that stays
+
+    for (const Comment &comment : section.comments) {
+        ByteSpan at = span_of(file, comment);
+
+        if (at.begin < section.imports[0].loc.offset &&
+            (comment.line_comment || file.text.compare(at.begin, 3, "/**") == 0 || comment.range.line == line ||
+             &comment == section.comments.data())) {
+            line = comment.range.end_line;
+            end = comment.alone_after ? at.end : end;
+        }
+    }
+
+    return end;
+}
+
+/** Sorts one file's import section (sorted_imports). */
+class ImportSorter {
+public:
+    ImportSorter(const SourceFile &file, const ImportSection &section) : _file(file), _section(section) {}
+
+    SortedImports run() {
+        const uint32_t head = _end;
+        size_t first = _file.text.find_first_not_of(" \t\n", head);
+
+        for (const Import &import : _section.imports) {
+            bool header = import.kind == ImportKind::CHeader;
+            auto [place, name] = module_place(import.module_name());
+            add({header ? C_HEADERS : place, header ? _next : 0, name}, import);  // headers as written
+        }
+
+        for (const Export &line : _section.exports) {
+            auto [place, name] = module_place(join_path(line.path, "::") + line.header);
+            place = line.kind == ExportKind::List ? EXPORTS : line.kind == ExportKind::CHeader ? C_HEADERS : place;
+            add({EXPORTS, place, name}, line);
+        }
+
+        std::string above = _parts.front().second;
+        std::ranges::stable_sort(_parts, {}, &std::pair<Place, std::string>::first);
+        bool spaced = head == 0 || _parts.front().second == above || std::ranges::count(slice(head, first), '\n') > 1;
+        std::string sorted = spaced ? "" : "\n";
+
+        for (size_t i = 0; i < _parts.size(); i++) {
+            bool apart = i > 0 && std::get<0>(_parts[i - 1].first) != std::get<0>(_parts[i].first);
+            sorted += (apart ? "\n" : "") + _parts[i].second;
+        }
+
+        return {static_cast<uint32_t>(_file.text.rfind('\n', first) + 1), _end, sorted};
+    }
+
+private:
+    /** The file's text from byte `begin` to `end`. */
+    std::string slice(size_t begin, size_t end) const {
+        return _file.text.substr(begin, end - begin);
+    }
+
+    /**
+     * Add `line`, the section's next import or export, and the comments above it that head its section. Each name of
+     * its list goes where another stood, so that commas and line breaks stay; a comment before the `;` keeps the list
+     * as it is, since it may be about one name or several.
+     */
+    void add(Place place, const auto &line) {
+        const ByteSpan &whole = _lines[static_cast<size_t>(_next++)];
+        size_t heading = _file.text.find_first_not_of(" \t\n", _end);
+        size_t at = whole.begin;
+        auto names = line.names;
+        std::string text;
+
+        auto inside = [&](const Comment &comment) {
+            return span_of(_file, comment).begin > line.loc.offset && span_of(_file, comment).end <= line.end.offset;
+        };
+
+        if (std::ranges::none_of(_section.comments, inside)) {
+            std::ranges::sort(names, {}, [](const auto &name) { return name_order(name.text()); });
+        }
+
+        for (size_t i = 0; i < names.size(); i++) {
+            ByteSpan old = line.names[i].span();
+            text += slice(at, old.begin) + slice(names[i].span().begin, names[i].span().end);
+            std::get<2>(place) += name_order(names[i].text());
+            at = old.end;
+        }
+
+        // With the blank line below it, which keeps a `//` comment from being the next line's.
+        if (heading < whole.begin) {
+            _parts.push_back({{std::get<0>(place), -1, ""}, slice(heading, whole.begin)});
+        }
+
+        _parts.emplace_back(std::move(place), text + slice(at, whole.end) + "\n");
+        _end = whole.end;
+    }
+
+    const SourceFile &_file;
+    const ImportSection &_section;
+    std::vector<ByteSpan> _lines = import_lines(_file, _section);
+    int _next = 0;                              // the index in _lines of the line to add
+    uint32_t _end = head_end(_file, _section);  // where the last line added ends
+    std::vector<std::pair<Place, std::string>> _parts;  // the lines and the headings, each with its line breaks
+};
+
 } // namespace
+
+std::string name_order(const std::string &name) {
+    std::string key;
+
+    for (size_t i = 0; i < name.size();) {
+        size_t end = std::min(name.find_first_not_of("0123456789", i), name.size());
+        size_t start = std::min(name.find_first_not_of('0', i), end);
+
+        // A 9 for each digit, then a 0, puts a longer number after a shorter one.
+        key += end > i ? std::string(end - start, '9') + "0" + name.substr(start, end - start) : name.substr(i, 1);
+        i = std::max(end, i + 1);
+    }
+
+    return key + '\0' + name;
+}
+
+std::pair<int, std::string> module_place(const std::string &name) {
+    return {name.starts_with("std::") ? 0 : name.starts_with("ext::") ? 1 : 2, name_order(name)};
+}
+
+std::vector<ByteSpan> import_lines(const SourceFile &file, const ImportSection &section) {
+    std::vector<ByteSpan> lines;
+    uint32_t last = section.imports.empty() ? 0 : head_end(file, section);
+
+    auto add = [&](const auto &line) {
+        ByteSpan at{line.loc.offset, line.end.offset + 1};
+        uint32_t top = line.loc.line();
+
+        for (const Comment &comment : section.comments | std::views::reverse) {
+            uint32_t begin = span_of(file, comment).begin;
+
+            if (begin >= last && begin < at.begin && comment.range.end_line + (comment.line_comment ? 1 : 0) == top) {
+                at.begin = begin;
+                top = comment.range.line;
+            }
+        }
+
+        uint32_t end = at.end;
+
+        // A comment with code after it on its last line is that code's, as where cove fmt splits lines.
+        for (const Comment &comment : section.comments) {
+            if (ByteSpan next = span_of(file, comment); file.text.find_first_not_of(" \t", end) == next.begin) {
+                at.end = comment.range.line < comment.range.end_line ? end : at.end;
+                end = next.end;
+                at.end = comment.alone_after ? end : at.end;
+            }
+        }
+
+        last = at.end;
+        lines.push_back(at);
+    };
+
+    std::ranges::for_each(section.imports, add);
+    std::ranges::for_each(section.exports, add);
+
+    return lines;
+}
+
+SortedImports sorted_imports(const SourceFile &file, const ImportSection &section) {
+    return ImportSorter(file, section).run();
+}
 
 std::string Import::module_name() const {
     return join_path(path, "::");
@@ -560,7 +749,7 @@ std::string Export::text() const {
     std::string entries;
 
     for (const ExportedName &entry : names) {
-        entries += (entries.empty() ? "" : ", ") + (entry.qualifier.empty() ? "" : entry.qualifier + "::") + entry.name;
+        entries += (entries.empty() ? "" : ", ") + entry.text();
     }
 
     return "export { " + entries + " }";

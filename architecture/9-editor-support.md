@@ -108,7 +108,9 @@ For hover, `hoverAt` gives its text and the ranges of the doc comments in it (`d
 
 ## Unused imports (`imports.js`)
 
-`imports.js` reads the `unused` lines (`parseIndex`'s `unused`, each file's findings, and `paused`, the error count of the `paused` line; none while the index is `kept`, when its pause item stays hidden too) into hint diagnostics tagged unnecessary in the `cove-unused` collection, refreshed on `onDidChange` and as documents open and change, a quick fix per finding and the source action `source.organizeImports` over all of them (`actionsFor`), both applying the deletions the lines give, a finding's `removal` and every finding's `share`, moved to the document's lines (`findingsIn`, which leaves out a span once a line of it changes or the lines between shift, by `lineMapping`), and shows a status bar item while the active file has an import statement and its index is paused (`showPause`), whose hints it then leaves out (`unusedIn`).
+`imports.js` reads the `unused` lines (`parseIndex`'s `unused`, each file's findings, and `paused`, the error count of the `paused` line; none while the index is `kept`, when its pause item stays hidden too) into hint diagnostics tagged unnecessary in the `cove-unused` collection, refreshed on `onDidChange` and as documents open and change, a quick fix per finding (`actionsFor`), which applies the deletion its line gives, the finding's `removal`, moved to the document's lines (`findingsIn`, which leaves out a span once a line of it changes or the lines between shift, by `lineMapping`), and shows a status bar item while the active file has an import statement and its index is paused (`showPause`), whose hints it then leaves out (`unusedIn`).
+
+`actionsFor` also always offers `source.organizeImports` and `source.sortImports` (`SORT_IMPORTS`), without an edit, so offering them runs nothing. `resolveSort` gives the chosen one its edit: for Organize Imports it takes every finding's `share` out of the document's text in memory, none while the index is paused, and both give that text to `cove fmt --print FILE --only-imports` by `layOut` of `format.js`. The command `cove.sortImports` applies the action of its kind. The two kinds are siblings, as a kind includes those below it, and VS Code shows a menu for more than one match.
 
 ## What the refactorings share (`refactor.js`)
 
@@ -163,7 +165,7 @@ For hover, `hoverAt` gives its text and the ranges of the doc comments in it (`d
 
 ## Formatting (`format.js`)
 
-`format.js` (`registerFormatting`) is the formatting provider of Format Document and `editor.formatOnSave`: in a trusted workspace it runs `cove fmt --print FILE`, with the file's name for a file alone, through `checkWith` with the document's text, and gives one `TextEdit` of the part between the common prefix and suffix of the old and new text (`changedPart`), none when the document changed meanwhile, and shows cove's first error line, or that cove is older than the extension on status 2.
+`format.js` (`registerFormatting`) is the formatting provider of Format Document and `editor.formatOnSave`: in a trusted workspace it runs `cove fmt --print FILE`, with the file's name for a file alone, through `checkWith` with the document's text, and gives one `TextEdit` of the part between the common prefix and suffix of the old and new text (`changedPart`), none when the document changed meanwhile, and shows cove's first error line, or that cove is older than the extension on status 2. `layOut` does this for any text that cove shall read in the document's place and any options, for Organize Imports and Sort Imports too.
 
 ## The API reference (`tools/docs/gen_api.py`)
 

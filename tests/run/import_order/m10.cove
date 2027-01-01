@@ -1,0 +1,10 @@
+import c "wide.h";
+import m2;
+
+int ten_value(void) {
+    return WIDTH;
+}
+
+int cell_size(void) {
+    return m2::cell_size();
+}

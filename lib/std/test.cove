@@ -26,21 +26,22 @@
 
 // The generated program appends what cove's runner judges a test by to a results file.
 import std::error { Error };
-import std::libc::stddef { size_t };
-import std::string { Str };
-import std::ops;
-import std::posix::stat;
-import std::posix::unistd;
 import std::libc::io;
+import std::libc::stddef { size_t };
 import std::libc::stdlib;
 import std::libc::string as cstring;
 import std::libc::varargs;
+import std::ops;
+import std::posix::stat;
+import std::posix::unistd;
+import std::string { Str };
+
 import c "sys/resource.h";    // getrlimit, setrlimit, RLIMIT_CORE
 import c "sys/prctl.h";       // prctl
 import c "linux/prctl.h";     // PR_SET_DUMPABLE
 
 // Importers get the types the checks take: Error, size_t and Str, with their methods.
-export { Error, size_t, Str };
+export { Error, Str, size_t };
 
 /** The status of a skip in a direct run; cove's runner reads the results file instead. */
 static constexpr int SKIPPED_STATUS = 97;

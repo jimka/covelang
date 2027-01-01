@@ -17,11 +17,12 @@ import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::string { Str };
 import std::text::utf8::scan::portable;
+
 import c "arm_neon.h";
 
 // Importers get size_t and Str, the types of valid_prefix and count, and portable's count, whose 16-byte vectors
 // compile to Neon.
-export { size_t, Str, portable::count };
+export { Str, portable::count, size_t };
 
 /**
  * Finds the validator's error bits of 16 bytes.

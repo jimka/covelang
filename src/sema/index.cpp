@@ -1538,7 +1538,7 @@ private:
             }
         }
 
-        std::vector<ByteSpan> all = import_removal(file.text, import, entries);
+        std::vector<ByteSpan> all = import_removal(*unused[0].module, import, entries);
         auto next = all.begin();
 
         for (const UnusedImport &finding : unused) {
@@ -1549,7 +1549,7 @@ private:
             bool own = next != all.end() && next->begin <= finding.loc.offset;
             std::vector<uint32_t> alone(entries.empty() ? 0 : 1, finding.loc.offset);
             keep("unused", finding.loc, end, unused_import_message(finding), unused_import_title(finding),
-                 range_of(file, import_removal(file.text, import, alone)[0]),
+                 range_of(file, import_removal(*unused[0].module, import, alone)[0]),
                  own ? range_of(file, *next++) : TextRange{});
         }
     }
@@ -1563,7 +1563,7 @@ private:
         const SourceFile &file = *_module->file;
         auto entry = [&](const Loc &loc, const Spot &end, const std::string &name) {
             keep("importentry", import.loc, spot_of(loc), end, name,
-                 range_of(file, import_removal(file.text, import, {loc.offset})[0]));
+                 range_of(file, import_removal(*_module, import, {loc.offset})[0]));
         };
         bool path = !import.path.empty();
         Edit listing = list_edit(*_module, import, "*");

@@ -32,20 +32,20 @@
 // is close-on-exec, the accepted ones by accept4, declared below where glibc hides it. A connect a signal interrupts
 // is finished by polling for POLLOUT.
 import std::error { Error };
-import std::string { Str, NOT_FOUND };
-import std::slice { Slice };
-import std::io;     // Fd, which each socket composes
 import std::fmt;    // parse_uint and format_uint, for ports and scopes
+import std::io;     // Fd, which each socket composes
 import std::libc::assert;
 import std::libc::errno;
+import std::libc::stddef { offsetof, size_t };
+import std::libc::stdint { UINT16_MAX, UINT32_MAX, uint16_t, uint32_t, uint64_t };
 import std::libc::string as cstring;    // memchr, memcpy and strlen; `as`, since std::string binds `string`
-import std::libc::stddef { size_t, offsetof };
-import std::libc::stdint { uint16_t, uint32_t, uint64_t, UINT16_MAX, UINT32_MAX };
+import std::posix::in;                  // sockaddr_in and sockaddr_in6, htons and ntohs
+import std::posix::inet;                // inet_pton and inet_ntop
+import std::posix::netdb;               // getaddrinfo, freeaddrinfo, the EAI_ codes and NI_MAXHOST
+import std::posix::poll;                // poll and POLLOUT, to finish a connect a signal interrupted
 import std::posix::socket;    // socket, bind, listen, connect, send, sendto, recvmsg, shutdown, the AF_ and SOCK_ names
-import std::posix::in;        // sockaddr_in and sockaddr_in6, htons and ntohs
-import std::posix::netdb;     // getaddrinfo, freeaddrinfo, the EAI_ codes and NI_MAXHOST
-import std::posix::inet;      // inet_pton and inet_ntop
-import std::posix::poll;      // poll and POLLOUT, to finish a connect a signal interrupted
+import std::slice { Slice };
+import std::string { NOT_FOUND, Str };
 
 // Importers get net::Error, the last result of every function that can fail, with its methods, net::Str, the type of
 // the text Address::parse and resolve read, and net::Fd, the type each socket composes.

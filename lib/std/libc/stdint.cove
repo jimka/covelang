@@ -25,8 +25,9 @@ import c "stdint.h";
 import c "inttypes.h";
 
 // Importers get every name its headers make visible here.
-export c "stdint.h";
+
 export c "inttypes.h";
+export c "stdint.h";
 
 /**
  * Signed integers of exactly 8, 16, 32 and 64 bits, in two's complement with no padding bits. C23 makes them optional;

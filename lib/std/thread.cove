@@ -31,16 +31,17 @@
 // pthread_ function returns 0 or its error number, so spawn's failure is built from it; the calls that fail only on a
 // broken contract are checked by assert, in debug builds only.
 import std::error { Error };
-import std::ops;
-import std::time;    // Instant and Duration, for wait_for
 import std::libc::assert;
-import std::libc::errno;                  // EAGAIN, EINTR and ETIMEDOUT, the futex call's answers; EBUSY under TSan
-import std::libc::stdint;                 // uint32_t, int32_t, INT32_MAX, int64_t and INT64_MAX
-import std::libc::time as ctime;          // struct timespec; `as`, since std::time binds `time`
+import std::libc::errno;            // EAGAIN, EINTR and ETIMEDOUT, the futex call's answers; EBUSY under TSan
+import std::libc::stdint;           // uint32_t, int32_t, INT32_MAX, int64_t and INT64_MAX
+import std::libc::time as ctime;    // struct timespec; `as`, since std::time binds `time`
+import std::ops;
 import std::posix::unistd { syscall };    // the futex system call, which glibc does not wrap
-import c "sys/syscall.h";                 // SYS_futex
-import c "linux/futex.h";                 // FUTEX_WAIT_BITSET_PRIVATE, FUTEX_WAKE_PRIVATE and FUTEX_BITSET_MATCH_ANY
 import std::thread::raw;                  // pthread.h, for threads and sched_yield, and stdatomic.h
+import std::time;                         // Instant and Duration, for wait_for
+
+import c "sys/syscall.h";    // SYS_futex
+import c "linux/futex.h";    // FUTEX_WAIT_BITSET_PRIVATE, FUTEX_WAKE_PRIVATE and FUTEX_BITSET_MATCH_ANY
 
 // Importers get thread::Error with its methods, the type spawn and init return.
 export { Error };

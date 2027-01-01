@@ -1,0 +1,10 @@
+// m2 and m10 import each other, so they are one import cycle, whose modules keep the order of names too: cell.h is read
+// before wide.h, as 2 is below 10.
+import c "cell.h";
+import m10;
+
+export c "cell.h";
+
+int cell_size(void) {
+    return (int)sizeof(cell) * m10::ten_value();
+}

@@ -16,6 +16,12 @@ namespace cove {
 
 struct Module;
 
+/** Bytes `begin` to `end` of a file. */
+struct ByteSpan {
+    uint32_t begin = 0;
+    uint32_t end = 0;
+};
+
 /**
  * A name listed in a selective import, `import io { print, Writer as W };` (spec 2.5), or after a C header,
  * `import c "h" { __foo };` (spec 2.4).
@@ -27,6 +33,12 @@ struct ImportedName {
     /** The name it is bound as in the importing file: `name`, or the `as` alias, which a C header's list lacks. */
     std::string binding;
     Loc binding_loc;
+
+    /** `n` or `n as m`. */
+    std::string text() const { return binding == name ? name : name + " as " + binding; }
+
+    /** The bytes of that in the file. */
+    ByteSpan span() const { return {loc.offset, binding_loc.offset + static_cast<uint32_t>(binding.size())}; }
 };
 
 enum class ImportKind : uint8_t {
@@ -106,6 +118,14 @@ struct ExportedName {
 
     /** The import line it passes `name` on from, set by attach_exports; null for a C name of the file's own headers. */
     const Import *import = nullptr;
+
+    /** `n` or `m::n`. */
+    std::string text() const { return (qualifier.empty() ? "" : qualifier + "::") + name; }
+
+    /** The bytes of that in the file. */
+    ByteSpan span() const {
+        return {(qualifier.empty() ? loc : qualifier_loc).offset, loc.offset + static_cast<uint32_t>(name.size())};
+    }
 };
 
 enum class ExportKind : uint8_t {
@@ -156,6 +176,9 @@ struct ImportSection {
      * that start a line, `c` before a header, `as` before an alias, `link` and `pkg` before their strings.
      */
     std::vector<Token> words;
+
+    /** Every comment up to the first token after the section, in order; one inside a line may be there twice. */
+    std::vector<Comment> comments;
 };
 
 /**
@@ -169,6 +192,38 @@ struct ImportSection {
  * @returns false if the section is malformed; the error is already reported.
  */
 bool scan_import_section(const SourceFile &file, ImportSection &out);
+
+/**
+ * A text that compares as `name` does among sorted names: by bytes, so uppercase, `_`, lowercase, but a run of digits
+ * by its value, as int8_t before int16_t; names that differ only in leading zeros by bytes.
+ */
+std::string name_order(const std::string &name);
+
+/**
+ * Where the module `name` stands among others, in sorted imports and in the order their C headers are read: std's
+ * modules (0), ext's (1), others (2), each by name_order.
+ */
+std::pair<int, std::string> module_place(const std::string &name);
+
+/**
+ * The bytes of each import, then of each export line, of `file` with the line's comments: before it on its source line,
+ * after its `;` with no code after them, and the `//` ones directly above it, but not above the first import, where
+ * they may be about the file.
+ */
+std::vector<ByteSpan> import_lines(const SourceFile &file, const ImportSection &section);
+
+/**
+ * The part of a file from its first import line, or the heading above it, to its last import or export line, sorted.
+ * The text starts with a line break where a blank line must be added above it.
+ */
+struct SortedImports {
+    uint32_t begin = 0;
+    uint32_t end = 0;
+    std::string text;
+};
+
+/** Sort the import section `section` of `file`, which has an import (docs/build/commands.md, Sorting imports). */
+SortedImports sorted_imports(const SourceFile &file, const ImportSection &section);
 
 /** Join module path segments with `separator`. */
 std::string join_path(const std::vector<std::string> &segments, const std::string &separator);

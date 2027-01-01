@@ -56,20 +56,21 @@
 // COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN
 // CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 // THE SOFTWARE.
-import std::libc::stddef { size_t };
-import std::libc::stdint { int32_t, int64_t, uint64_t, uint32_t, INT64_MAX, UINT32_MAX, UINT64_MAX };
-import std::libc::string as cstring;    // memcpy and memset; `as`, since std::string binds `string`
-import std::libc::assert;
+
 import std::error { Error };
-import std::string { Str, String, Builder, Writer };
-import std::slice { Slice };
-import std::libc::io;
-import std::libc::varargs;
-import std::text::ascii;
 import std::fmt::pow10;
+import std::libc::assert;
+import std::libc::io;
+import std::libc::stddef { size_t };
+import std::libc::stdint { INT64_MAX, UINT32_MAX, UINT64_MAX, int32_t, int64_t, uint32_t, uint64_t };
+import std::libc::string as cstring;    // memcpy and memset; `as`, since std::string binds `string`
+import std::libc::varargs;
+import std::slice { Slice };
+import std::string { Builder, Str, String, Writer };
+import std::text::ascii;
 
 // Importers get size_t, int64_t, uint64_t and fmt::Error, the types the functions return.
-export { size_t, int64_t, uint64_t, Error };
+export { Error, int64_t, size_t, uint64_t };
 
 enum : size_t {
     BUFFER_SIZE = 32,    // the bytes a `format_` function may write: 24 of text and a null, with room to spare

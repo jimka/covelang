@@ -26,8 +26,8 @@
  * See: [the std::bench guide](https://covelang.org/std/bench/), [std::bench](https://covelang.org/api/std/bench/).
  */
 
-import std::libc::stddef { size_t };
 import std::libc::io;
+import std::libc::stddef { size_t };
 import std::libc::stdlib;
 import std::time;
 

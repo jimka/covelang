@@ -1,0 +1,2 @@
+// Has the C read `type_s` before `macro_s`, which comes first by name.
+import type_s;

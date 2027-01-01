@@ -24,7 +24,7 @@ The public declarations of [lib/std/math/simd/portable.cove](https://github.com/
 It passes on:
 
 ```cove
-export { Vec4f, Vec4d, Mat4f, Mat4d };
+export { Mat4d, Mat4f, Vec4d, Vec4f };
 ```
 
 The names it passes on from other modules: [`Mat4d`](../../types/matrix.md#Mat4d), [`Mat4f`](../../types/matrix.md#Mat4f), [`Vec4d`](../../types/vector.md#Vec4d), [`Vec4f`](../../types/vector.md#Vec4f).

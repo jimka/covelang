@@ -29,7 +29,7 @@ The public declarations of [lib/std/json.cove](https://github.com/jimka/covelang
 It passes on:
 
 ```cove
-export { Str, Utf8, Error, Arena, Builder, size_t, int64_t, uint32_t, uint64_t };
+export { Arena, Builder, Error, Str, Utf8, int64_t, size_t, uint32_t, uint64_t };
 ```
 
 The names it passes on from other modules: [`Arena`](mem/arena.md#Arena), [`Builder`](string.md#Builder), [`Error`](error.md#Error), [`Str`](string.md#Str), [`Utf8`](text/utf8.md#Utf8).

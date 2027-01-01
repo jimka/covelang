@@ -26,7 +26,7 @@ The public declarations of [lib/std/protobuf/wire.cove](https://github.com/jimka
 It passes on:
 
 ```cove
-export { size_t, int64_t, uint64_t };
+export { int64_t, size_t, uint64_t };
 ```
 
 ## <a id="MAX_VARINT"></a>`MAX_VARINT`

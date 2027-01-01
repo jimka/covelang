@@ -1,0 +1,8 @@
+import two_first;
+
+/** What `one`'s impl gives, plus the C name that comes with it. */
+int shown(void) {
+    int x = 3;
+
+    return x.show() + two_first::tag;
+}

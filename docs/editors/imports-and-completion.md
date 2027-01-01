@@ -4,18 +4,49 @@
 
 A C name that the module's C file does not make visible, or does not declare, has a warning that names the module that exposes it, as `'low_value' is not visible here; module 'low' exposes it: import it`, or the lines to write for a name of another module's own header that the module does not pass on. Ctrl+. on it offers `Import 'low'` ([Quick fixes](checking-and-navigation.md#quick-fixes)).
 
-The imports a file does not use show faded: an import nothing in the file uses, else each entry of its list that is never used, and its `{ * }` when no name it brings is used. Hovering one shows why, such as `'math' is imported but never used`. They are hints, so the Problems view does not list them. Ctrl+. on one offers its fix, `Remove unused import 'math'`, `Remove 'two' from the import` or `Remove '{ * }'`, and Organize Imports (Shift+Alt+O), or "Remove all unused imports" under Source Action…, removes every one in the file.
+The imports a file does not use show faded: an import nothing in the file uses, else each entry of its list that is never used, and its `{ * }` when no name it brings is used. Hovering one shows why, such as `'math' is imported but never used`. They are hints, so the Problems view does not list them. Ctrl+. on one offers its fix, `Remove unused import 'math'`, `Remove 'two' from the import` or `Remove '{ * }'`, and Organize Imports (Shift+Alt+O, or Organize imports under Source Action…) removes every one in the file and sorts the others.
 
-| Before | After the fix |
+| Before | After the quick fix |
 |---|---|
 | `import std::libc::math;` on its own line | the line is gone |
 | `import util { one, two };` | `import util { one };` |
 | `import text { * };` | `import text;` |
 | `import shapes {` / `    Area, // the area` / `    Point` / `};`, `Area` unused | `import shapes {` / `    Point` / `};` |
+| `// for tables` / `import map;` | both lines are gone |
+
+Removing a whole import also removes the comments that are about it: the `//` lines directly above it, a `/* … */` before it on its line, and a comment after its `;` with no code after it. These stay:
+
+- a `/* … */` comment on lines of its own, and a `//` comment with a blank line below it, which head a group of imports;
+- every comment above the file's first import, which may be about the file. If the first import goes and the next one has a `//` comment above it, that comment then stands above the first import, and Organize Imports keeps it at the top;
+- the comments of an import that only loses its list or a name of it.
 
 They come from the index of the last check, which finds them as [`warn_unused_imports`](../build/projects.md#coveproject) does, whatever `cove.project` says: only imports of modules, not `import c`, an import an export line names counting as used, in the files under `source/`, test files included. An import that brings in a trait impl for a built-in, pointer or C struct type from outside the trait's module shows no unused import, since a bound may need it, nor, in a file with an `import c` line, one that brings in a C header, which that file's header may rely on ([`warn_unused_imports`](../build/projects.md#coveproject) says more). A name used only in your macros or in an attribute's arguments counts by its spelling. An import that another import makes redundant, giving the same names, is not shown.
 
-While the program has an error, no import is judged, and no hints show, in any of its files: the status bar says `Unused imports paused: 2 errors`, and clicking it opens the Problems view. While the extension keeps an earlier index, as after a syntax error it does not go past, the item that says so shows instead ([navigation](checking-and-navigation.md#navigation-hover-and-colours)). Once a check finds no error, the hints come back and the item goes. A line you changed since the last check loses its hints until the next check ends. Removing an import does not sort the others or remove a blank line it leaves. The index gives the exact range that each fix removes ([the editor index](../build/editor-index.md#the-editor-index)), so a name that is not ASCII, a second import on a line and a comment inside a list, which goes with the entry it follows, are removed as written. With `warn_unused_imports = true` in `cove.project`, each finding also shows as the check's warning, in the Problems view.
+While the program has an error, no import is judged, and no hints show, in any of its files: the status bar says `Unused imports paused: 2 errors`, and clicking it opens the Problems view. While the extension keeps an earlier index, as after a syntax error it does not go past, the item that says so shows instead ([navigation](checking-and-navigation.md#navigation-hover-and-colours)). Once a check finds no error, the hints come back and the item goes. A line you changed since the last check loses its hints until the next check ends. A quick fix does not sort the other imports or remove a blank line it leaves. The index gives the exact range that each fix removes ([the editor index](../build/editor-index.md#the-editor-index)), so a name that is not ASCII, a second import on a line and a comment inside a list, which goes with the entry it follows, are removed as written. With `warn_unused_imports = true` in `cove.project`, each finding also shows as the check's warning, in the Problems view.
+
+## Sort Imports
+
+Two commands put a file's imports in order: `std`'s modules, `ext`'s, the others, the `import c` lines as you wrote them, and the export lines, each part with a blank line above it. The names inside `{ }` are sorted too. [Sorting imports](../build/commands.md#sorting-imports) gives the order and says where comments go.
+
+| Command | How to run it | Does |
+|---|---|---|
+| Organize Imports | Shift+Alt+O, or Source Action… | removes the unused imports and sorts the others |
+| Sort Imports | Cove: Sort Imports in the command palette, or Source Action… | sorts, and removes nothing |
+
+Both work on the text in the editor, saved or not, and make one edit, so one undo takes it back. Format Document never sorts.
+
+While the program has an error, Cove cannot tell which imports are unused, so Organize Imports only sorts. An import whose module is not found stops both, as Cove cannot read the file's imports then: nothing changes, and VS Code shows cove's first error. Neither runs in a workspace that is not trusted.
+
+To sort on save, list one of them in `settings.json`. `editor.formatOnSave` works beside it:
+
+```json
+"[cove]": {
+    "editor.codeActionsOnSave": { "source.sortImports": "explicit" },
+    "editor.formatOnSave": true
+}
+```
+
+`source.organizeImports` in its place also removes the unused imports, and listing both does nothing more.
 
 ## Completion
 

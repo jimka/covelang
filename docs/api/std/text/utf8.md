@@ -27,7 +27,7 @@ The public declarations of [lib/std/text/utf8.cove](https://github.com/jimka/cov
 It passes on:
 
 ```cove
-export { uint32_t, size_t, Str };
+export { Str, size_t, uint32_t };
 ```
 
 The names it passes on from other modules: [`Str`](../string.md#Str).

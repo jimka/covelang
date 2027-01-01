@@ -582,3 +582,19 @@ Checked by hand in VS Code:
 [^kind]: VS Code applies a single matching action at once and shows a menu for several, and a kind includes its sub-kinds. This is from knowledge of VS Code, not tested here, so it is among the checks by hand. TypeScript's extension uses `source.sortImports` in the same way.
 
 [^by-name]: Sorting by component index would be shorter, but the index depends on the program's entry file. By name, a module's header order depends only on the modules it reaches, so a library reads its headers alike in every program.
+
+---
+
+## Implementation Notes
+
+- **`Program::dependencies` is a field, not a function.** `finish_graph` fills it once. `c_headers` asked the function at every step of its walk, and with the names' orders to compute each time, `cove check` of `tests/std` took about a tenth longer. With the field it takes what it took before the change. `src/backend/emit_c.cpp` reads the field too.
+- **Names are found and compared by what the scanner parsed, not by the line's text.** `ImportedName` and `ExportedName` give their text and their bytes (`text`, `span`). The plan looked for the list after the line's last `"`, which misses the list of `import c "h" { __b, __a } link "m";`. Export lists compared by their raw text sorted `{ a,b }` and `{ a, c }` by their blanks, so a second sort could differ.
+- **A list keeps its order if a comment stands anywhere before the line's `;`**, found among the recorded comments, not by a `/` in the text. So `with_sorted_names` is part of `ImportSorter::add`.
+- **Comments at the top end at a line's end** (`head_end`). Invariant: a source line that goes on with the first import is the import's, whatever comments stand on it. Without this rule a comment before the first import on its line, beside others that stay, gave another text when sorted twice. Random import sections, sorted twice, found it.
+- **`parts_of` also serves `reads_same`**, which lexed and collected the same things.
+- **The code below keeps its indentation under `--only-imports`**, unless it stood on the last import's line.
+- **A comment after a `;` with code after it on its last line belongs to that code** (`import_lines`). The plan gave it to the line before. Invariant: the sort, the removal and `cove fmt`'s splitting of lines agree on whose a comment is. `cove fmt` moves `/* x */` in `import b; /* x */ import a;` to the line of `a`, so the plan's rule made `--sort-imports` and `--only-imports` differ. Found by the audit, round 1.
+- **End-of-line comments do not line up across the end of the import section** (`Formatter::_code`). Invariant: the layout of the code does not depend on the lines above the blank line that the sort puts there. `--sort-imports` lined up the code's first comments with the last import's and then moved the import, so `cove fmt --check` found a change. Found by the audit, round 1.
+- **The modules of an import cycle are in the order of `module_place` too** (`BuildOrder::pop_component`, which compared bytes). Invariant: every order of modules that a program can notice is that of `module_place`. Found by the audit, round 1.
+- **The unused spans are read when an action is resolved**, not when it is offered, so the edit fits the text at that moment.
+- **The modules `early` of the changed fixtures export a function that their importers call**, or `--warn-unused-imports` would report them.

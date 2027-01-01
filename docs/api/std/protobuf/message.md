@@ -27,7 +27,7 @@ The public declarations of [lib/std/protobuf/message.cove](https://github.com/ji
 It passes on:
 
 ```cove
-export { Str, Slice, Error, Arena, Builder };
+export { Arena, Builder, Error, Slice, Str };
 ```
 
 The names it passes on from other modules: [`Arena`](../mem/arena.md#Arena), [`Builder`](../string.md#Builder), [`Error`](../error.md#Error), [`Slice`](../slice.md#Slice), [`Str`](../string.md#Str).

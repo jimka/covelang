@@ -1,7 +1,7 @@
-// Modules good and b each pass their own `limit` on, and this module's C holds only b's macro (spec 2.4).
+// Modules good and later each pass their own `limit` on, and this module's C holds only later's macro (spec 2.4).
 import good;
-import a;
-import b;
+import late;
+import later;
 
 long seen_macro(void) {
     return limit;

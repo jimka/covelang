@@ -1,6 +1,6 @@
 // The macro takes the call that ID's expansion forms.
 import good;
-import a;
+import late;
 import c "id.h";
 
 long replaced_call(void) {

@@ -22,15 +22,16 @@
  */
 
 // Its thin methods are inline (spec 7.5).
+
+import std::error { Error };
+import std::libc::assert;
 import std::libc::stddef { size_t };
 import std::libc::stdint { uint32_t, uint64_t };
-import std::error { Error };
 import std::libc::stdlib;
-import std::libc::assert;
 import std::libc::string;
 
 // Importers get size_t, and mem::Error, the type of every failure here, with its methods.
-export { size_t, Error };
+export { Error, size_t };
 
 /**
  * An allocator's functions, in C's convention: a failure returns null. Each takes the allocator's context and the

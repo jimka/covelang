@@ -12,13 +12,14 @@
 
 // Both copies are std::math::arrays::portable's source. The AVX2 one leaves FMA out, so no multiply and add fuse in
 // it, and a build without FMA in its flags gives the same bits on every processor.
-import std::types::vector { Vec3f, Vec4f, Vec3d, Vec4d };
-import std::types::matrix { Mat4f, Mat4d };
+
 import std::libc::stddef { size_t };
 import std::math::arrays::portable;
+import std::types::matrix { Mat4d, Mat4f };
+import std::types::vector { Vec3d, Vec3f, Vec4d, Vec4f };
 
 // Importers get the types of the API.
-export { Vec3f, Vec4f, Vec3d, Vec4d, Mat4f, Mat4d, size_t };
+export { Mat4d, Mat4f, Vec3d, Vec3f, Vec4d, Vec4f, size_t };
 
 /**
  * Whether a call runs the AVX2 copy.

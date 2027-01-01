@@ -10,7 +10,12 @@ Changes on `main` that are in no release yet. This website describes `main`. [Al
 
 - Cove checks the arguments of `io::printf`, C's `printf` and every function with `gnu::format` [against the format](rationale/named-variadic-parameters.md). A wrong type, a missing argument and an argument that no conversion uses are now errors. `%s` now takes a `Str`, a `String` and every other string type, so `io::printf("%s\n", s)` replaces `%.*s` with `(int)s.len, s.data`, which still works. `%.3s` prints at most three bytes of one.
 - `as_slice` and `as_slice_mut` of `List`, `SmallList`, `Heap` and an arena's `Builder` are now functions of the traits `AsSlice` and `AsSliceMut` of [`std::slice`](std/slice.md). If a trait of your own gives one of these types a method of the same name, name the trait in the call: `AsSlice::as_slice(&list)`.
-- `cove fmt` now puts each statement, field and label on a line of its own, opens every block over lines, and adds the blank lines that the [conventions](conventions/formatting-and-comments.md) ask for. So `cove fmt --check` may fail on a project that passed before; run `cove fmt` once.
+- `cove fmt` now puts each statement, field and label on a line of its own, opens every block over lines, and adds the blank lines that the [conventions](conventions/formatting-and-comments.md) ask for. End-of-line comments of the last import or export line no longer line up with those of the code directly below it. So `cove fmt --check` may fail on a project that passed before; run `cove fmt` once.
+- The order of a file's module imports [no longer means anything](rationale/c-headers.md). Cove reads the C headers of imported modules in the order of the modules' names, `std`'s first, then `ext`'s, then the others. The order of `import c` lines still counts. What may change:
+    - A header may no longer compile, or a name may read another declaration, which Cove reports. Where the old order gave such a warning and the new one does not, a value can change without one. Import the module whose header must come first from the module that needs it.
+    - A project header that defines a feature macro such as `_GNU_SOURCE` now comes after `std`'s headers. Give the macro in [`cflags`](build/projects.md#coveproject).
+    - Static libraries of unrelated modules may link in another order. Import the module of the library that another one needs, or name both in one `link` clause.
+    - `export { n };`, where two import lists bind the C name `n`, now passes on the impls of the module whose name comes first.
 
 ### New in the language
 
@@ -39,6 +44,9 @@ Changes on `main` that are in no release yet. This website describes `main`. [Al
 
 ### New in the tools
 
+- `cove fmt --sort-imports` also [sorts each file's imports](build/commands.md#sorting-imports), and `cove fmt --only-imports` sorts them and changes nothing else. Plain `cove fmt` never sorts.
+- In VS Code, Organize Imports (Shift+Alt+O) now removes the unused imports and sorts the others. [Sort Imports](editors/imports-and-completion.md#sort-imports) is new and only sorts.
+- Removing an unused import now also removes its comments: the `//` lines directly above it, a `/* … */` before it on its line, and a comment after its `;` with no code after it. Comments above the file's first import stay.
 - `protoc-gen-cove`, a plugin of `protoc`, writes [a Cove module for a `.proto` file](std/protobuf.md#generating-a-module) of proto2, proto3 or an edition. `make install` puts it beside `cove`, and the container image has it.
 - `cove check` and VS Code warn at each function without a doc comment, `main` apart, and the warning's quick fix writes the comment's layout. `warn_missing_docs = false` in [`cove.project`](build/projects.md#coveproject) turns the warnings off, as `--no-warn-missing-docs` does for one check and the setting `cove.warnMissingDocs` for single files in VS Code. With `-Werror`, `cove check` now fails where such a comment is missing.
 

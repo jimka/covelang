@@ -2,7 +2,7 @@
   "name": "cove",
   "publisher": "covelang",
   "displayName": "Cove",
-  "description": "Cove language support: highlighting, diagnostics as you type, navigation, rename, extract variable and function, inline variable, change signature, module moves, completion, unused imports, breakpoints, and std's types and Cove names in gdb and LLDB",
+  "description": "Cove language support: highlighting, diagnostics as you type, navigation, rename, extract variable and function, inline variable, change signature, module moves, completion, unused and sorted imports, breakpoints, and std's types and Cove names in gdb and LLDB",
   "version": "0.1.0",
   "icon": "icon.png",
   "license": "SEE LICENSE IN LICENSE.txt",
@@ -38,8 +38,16 @@
       }
     ],
     "breakpoints": [{ "language": "cove" }],
-    "commands": [{ "command": "cove.changeSignature", "title": "Change Signature…", "category": "Cove" }],
-    "menus": { "commandPalette": [{ "command": "cove.changeSignature", "when": "editorLangId == cove" }] },
+    "commands": [
+      { "command": "cove.changeSignature", "title": "Change Signature…", "category": "Cove" },
+      { "command": "cove.sortImports", "title": "Sort Imports", "category": "Cove" }
+    ],
+    "menus": {
+      "commandPalette": [
+        { "command": "cove.changeSignature", "when": "editorLangId == cove" },
+        { "command": "cove.sortImports", "when": "editorLangId == cove" }
+      ]
+    },
     "problemMatchers": [
       {
         "name": "cove",

@@ -362,8 +362,8 @@ struct BuildSettings {
 
 struct Program : BuildSettings {
     /**
-     * The source root, then each other search directory that supplied a module, in the order first used (spec 2.6).
-     * The C compiler searches each for headers.
+     * The source root, then each other search directory that supplied a module, in search order (spec 2.6). The C
+     * compiler searches each for headers.
      */
     std::vector<std::string> module_dirs;
 
@@ -408,6 +408,12 @@ struct Program : BuildSettings {
      * imports, at any depth, itself included (includes_types_of); set by finish_graph.
      */
     std::vector<std::vector<bool>> reached_components;
+
+    /**
+     * Per component: the components its modules import, other than itself, each once, by module_place of each one's
+     * first module: whose types headers its own includes (spec 2.4); set by finish_graph.
+     */
+    std::vector<std::vector<size_t>> dependencies;
 
     /** Semantic types made by the type checker; Expr::sem points into it. */
     TypeTable types;
@@ -539,12 +545,6 @@ struct Program : BuildSettings {
 
     /** Warn at each function of source-root modules without a doc comment (warn_missing_docs); set for a check. */
     bool warn_missing_docs = false;
-
-    /**
-     * The components the modules of `component` import, other than itself, each once, in the order the modules and
-     * their imports come: whose types headers its own includes (spec 2.4).
-     */
-    std::vector<size_t> dependencies(size_t component) const;
 
     /**
      * Whether the modules of `component` reach those of `other` through their imports, at any depth, or are them

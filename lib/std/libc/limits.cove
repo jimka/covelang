@@ -23,8 +23,9 @@ import c "limits.h";
 import c "float.h";
 
 // Importers get every name its headers make visible here.
-export c "limits.h";
+
 export c "float.h";
+export c "limits.h";
 
 /**
  * The bits of the smallest object that is not a bit-field, a byte, and so of `char`. C23 requires at least 8; POSIX

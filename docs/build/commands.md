@@ -45,6 +45,8 @@ Options:
 | `--unsaved` | `cove check`, `cove query` and `cove fmt` only: read unsaved files from stdin and check them instead of the saved ones ([Checking](#checking)); `cove fmt` takes it only with `--print` |
 | `--check` | `cove fmt` only: print the files it would change, and write none ([Formatting](#formatting)) |
 | `--print FILE` | `cove fmt` only: print `FILE`'s formatted text, and write no file ([Formatting](#formatting)) |
+| `--sort-imports` | `cove fmt` only: also sort each file's imports ([Sorting imports](#sorting-imports)) |
+| `--only-imports` | `cove fmt` only: sort each file's imports and change nothing else, also where the code below them does not parse ([Sorting imports](#sorting-imports)) |
 | `--libraries` | `cove fmt` only: also format the modules read from `COVE_PATH` and the system directory ([Formatting](#formatting)) |
 | `--watch` | `build`, `run`, `test` and `check` in a project: run again whenever a watched file changes, until Ctrl+C ([Watching](#watching)) |
 | `--root DIR` | single file only: the source root (default: the file's directory) |
@@ -204,6 +206,7 @@ int sum(Point *ps, size_t n) {
 
 What it leaves alone:
 
+- The order of the imports, unless you ask for it ([Sorting imports](#sorting-imports)).
 - The line breaks inside a statement. So a line over 120 characters stays long, and a list you broke over several lines stays that way. A continuation line keeps lining up with the token it lined up with before.
 - The blank lines between the groups of a body, which only you can judge.
 - The lines that `#if` skips in this build, a `#!` first line and the text of each preprocessor line, which moves to column 1.
@@ -249,3 +252,87 @@ A file that cannot be written whole, as on a full disk, is the error `cannot wri
 A body that has a conditional preprocessor line such as `#if` inside it gets no braces, since braces around the branch this build reads would close inside one branch of the `#if`. `cove fmt` warns at the body's head instead: `cove fmt adds no braces around this body, as preprocessor lines stand inside it; add them in every branch by hand`.
 
 A macro argument that the macro both uses as a value and stringizes, as `assert` does with its condition, is formatted like other code. The text the macro makes of it then shows the formatted spacing, so `assert(a==b)` reports `a == b` once formatted.
+
+### Sorting imports
+
+`cove fmt --sort-imports` formats each file and sorts its import section. `cove fmt --only-imports` sorts and lays out the import section, and changes nothing below it but the blank lines directly above the code, of which it leaves one. Plain `cove fmt` never moves an import or a name.
+
+```cove
+import util;
+import c "b.h";
+/* The application */
+// for its tables
+import app { two, one, Two };
+import std::io { printf, File, open_file as open };
+import ext::glfw;
+import std::error;    // Error
+import c "a.h";
+
+export { util::util_v, app::two };
+export std::io;
+```
+
+becomes
+
+```cove
+import std::error;    // Error
+import std::io { File, open_file as open, printf };
+
+import ext::glfw;
+
+/* The application */
+// for its tables
+import app { Two, one, two };
+import util;
+
+import c "b.h";
+import c "a.h";
+
+export std::io;
+export { app::two, util::util_v };
+```
+
+The sorted section has five parts, with one blank line between them and none inside them:
+
+1. The modules of `std`.
+2. The modules of `ext`, also those of a directory `ext/` of your own.
+3. The other modules.
+4. The `import c` lines. They keep the order you wrote, since a header can change what a later one means. Sorting the other lines never changes a program ([spec 2.4](../spec/2-modules.md#24-c-headers-and-the-preprocessor)).
+5. The export lines: first those that pass on a module, then `export c`, then the lists.
+
+Lines and the names inside `{ }` are in alphanumerical order: digits, uppercase letters, `_`, lowercase letters. A number compares by its value, so `int8_t` comes before `int16_t`. A name with `as` is sorted by the name before it. The commas and line breaks of a list stay where they are. A list with a comment inside keeps its order, because Cove cannot tell whether the comment is about one name or about several.
+
+#### Comments among the imports
+
+Each comment either belongs to a line and moves with it, or is a heading. A heading goes to the top of the part that holds the line below it.
+
+| Comment | Is |
+|---|---|
+| `//` lines directly above an import or export line | that line's |
+| a comment after the `;`, on the same line, with no code after it | that line's |
+| `/* … */` before an import, on the same line | that import's |
+| `/* … */` on lines of its own | a heading |
+| `//` lines with a blank line or a heading below them | a heading |
+| a comment below the last line of the section | not moved |
+
+Comments above the first import may be about the whole file, and Cove cannot tell those from a comment about the first import. So these stay at the top of the file, with anything above them:
+
+- a `#!` line;
+- the comment that starts the file, such as the license, unless the first import is on its last line;
+- every `/** … */` comment, which may be the module doc comment;
+- every `//` comment.
+
+If another import becomes the first one, `cove fmt` puts a blank line below the comments that stay. A `/** … */` comment that moves to the top of a file without a module doc comment becomes the module doc comment.
+
+#### Sorting in scripts and editors
+
+| Command | Needs | Changes |
+|---|---|---|
+| `cove fmt --sort-imports` | a program that parses, as `cove fmt` does | the imports and the layout |
+| `cove fmt --only-imports` | that every import can be read and its module is found | the import section only |
+| either with `--check` | the same | nothing; it lists the files that would change, with status 1 |
+| either with `--print FILE` | the same | nothing; it prints `FILE`'s text |
+
+Of the two options, the last one you give wins. When `--only-imports` cannot run, it reports the errors and adds `cove: note: no imports are sorted: cove fmt --only-imports needs every import read and its module found`. In VS Code, Organize Imports and Sort Imports run `--only-imports` ([Sort Imports](../editors/imports-and-completion.md#sort-imports)).
+
+Before `cove fmt` writes a sorted file, it compares the words and comments of the import section with those it read. A difference would be a bug in `cove fmt`, which it reports, and it leaves the file as it was.

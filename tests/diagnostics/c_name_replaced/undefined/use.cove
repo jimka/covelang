@@ -1,6 +1,6 @@
 // The private header takes the macro away.
 import undefined::b;
-import undefined::a;
+import undefined::late;
 import c "undefined/one.h";
 
 int undefined(void) {

@@ -27,18 +27,19 @@
  */
 
 // _Table is the slot table Map shares with std::set; the group match is std::map::group's.
-import std::libc::stddef { size_t };
+
 import std::error { Error };
 import std::hash;
-import std::mem { Allocator };
-import std::ops;
-import std::map::group;
 import std::libc::assert;
+import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::libc::string as cstring;    // memset and memcpy; `as`, since std::string binds `string`
+import std::map::group;
+import std::mem { Allocator };
+import std::ops;
 
 // Importers get size_t, and map::Error, the result of every growth, with its methods.
-export { size_t, Error };
+export { Error, size_t };
 
 enum : size_t {
     _NOT_FOUND = SIZE_MAX,    // `_Table::find`'s result for a key not there, more slots than any table has; set uses it

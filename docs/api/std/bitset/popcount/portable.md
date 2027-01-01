@@ -27,7 +27,7 @@ The public declarations of [lib/std/bitset/popcount/portable.cove](https://githu
 It passes on:
 
 ```cove
-export { size_t, stdint::uint64_t, Slice };
+export { Slice, size_t, stdint::uint64_t };
 ```
 
 The names it passes on from other modules: [`Slice`](../../slice.md#Slice).

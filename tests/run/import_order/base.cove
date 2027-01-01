@@ -1,0 +1,7 @@
+import c "tag.h";
+
+export c "tag.h";
+
+trait Show {
+    int show(void) const;
+}

@@ -27,9 +27,9 @@
 
 // A path is bytes, split at '/'; nothing here checks that it is UTF-8 or asks the system about it.
 import std::error { Error };
-import std::string { Str, String, NOT_FOUND };
-import std::mem { Allocator };
 import std::libc::stddef { size_t };
+import std::mem { Allocator };
+import std::string { NOT_FOUND, Str, String };
 
 // Importers get path::Error, the result of join and normalize, path::Str, the type of every path, and path::String,
 // which join and normalize write.

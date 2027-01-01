@@ -1,5 +1,5 @@
 import good;
-import a;
+import late;
 import c "own.h";
 
 long own_macro(void) {

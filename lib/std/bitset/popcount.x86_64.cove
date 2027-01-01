@@ -20,10 +20,11 @@ import std::libc::stdint;
 import std::libc::string;    // memcpy
 import std::slice { Slice };
 import std::types::vector { Vec4u64 };
+
 import c "immintrin.h" { __m512i };
 
 // Importers get size_t, popcount::uint64_t and Slice, the types of count's parameter and result.
-export { size_t, stdint::uint64_t, Slice };
+export { Slice, size_t, stdint::uint64_t };
 
 static constexpr size_t LANES = 4;    // words per vector: 32 bytes, one AVX2 register or two SSE2 ones
 // Words Harley–Seal takes a step: 16 vectors, which the adders fold into one of weight 16.

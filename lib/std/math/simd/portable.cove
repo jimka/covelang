@@ -25,11 +25,11 @@
 // since the inverse of a transpose is the transpose of the inverse. A 2×2 block is one vector, its elements in the
 // order (m00, m10, m01, m11) of its columns.
 import std::ops;
-import std::types::vector { Vec4f, Vec4d };
-import std::types::matrix { Mat4f, Mat4d };
+import std::types::matrix { Mat4d, Mat4f };
+import std::types::vector { Vec4d, Vec4f };
 
 // Importers get the vector and matrix types of the API.
-export { Vec4f, Vec4d, Mat4f, Mat4d };
+export { Mat4d, Mat4f, Vec4d, Vec4f };
 
 /**
  * The product of two 2×2 blocks.

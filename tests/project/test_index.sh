@@ -209,10 +209,10 @@ rm source/gen.cove source/infer.cove
 printf '#define WIDE\n' >source/wide.h
 printf '#ifdef WIDE\ntypedef long W;\n#else\ntypedef int W;\n#endif\n' >source/w.h
 printf 'import c "wide.h";\n' >source/wide.cove
-printf 'import c "w.h";\nexport c "w.h";\n' >source/w.cove
-printf 'import wide;\nimport w;\n\nW width;\n' >source/widths.cove
+printf 'import c "w.h";\nexport c "w.h";\n' >source/word.cove
+printf 'import wide;\nimport word;\n\nW width;\n' >source/widths.cove
 index source/widths.cove | grep -qE '^use\|source/widths\.cove\|4\|1\|1\|type\|[^|]*w\.h\|2\|14\|'
-rm source/wide.h source/w.h source/wide.cove source/w.cove source/widths.cove
+rm source/wide.h source/w.h source/wide.cove source/word.cove source/widths.cove
 
 # A type error: status 1, and the index is still printed.
 sed -i 's/    return total - 36;/    return total - 36 + p.nosuch;/' source/main.cove
@@ -825,6 +825,14 @@ out=$( (cd unused && index) 2>unused/warnings.txt) || true
 grep -qxF 'paused|1' <<<"$out"
 [[ $(grep -c '^unused' <<<"$out") == 0 ]]
 [[ $(<unused/warnings.txt) != *warn_unused_imports* ]]
+
+# The deletion of a whole import takes its comments: the `//` lines directly above it and the one after its `;`.
+mkdir -p unused3/source
+printf '[project]\nname = "unused3"\n' >unused3/cove.project
+printf 'int one(void) { return 1; }\n' | tee unused3/source/a.cove >unused3/source/b.cove
+printf 'import a;\n// for b\n// more\nimport b; /* e */\n\nint main() { return a::one(); }\n' >unused3/source/main.cove
+out=$(cd unused3 && index)
+grep -qxF "unused|source/main.cove|4|1|4|10|'b' is imported but never used|Remove unused import 'b'|2|1|5|1|2|1|5|1" <<<"$out"
 
 # A type a list names, used only before `::` to call its static function, keeps its entry.
 mkdir -p unused2/source

@@ -23,16 +23,17 @@
  *
  * See: [the std::sort guide](https://covelang.org/std/sort/), [std::sort](https://covelang.org/api/std/sort/).
  */
+
+import std::error { Error };
 import std::libc::stddef { size_t };
 import std::libc::stdint { uint8_t, uint64_t };
 import std::libc::string { memcpy };
-import std::error { Error };
 import std::mem { Allocator };
 import std::ops;
 import std::slice { Slice };
 
 // Importers get size_t, the type of every length, and Error, which the stable sort returns.
-export { size_t, Error };
+export { Error, size_t };
 
 /** Ranges up to this length go to `small_sort`; Rust's `SMALL_SORT_NETWORK_THRESHOLD`. */
 static constexpr size_t SMALL_SORT = 32;

@@ -60,18 +60,19 @@
 //
 // slerp_fast is David Eberly's "A Fast and Accurate Estimate for SLERP" (Geometric Tools, 2011), with n = 8 and the
 // correction mu of its table.
-import std::types::vector { Vec2f, Vec3f, Vec4f, Vec4i, Vec8f32, Vec8i32, Vec2d, Vec3d, Vec4d, Vec4i64 };
-import std::types::matrix { Mat2f, Mat3f, Mat4f, Mat2d, Mat3d, Mat4d };
-import std::libc::stdint { INT32_MIN, int64_t };
+
 import std::libc::assert;
-import std::libc::math { acos, sin, cos };
-import std::ops;
-import std::slice { Slice, size_t };
+import std::libc::math { acos, cos, sin };
+import std::libc::stdint { INT32_MIN, int64_t };
 import std::math::arrays;
 import std::math::simd;
+import std::ops;
+import std::slice { Slice, size_t };
+import std::types::matrix { Mat2d, Mat2f, Mat3d, Mat3f, Mat4d, Mat4f };
+import std::types::vector { Vec2d, Vec2f, Vec3d, Vec3f, Vec4d, Vec4f, Vec4i, Vec4i64, Vec8f32, Vec8i32 };
 
 // Importers get the vector and matrix types the API takes and returns.
-export { Vec2f, Vec3f, Vec4f, Vec2d, Vec3d, Vec4d, Mat2f, Mat3f, Mat4f, Mat2d, Mat3d, Mat4d, Slice };
+export { Mat2d, Mat2f, Mat3d, Mat3f, Mat4d, Mat4f, Slice, Vec2d, Vec2f, Vec3d, Vec3f, Vec4d, Vec4f };
 
 // Constants of the functions below. Those of a ported function have its source's values.
 

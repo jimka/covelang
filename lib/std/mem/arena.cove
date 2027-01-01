@@ -28,24 +28,25 @@
  */
 
 // After Goose's data stacks. NDEBUG removes the debug checks and the _last field.
-import std::libc::stddef { size_t };
-import std::mem { Allocator, Index };
+
 import std::error { Error };
-import std::ops;
-import std::slice { Slice, AsSlice, AsSliceMut };
-import std::posix::mman;
 import std::libc::assert;
 import std::libc::errno;
-import std::libc::stdint;
-import std::libc::string as cstring;
 import std::libc::io;
+import std::libc::stddef { size_t };
+import std::libc::stdint;
 import std::libc::stdlib;
+import std::libc::string as cstring;
+import std::mem { Allocator, Index };
+import std::ops;
+import std::posix::mman;
+import std::slice { AsSlice, AsSliceMut, Slice };
 import std::string { Str };
 import std::types::vector { Vec16u8 };
 
 // Importers get size_t, arena::Allocator, the type allocator() returns, arena::Slice, the type as_slice() returns,
 // arena::Str, the type copy_str takes and returns, and arena::Error, each with its methods.
-export { size_t, Allocator, Error, Slice, Str };
+export { Allocator, Error, Slice, Str, size_t };
 
 enum : size_t {
     /**

@@ -28,7 +28,7 @@ The public declarations of [lib/std/test.cove](https://github.com/jimka/covelang
 It passes on:
 
 ```cove
-export { Error, size_t, Str };
+export { Error, Str, size_t };
 ```
 
 The names it passes on from other modules: [`Error`](error.md#Error), [`Str`](string.md#Str).
@@ -65,7 +65,7 @@ Values:
 - [`FAILED`](#FAILED) = 0: a failed check: the test goes on
 - [`PASSED`](#PASSED) = 1: a passed check
 
-[lib/std/test.cove:79](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L79)
+[lib/std/test.cove:80](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L80)
 
 ## <a id="FATAL"></a>`FATAL`
 
@@ -75,7 +75,7 @@ FATAL = -1
 
 a failed [`require`](#require) or [`succeeded`](#succeeded): the test stops
 
-[lib/std/test.cove:80](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L80)
+[lib/std/test.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L81)
 
 ## <a id="FAILED"></a>`FAILED`
 
@@ -85,7 +85,7 @@ FAILED = 0
 
 a failed check: the test goes on
 
-[lib/std/test.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L81)
+[lib/std/test.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L82)
 
 ## <a id="PASSED"></a>`PASSED`
 
@@ -95,7 +95,7 @@ PASSED = 1
 
 a passed check
 
-[lib/std/test.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L82)
+[lib/std/test.cove:83](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L83)
 
 ## <a id="Case"></a>`Case`
 
@@ -130,7 +130,7 @@ Fields:
 - [`const char *name`](#Case.name): the test's name, `module::function`, which selects it on the command line
 - [`void (*body)()`](#Case.body): the test's function
 
-[lib/std/test.cove:107](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L107)
+[lib/std/test.cove:108](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L108)
 
 ### <a id="Case.name"></a>`Case.name`
 
@@ -140,7 +140,7 @@ const char *name
 
 the test's name, `module::function`, which selects it on the command line
 
-[lib/std/test.cove:108](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L108)
+[lib/std/test.cove:109](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L109)
 
 ### <a id="Case.body"></a>`Case.body`
 
@@ -150,7 +150,7 @@ void (*body)()
 
 the test's function
 
-[lib/std/test.cove:109](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L109)
+[lib/std/test.cove:110](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L110)
 
 ## <a id="mock"></a>`mock`
 
@@ -185,7 +185,7 @@ void the_clock_says_noon() {
 }
 ```
 
-[lib/std/test.cove:159](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L159)
+[lib/std/test.cove:160](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L160)
 
 ## <a id="unmock"></a>`unmock`
 
@@ -225,7 +225,7 @@ void the_seed_decides_again_after_unmock() {
 }
 ```
 
-[lib/std/test.cove:192](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L192)
+[lib/std/test.cove:193](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L193)
 
 ## <a id="report"></a>`report`
 
@@ -265,7 +265,7 @@ test::Outcome seen = test::report(test::check(total == 6), __FILE__, __LINE__, "
 assert(seen == test::PASSED);
 ```
 
-[lib/std/test.cove:313](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L313)
+[lib/std/test.cove:314](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L314)
 
 ## <a id="check"></a>`check`
 
@@ -298,7 +298,7 @@ test::check(version.starts_with("1."));    // had it failed, the test would go o
 test::check(version.len == 5);             // and test this too
 ```
 
-[lib/std/test.cove:344](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L344)
+[lib/std/test.cove:345](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L345)
 
 ## <a id="require"></a>`require`
 
@@ -332,7 +332,7 @@ test::require(colon != nullptr);    // had it failed, the test would stop here,
 test::check(colon[1] == ' ');       // before a null pointer is read
 ```
 
-[lib/std/test.cove:378](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L378)
+[lib/std/test.cove:379](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L379)
 
 ## <a id="checkf"></a>`checkf`
 
@@ -377,7 +377,7 @@ int main() {
 }
 ```
 
-[lib/std/test.cove:423](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L423)
+[lib/std/test.cove:424](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L424)
 
 ## <a id="succeeded"></a>`succeeded`
 
@@ -412,7 +412,7 @@ test::succeeded(e);    // a failure would print e's message and stop the test
 test::equal_text(name, "Ada");
 ```
 
-[lib/std/test.cove:459](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L459)
+[lib/std/test.cove:460](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L460)
 
 ## <a id="Show"></a>`Show`
 
@@ -448,7 +448,7 @@ impl test::Show for Point {
 
 Impls: [`impl Show for bool`](#impl-Show-for-bool), [`impl Show for char`](#impl-Show-for-char), [`impl Show for signed char`](#impl-Show-for-signed-char), [`impl Show for unsigned char`](#impl-Show-for-unsigned-char), [`impl Show for short`](#impl-Show-for-short), [`impl Show for unsigned short`](#impl-Show-for-unsigned-short), [`impl Show for int`](#impl-Show-for-int), [`impl Show for unsigned int`](#impl-Show-for-unsigned-int), [`impl Show for long`](#impl-Show-for-long), [`impl Show for unsigned long`](#impl-Show-for-unsigned-long), [`impl Show for long long`](#impl-Show-for-long-long), [`impl Show for unsigned long long`](#impl-Show-for-unsigned-long-long), [`impl Show for float`](#impl-Show-for-float), [`impl Show for double`](#impl-Show-for-double), [`impl Show for long double`](#impl-Show-for-long-double), [`impl Show for void *`](#impl-Show-for-void-ptr), [`impl Show for const void *`](#impl-Show-for-const-void-ptr).
 
-[lib/std/test.cove:496](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L496)
+[lib/std/test.cove:497](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L497)
 
 ### <a id="Show.show_value"></a>`Show::show_value`
 
@@ -480,11 +480,11 @@ retries.show_value(text, sizeof(text));    // as equal shows it when a check fai
 assert(strcmp(text, "3") == 0);
 ```
 
-[lib/std/test.cove:520](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L520)
+[lib/std/test.cove:521](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L521)
 
 ## <a id="impl-Show-for-bool"></a>`impl Show for bool`
 
-[lib/std/test.cove:523](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L523)
+[lib/std/test.cove:524](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L524)
 
 ### <a id="bool.Show.show_value"></a>`bool::Show::show_value`
 
@@ -520,11 +520,11 @@ retries.show_value(text, sizeof(text));    // as equal shows it when a check fai
 assert(strcmp(text, "3") == 0);
 ```
 
-[lib/std/test.cove:525](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L525)
+[lib/std/test.cove:526](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L526)
 
 ## <a id="impl-Show-for-char"></a>`impl Show for char`
 
-[lib/std/test.cove:530](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L530)
+[lib/std/test.cove:531](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L531)
 
 ### <a id="char.Show.show_value"></a>`char::Show::show_value`
 
@@ -558,11 +558,11 @@ retries.show_value(text, sizeof(text));    // as equal shows it when a check fai
 assert(strcmp(text, "3") == 0);
 ```
 
-[lib/std/test.cove:531](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L531)
+[lib/std/test.cove:532](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L532)
 
 ## <a id="impl-Show-for-signed-char"></a>`impl Show for signed char`
 
-[lib/std/test.cove:536](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L536)
+[lib/std/test.cove:537](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L537)
 
 ### <a id="signed-char.Show.show_value"></a>`signed char::Show::show_value`
 
@@ -596,11 +596,11 @@ retries.show_value(text, sizeof(text));    // as equal shows it when a check fai
 assert(strcmp(text, "3") == 0);
 ```
 
-[lib/std/test.cove:537](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L537)
+[lib/std/test.cove:538](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L538)
 
 ## <a id="impl-Show-for-unsigned-char"></a>`impl Show for unsigned char`
 
-[lib/std/test.cove:542](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L542)
+[lib/std/test.cove:543](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L543)
 
 ### <a id="unsigned-char.Show.show_value"></a>`unsigned char::Show::show_value`
 
@@ -634,11 +634,11 @@ retries.show_value(text, sizeof(text));    // as equal shows it when a check fai
 assert(strcmp(text, "3") == 0);
 ```
 
-[lib/std/test.cove:543](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L543)
+[lib/std/test.cove:544](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L544)
 
 ## <a id="impl-Show-for-short"></a>`impl Show for short`
 
-[lib/std/test.cove:548](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L548)
+[lib/std/test.cove:549](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L549)
 
 ### <a id="short.Show.show_value"></a>`short::Show::show_value`
 
@@ -672,11 +672,11 @@ retries.show_value(text, sizeof(text));    // as equal shows it when a check fai
 assert(strcmp(text, "3") == 0);
 ```
 
-[lib/std/test.cove:549](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L549)
+[lib/std/test.cove:550](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L550)
 
 ## <a id="impl-Show-for-unsigned-short"></a>`impl Show for unsigned short`
 
-[lib/std/test.cove:554](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L554)
+[lib/std/test.cove:555](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L555)
 
 ### <a id="unsigned-short.Show.show_value"></a>`unsigned short::Show::show_value`
 
@@ -710,11 +710,11 @@ retries.show_value(text, sizeof(text));    // as equal shows it when a check fai
 assert(strcmp(text, "3") == 0);
 ```
 
-[lib/std/test.cove:555](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L555)
+[lib/std/test.cove:556](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L556)
 
 ## <a id="impl-Show-for-int"></a>`impl Show for int`
 
-[lib/std/test.cove:560](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L560)
+[lib/std/test.cove:561](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L561)
 
 ### <a id="int.Show.show_value"></a>`int::Show::show_value`
 
@@ -748,11 +748,11 @@ retries.show_value(text, sizeof(text));    // as equal shows it when a check fai
 assert(strcmp(text, "3") == 0);
 ```
 
-[lib/std/test.cove:561](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L561)
+[lib/std/test.cove:562](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L562)
 
 ## <a id="impl-Show-for-unsigned-int"></a>`impl Show for unsigned int`
 
-[lib/std/test.cove:566](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L566)
+[lib/std/test.cove:567](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L567)
 
 ### <a id="unsigned-int.Show.show_value"></a>`unsigned int::Show::show_value`
 
@@ -786,11 +786,11 @@ retries.show_value(text, sizeof(text));    // as equal shows it when a check fai
 assert(strcmp(text, "3") == 0);
 ```
 
-[lib/std/test.cove:567](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L567)
+[lib/std/test.cove:568](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L568)
 
 ## <a id="impl-Show-for-long"></a>`impl Show for long`
 
-[lib/std/test.cove:572](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L572)
+[lib/std/test.cove:573](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L573)
 
 ### <a id="long.Show.show_value"></a>`long::Show::show_value`
 
@@ -824,11 +824,11 @@ retries.show_value(text, sizeof(text));    // as equal shows it when a check fai
 assert(strcmp(text, "3") == 0);
 ```
 
-[lib/std/test.cove:573](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L573)
+[lib/std/test.cove:574](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L574)
 
 ## <a id="impl-Show-for-unsigned-long"></a>`impl Show for unsigned long`
 
-[lib/std/test.cove:578](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L578)
+[lib/std/test.cove:579](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L579)
 
 ### <a id="unsigned-long.Show.show_value"></a>`unsigned long::Show::show_value`
 
@@ -862,11 +862,11 @@ retries.show_value(text, sizeof(text));    // as equal shows it when a check fai
 assert(strcmp(text, "3") == 0);
 ```
 
-[lib/std/test.cove:579](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L579)
+[lib/std/test.cove:580](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L580)
 
 ## <a id="impl-Show-for-long-long"></a>`impl Show for long long`
 
-[lib/std/test.cove:584](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L584)
+[lib/std/test.cove:585](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L585)
 
 ### <a id="long-long.Show.show_value"></a>`long long::Show::show_value`
 
@@ -900,11 +900,11 @@ retries.show_value(text, sizeof(text));    // as equal shows it when a check fai
 assert(strcmp(text, "3") == 0);
 ```
 
-[lib/std/test.cove:585](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L585)
+[lib/std/test.cove:586](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L586)
 
 ## <a id="impl-Show-for-unsigned-long-long"></a>`impl Show for unsigned long long`
 
-[lib/std/test.cove:590](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L590)
+[lib/std/test.cove:591](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L591)
 
 ### <a id="unsigned-long-long.Show.show_value"></a>`unsigned long long::Show::show_value`
 
@@ -938,11 +938,11 @@ retries.show_value(text, sizeof(text));    // as equal shows it when a check fai
 assert(strcmp(text, "3") == 0);
 ```
 
-[lib/std/test.cove:591](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L591)
+[lib/std/test.cove:592](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L592)
 
 ## <a id="impl-Show-for-float"></a>`impl Show for float`
 
-[lib/std/test.cove:596](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L596)
+[lib/std/test.cove:597](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L597)
 
 ### <a id="float.Show.show_value"></a>`float::Show::show_value`
 
@@ -978,11 +978,11 @@ retries.show_value(text, sizeof(text));    // as equal shows it when a check fai
 assert(strcmp(text, "3") == 0);
 ```
 
-[lib/std/test.cove:598](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L598)
+[lib/std/test.cove:599](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L599)
 
 ## <a id="impl-Show-for-double"></a>`impl Show for double`
 
-[lib/std/test.cove:603](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L603)
+[lib/std/test.cove:604](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L604)
 
 ### <a id="double.Show.show_value"></a>`double::Show::show_value`
 
@@ -1018,11 +1018,11 @@ retries.show_value(text, sizeof(text));    // as equal shows it when a check fai
 assert(strcmp(text, "3") == 0);
 ```
 
-[lib/std/test.cove:605](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L605)
+[lib/std/test.cove:606](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L606)
 
 ## <a id="impl-Show-for-long-double"></a>`impl Show for long double`
 
-[lib/std/test.cove:610](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L610)
+[lib/std/test.cove:611](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L611)
 
 ### <a id="long-double.Show.show_value"></a>`long double::Show::show_value`
 
@@ -1058,11 +1058,11 @@ retries.show_value(text, sizeof(text));    // as equal shows it when a check fai
 assert(strcmp(text, "3") == 0);
 ```
 
-[lib/std/test.cove:612](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L612)
+[lib/std/test.cove:613](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L613)
 
 ## <a id="impl-Show-for-void-ptr"></a>`impl Show for void *`
 
-[lib/std/test.cove:617](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L617)
+[lib/std/test.cove:618](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L618)
 
 ### <a id="void-ptr.Show.show_value"></a>`void *::Show::show_value`
 
@@ -1099,11 +1099,11 @@ retries.show_value(text, sizeof(text));    // as equal shows it when a check fai
 assert(strcmp(text, "3") == 0);
 ```
 
-[lib/std/test.cove:622](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L622)
+[lib/std/test.cove:623](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L623)
 
 ## <a id="impl-Show-for-const-void-ptr"></a>`impl Show for const void *`
 
-[lib/std/test.cove:627](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L627)
+[lib/std/test.cove:628](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L628)
 
 ### <a id="const-void-ptr.Show.show_value"></a>`const void *::Show::show_value`
 
@@ -1137,7 +1137,7 @@ retries.show_value(text, sizeof(text));    // as equal shows it when a check fai
 assert(strcmp(text, "3") == 0);
 ```
 
-[lib/std/test.cove:628](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L628)
+[lib/std/test.cove:629](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L629)
 
 ## <a id="equal"></a>`equal`
 
@@ -1180,7 +1180,7 @@ test::equal<test::size_t>(scores.len(), 1);    // a failure would print both val
 test::equal<int>(scores[0], 90);
 ```
 
-[lib/std/test.cove:701](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L701)
+[lib/std/test.cove:702](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L702)
 
 ## <a id="equal_text"></a>`equal_text`
 
@@ -1219,7 +1219,7 @@ test::succeeded(e);
 test::equal_text(path, "notes.txt");    // a String, a Str or a literal
 ```
 
-[lib/std/test.cove:755](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L755)
+[lib/std/test.cove:756](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L756)
 
 ## <a id="equal_c_text"></a>`equal_c_text`
 
@@ -1253,7 +1253,7 @@ test::equal_c_text(strrchr(file, '.'), ".gz");    // the bytes, not the addresse
 test::equal_c_text(strrchr(file, '/'), nullptr);
 ```
 
-[lib/std/test.cove:793](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L793)
+[lib/std/test.cove:794](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L794)
 
 ## <a id="opaque"></a>`opaque`
 
@@ -1294,7 +1294,7 @@ int main() {
 }
 ```
 
-[lib/std/test.cove:837](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L837)
+[lib/std/test.cove:838](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L838)
 
 ## <a id="debug_checks"></a>`debug_checks`
 
@@ -1331,7 +1331,7 @@ int main() {
 }
 ```
 
-[lib/std/test.cove:871](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L871)
+[lib/std/test.cove:872](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L872)
 
 ## <a id="expect_abort"></a>`expect_abort`
 
@@ -1379,7 +1379,7 @@ void tens_refuses_a_negative_score() {
 }
 ```
 
-[lib/std/test.cove:939](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L939)
+[lib/std/test.cove:940](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L940)
 
 ## <a id="skip"></a>`skip`
 
@@ -1419,7 +1419,7 @@ void the_status_starts_with_the_name() {
 }
 ```
 
-[lib/std/test.cove:1020](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L1020)
+[lib/std/test.cove:1021](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L1021)
 
 ## <a id="run"></a>`run`
 
@@ -1468,4 +1468,4 @@ int main() {
 }
 ```
 
-[lib/std/test.cove:1083](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L1083)
+[lib/std/test.cove:1084](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L1084)

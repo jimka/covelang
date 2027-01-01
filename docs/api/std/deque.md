@@ -29,7 +29,7 @@ The public declarations of [lib/std/deque.cove](https://github.com/jimka/covelan
 It passes on:
 
 ```cove
-export { size_t, Error, Slice };
+export { Error, Slice, size_t };
 ```
 
 The names it passes on from other modules: [`Error`](error.md#Error), [`Slice`](slice.md#Slice).
@@ -42,7 +42,7 @@ MIN_CAPACITY = 4
 
 the first growth's capacity, a power of two, as `List`'s `MIN_CAPACITY`
 
-[lib/std/deque.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L42)
+[lib/std/deque.cove:43](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L43)
 
 ## <a id="Iter"></a>`Iter`
 
@@ -82,11 +82,11 @@ assert(number == 123);    // front to back
 
 Impls: [`impl<E> Iter<E>`](#impl-E-Iter-E).
 
-[lib/std/deque.cove:187](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L187)
+[lib/std/deque.cove:188](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L188)
 
 ## <a id="impl-E-Iter-E"></a>`impl<E> Iter<E>`
 
-[lib/std/deque.cove:192](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L192)
+[lib/std/deque.cove:193](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L193)
 
 ### <a id="Iter.next"></a>`Iter::next`
 
@@ -122,7 +122,7 @@ const char *none = walk.next();    // after the last
 assert(*first == 'a' && *second == 'b' && none == nullptr);
 ```
 
-[lib/std/deque.cove:220](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L220)
+[lib/std/deque.cove:221](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L221)
 
 ## <a id="Deque"></a>`Deque`
 
@@ -161,11 +161,11 @@ assert(any && job == 1);
 
 Impls: [`impl<T> Deque<T>`](#impl-T-Deque-T).
 
-[lib/std/deque.cove:258](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L258)
+[lib/std/deque.cove:259](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L259)
 
 ## <a id="impl-T-Deque-T"></a>`impl<T> Deque<T>`
 
-[lib/std/deque.cove:266](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L266)
+[lib/std/deque.cove:267](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L267)
 
 ### <a id="Deque.make"></a>`Deque::make`
 
@@ -206,7 +206,7 @@ assert(!e.failed());
 assert(events[0] == 27);
 ```
 
-[lib/std/deque.cove:298](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L298)
+[lib/std/deque.cove:299](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L299)
 
 ### <a id="Deque.len"></a>`Deque::len`
 
@@ -247,7 +247,7 @@ for (size_t i = 0; i < 5; i++) {
 assert(window.len() == 3 && window[0] == 30);
 ```
 
-[lib/std/deque.cove:334](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L334)
+[lib/std/deque.cove:335](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L335)
 
 ### <a id="Deque.capacity"></a>`Deque::capacity`
 
@@ -282,7 +282,7 @@ assert(room >= 100);
 assert((room & (room - 1)) == 0);    // a power of two
 ```
 
-[lib/std/deque.cove:364](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L364)
+[lib/std/deque.cove:365](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L365)
 
 ### <a id="Deque.at"></a>`Deque::at`
 
@@ -322,7 +322,7 @@ assert(*visitors.at(0) == names[1]);                     // 0 is always the fron
 assert(*visitors.at(visitors.len() - 1) == names[0]);    // and the last index the back
 ```
 
-[lib/std/deque.cove:398](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L398)
+[lib/std/deque.cove:399](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L399)
 
 ### <a id="Deque.at_mut"></a>`Deque::at_mut`
 
@@ -361,7 +361,7 @@ assert(!e.failed());
 assert(*lengths.at(0) == 2 && *lengths.at(1) == 4);
 ```
 
-[lib/std/deque.cove:453](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L453)
+[lib/std/deque.cove:454](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L454)
 
 ### <a id="Deque.at_unchecked"></a>`Deque::at_unchecked`
 
@@ -409,7 +409,7 @@ for (size_t i = 0; i < 3; i++) {
 assert(last == 10);
 ```
 
-[lib/std/deque.cove:517](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L517)
+[lib/std/deque.cove:518](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L518)
 
 ### <a id="Deque.at_unchecked_mut"></a>`Deque::at_unchecked_mut`
 
@@ -447,7 +447,7 @@ assert(!e.failed());
 assert(counts[0] == 5);
 ```
 
-[lib/std/deque.cove:551](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L551)
+[lib/std/deque.cove:552](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L552)
 
 ### <a id="Deque.reserve"></a>`Deque::reserve`
 
@@ -493,7 +493,7 @@ for (int i = 0; i < 2000; i++) {
 assert(audio.capacity() == room);    // 2,000 samples passed through, and it never grew
 ```
 
-[lib/std/deque.cove:593](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L593)
+[lib/std/deque.cove:594](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L594)
 
 ### <a id="Deque.push_back"></a>`Deque::push_back`
 
@@ -533,7 +533,7 @@ assert(!e.failed());
 assert(turns[0] == 'B' && turns[1] == 'A');
 ```
 
-[lib/std/deque.cove:644](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L644)
+[lib/std/deque.cove:645](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L645)
 
 ### <a id="Deque.push_front"></a>`Deque::push_front`
 
@@ -573,7 +573,7 @@ assert(!e.failed());
 assert(letters[0] == 1 && letters[1] == 2);
 ```
 
-[lib/std/deque.cove:689](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L689)
+[lib/std/deque.cove:690](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L690)
 
 ### <a id="Deque.pop_back"></a>`Deque::pop_back`
 
@@ -608,7 +608,7 @@ assert(any && page == 2);
 assert(history.len() == 1 && history[0] == 1);
 ```
 
-[lib/std/deque.cove:731](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L731)
+[lib/std/deque.cove:732](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L732)
 
 ### <a id="Deque.pop_front"></a>`Deque::pop_front`
 
@@ -649,7 +649,7 @@ assert(served == 18);          // the one that came last
 assert(order == 0 && !any);    // nothing is left
 ```
 
-[lib/std/deque.cove:775](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L775)
+[lib/std/deque.cove:776](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L776)
 
 ### <a id="Deque.runs"></a>`Deque::runs`
 
@@ -689,7 +689,7 @@ front, back = samples.runs();
 assert(front == all.len && back == 0);    // one run
 ```
 
-[lib/std/deque.cove:820](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L820)
+[lib/std/deque.cove:821](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L821)
 
 ### <a id="Deque.as_slices"></a>`Deque::as_slices`
 
@@ -730,7 +730,7 @@ assert(!e.failed() && !e2.failed());
 assert(saved[0] == 1 && saved[1] == 2);
 ```
 
-[lib/std/deque.cove:858](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L858)
+[lib/std/deque.cove:859](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L859)
 
 ### <a id="Deque.as_slices_mut"></a>`Deque::as_slices_mut`
 
@@ -768,7 +768,7 @@ memset(second.data, 0, second.len);
 assert(keys[0] == 0 && keys[1] == 0);
 ```
 
-[lib/std/deque.cove:894](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L894)
+[lib/std/deque.cove:895](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L895)
 
 ### <a id="Deque.iter"></a>`Deque::iter`
 
@@ -807,7 +807,7 @@ for (const int *s = walk.next(); s != nullptr; s = walk.next()) {
 assert(sum / (int)window.len() == 6);    // the moving average
 ```
 
-[lib/std/deque.cove:931](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L931)
+[lib/std/deque.cove:932](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L932)
 
 ### <a id="Deque.iter_mut"></a>`Deque::iter_mut`
 
@@ -845,7 +845,7 @@ for (int *w = walk.next(); w != nullptr; w = walk.next()) {
 assert(waits[0] == 20 && waits[1] == 35);
 ```
 
-[lib/std/deque.cove:966](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L966)
+[lib/std/deque.cove:967](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L967)
 
 ### <a id="Deque.make_contiguous"></a>`Deque::make_contiguous`
 
@@ -883,7 +883,7 @@ sort::sort(all);
 assert(scores[0] == 50 && scores[2] == 90);
 ```
 
-[lib/std/deque.cove:1001](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L1001)
+[lib/std/deque.cove:1002](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L1002)
 
 ### <a id="Deque.clear"></a>`Deque::clear`
 
@@ -914,7 +914,7 @@ assert(typed.len() == 0);
 assert(typed.capacity() == room);    // kept for the next keys
 ```
 
-[lib/std/deque.cove:1052](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L1052)
+[lib/std/deque.cove:1053](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L1053)
 
 ### <a id="Deque.free"></a>`Deque::free`
 
@@ -945,4 +945,4 @@ assert(!e.failed());
 backlog.free();
 ```
 
-[lib/std/deque.cove:1080](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L1080)
+[lib/std/deque.cove:1081](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L1081)
