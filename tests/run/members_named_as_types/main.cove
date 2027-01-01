@@ -1,0 +1,43 @@
+// A member designator names a member, also where a type of its name is visible, a Cove one or a C typedef.
+import std::io;
+import c "stdarg.h";
+import std::types { size_t, int32_t };
+import std::libc::stddef { offsetof };
+
+struct status {
+    int b[4];
+}
+
+struct Box {
+    int a;
+    status status;
+    int size_t;
+    status *p[3];
+}
+
+static const size_t MACRO[] = {
+    offsetof(Box, status), offsetof(Box, size_t), offsetof(Box, status.b),
+    offsetof(Box, status.b[2]), offsetof(status, b),
+};
+
+static const size_t BUILTIN[] = {
+    __builtin_offsetof(Box, status), __builtin_offsetof(Box, size_t), __builtin_offsetof(Box, status.b),
+    __builtin_offsetof(Box, status.b[2]), __builtin_offsetof(status, b),
+};
+
+static int sum(int first, ...) {
+    va_list list;
+    va_start(list, first);
+    int total = first + va_arg(list, int32_t) + __builtin_va_arg(list, int32_t);
+    va_end(list);
+
+    return total;
+}
+
+int main() {
+    for (size_t i = 0; i < 5; i++) {
+        io::printf("%zu %zu\n", MACRO[i], BUILTIN[i]);
+    }
+
+    io::printf("%d\n", sum(2, 3, 4));
+}

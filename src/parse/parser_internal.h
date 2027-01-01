@@ -164,6 +164,7 @@ private:
     void reject_unsupported_keyword() const;
     std::string tokens_text(size_t begin, size_t end) const;
     std::optional<std::vector<MacroPiece>> comma_pieces(size_t ahead = 0) const;
+    std::vector<std::string> piece_texts() const;
     std::optional<std::vector<MacroPiece>> macro_pieces(const CName &macro) const;
     void parse_macro_arguments(Expr *call, const CName &macro, const std::vector<MacroPiece> &pieces);
     Expr *parse_macro_argument(const MacroPiece &piece, MacroRole role);
@@ -322,7 +323,7 @@ private:
     Expr *parse_postfix_tail(Expr *expr, bool call_only = false);
     Expr *end_chain(Expr *expr, Expr *&first_test);
     void throw_away(Expr *expr);
-    Expr *parse_call_argument();
+    Expr *parse_call_argument(MacroRole role = {});
     bool parse_argument_name(Expr *call);
     Expr *parse_primary();
     Expr *parse_number();

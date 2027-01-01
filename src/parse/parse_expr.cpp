@@ -341,9 +341,17 @@ Expr *Parser::parse_postfix_tail(Expr *expr, bool call_only) {
                 parse_macro_arguments(call, *macro, *pieces);
             }
 
+            // libclang also knows how clang's builtins use a name that may be a type's (assign_untold_roles).
+            std::string builtin = named && path.back().name.starts_with("__builtin_") ? path.back().name : "";
+            std::vector<std::string> written = builtin.empty() || pieces ? std::vector<std::string>{} : piece_texts();
+
             _open_calls++;
 
             while (!pieces && !at(")")) {
+                size_t at_piece = call->args.size();
+                bool untold = at_piece < written.size() && at_identifier() && at_type_name_start(0);
+                MacroRole role = untold ? _oracle.macro_roles(builtin, written)[at_piece] : MacroRole{};
+
                 // Positional arguments come first; `.name = value` names its parameter (spec 7.16).
                 if (!call->called->arg_names.empty() && !at(".")) {
                     fail_here("a positional argument cannot follow a named one; name it, or move it before them (spec "
@@ -354,7 +362,7 @@ Expr *Parser::parse_postfix_tail(Expr *expr, bool call_only) {
                 call->forwards_va = accept("...");
 
                 if (call->forwards_va || !at(".") || parse_argument_name(call)) {
-                    call->args.push_back(call->forwards_va ? parse_assignment() : parse_call_argument());
+                    call->args.push_back(call->forwards_va ? parse_assignment() : parse_call_argument(role));
                 }
 
                 if (call->forwards_va || !at(",")) {
@@ -450,9 +458,12 @@ void Parser::throw_away(Expr *expr) {
     }
 }
 
-/** A call argument: an expression, or a type name, which only a macro such as `va_arg` accepts (spec 2.4). */
-Expr *Parser::parse_call_argument() {
-    if (!at_type_name_start(0)) {
+/**
+ * A call argument: an expression, or a type name, which only a macro such as `va_arg` accepts (spec 2.4). By the `role`
+ * of a member designator, a name is the member's, also where it is a type's too, as `size` in `offsetof(Box, size)`.
+ */
+Expr *Parser::parse_call_argument(MacroRole role) {
+    if (!at_type_name_start(0) || (role.kind == MacroRole::Member && at_identifier())) {
         return parse_assignment();
     }
 
@@ -511,6 +522,17 @@ std::optional<std::vector<MacroPiece>> Parser::comma_pieces(size_t ahead) const 
     }
 
     return std::nullopt;
+}
+
+/** The text of each piece of the arguments of the call whose `(` was just read; none where its parentheses stay open. */
+std::vector<std::string> Parser::piece_texts() const {
+    std::vector<std::string> texts;
+
+    for (const MacroPiece &piece : comma_pieces().value_or(std::vector<MacroPiece>{})) {
+        texts.push_back(tokens_text(piece.begin, piece.end));
+    }
+
+    return texts;
 }
 
 /**
@@ -635,7 +657,7 @@ Expr *Parser::parse_macro_argument(const MacroPiece &piece, MacroRole role) {
         return finish(arg);
     }
 
-    return parse_call_argument();
+    return parse_call_argument(role);
 }
 
 Expr *Parser::parse_primary() {

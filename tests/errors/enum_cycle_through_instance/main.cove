@@ -1,0 +1,14 @@
+// The struct's slice names the enum, which C needs defined first, and the enum's value needs the struct complete.
+import std::slice { Slice };
+
+struct Order {
+    Slice<Colour> colours;
+}
+
+enum Colour {
+    RED = sizeof(Order),
+}
+
+int main() {
+    return 0;
+}

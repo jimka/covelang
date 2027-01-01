@@ -45,9 +45,9 @@ bool has_unrepeatable_type(const Type *type) {
  *
  * Struct and union tags are all forward-declared first, and so are the typedefs that name a struct or union as itself
  * or through pointers, and the typedefs of such typedefs (ahead_depth), so a definition only depends on what it uses by
- * value: a member of struct type, an array of one, an enum (which cannot be forward-declared), a typedef name, an enum
- * constant in an array size, or a constexpr object in an expression, an initializer's designators included. Uses
- * through pointers and in function types need no ordering. A use of such a typedef through a pointer, or by value
+ * value: a member of struct type, an array of one, a typedef name, an enum constant in an array size, or a constexpr
+ * object in an expression, an initializer's designators included. Uses through pointers and in function types need no
+ * ordering but for an enum, which cannot be forward-declared. A use of such a typedef through a pointer, or by value
  * where its own declarator is a pointer, needs no ordering either.
  */
 class TypeOrder {
@@ -185,28 +185,39 @@ private:
     }
 
     /**
-     * Add the tag or instance `type` holds by value, through arrays, to what its user needs complete: a tag by its
-     * symbol, or by the typedef that declares it without a name (TagDecl::typedef_sym).
+     * Add what `type` needs of its user's place: the tag or instance it holds by value, through arrays, complete, and
+     * each enum it names, also through pointers and in function types, as add_named_dep does for a type as written. A
+     * tag is given by its symbol, or by the typedef that declares it without a name (TagDecl::typedef_sym).
      */
-    void add_value_deps(const SemType *type, std::vector<const Symbol *> &deps) {
-        while (type->kind == SemKind::Array) {
-            type = type->base;
-        }
+    void add_value_deps(const SemType *type, std::vector<const Symbol *> &deps, bool through_pointer = false) {
+        bool indirect = type->kind == SemKind::Pointer || type->kind == SemKind::Function;
 
-        if (type->kind != SemKind::Tag) {
+        if (indirect || type->kind == SemKind::Array) {
+            add_value_deps(type->base, deps, through_pointer || indirect);
+
+            for (const SemType *param : type->params) {
+                add_value_deps(param, deps, true);
+            }
+
             return;
         }
 
-        bool is_instance = !type->tag->type_args.empty();
+        if (type->kind != SemKind::Tag || (through_pointer && type->tag->kind != TagKind::Enum)) {
+            return;
+        }
+
         const TagDecl *def = type->tag->def;
         const Symbol *sym = type->tag->sym != nullptr ? type->tag->sym : def != nullptr ? def->typedef_sym : nullptr;
 
-        if (is_instance) {
+        if (!type->tag->type_args.empty()) {
             _instance_deps.push_back(type->tag);
             note_held(type->tag);
-        } else if (!is_instance && sym != nullptr && sym->type_group != nullptr) {
+        } else if (sym != nullptr && sym->type_group != nullptr) {
             deps.push_back(sym);
-            note_held(sym->type_group);
+
+            if (!through_pointer) {
+                note_held(sym->type_group);
+            }
         }
     }
 
@@ -397,7 +408,7 @@ private:
         }
     }
 
-    /** Add what `type`, a checked type or null, holds by value, an instance's arguments put in (add_value_deps). */
+    /** Add what `type`, a checked type or null, needs, an instance's arguments put in (add_value_deps). */
     void add_checked_deps(const SemType *type, std::vector<const Symbol *> &deps) {
         if (type != nullptr) {
             add_value_deps(_types.substitute(type, _substitution), deps);
