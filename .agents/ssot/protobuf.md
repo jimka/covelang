@@ -19,6 +19,15 @@ User decisions (2026-12-31, accepting the recommendations), for the plan `std-pr
 - Damage inside a length-delimited field that the program never opens is not found, and the guide says so. The bytes do not say whether the field is a text, a message or numbers.
 - `make bench-deps` may download protozero and one map tile at pinned commits. Nothing is vendored: no licence was found for the tile's repository.
 
+User decisions (2027-01-01), for the plan `std-protobuf-messages`, the runtime for generated messages:
+
+- Two paths, chosen for each `.proto` file: code generated for each message, the default, and tables that std walks. The struct and the calls are the same, so changing the path changes no user code.
+- Plain fields where a plain value says everything, and accessors where presence or a `oneof` needs them.
+- Texts are views of the input. `.copy = true` copies the whole input into the arena first.
+- A message always lives in an `Arena`. Decoding onto the heap and freeing it took 1.5 to 1.9 times as long in the prototype.
+- Maps are entries in the order received, searched with `message::get`.
+- The benchmark may download protobuf 37.1's release archive and use the crate prost 0.14.6, both pinned.
+
 ## Plan choices
 
 Of plan `std-protobuf-wire`, not the user's, and open to change:
@@ -72,6 +81,5 @@ Of plan `std-protobuf-wire`, not the user's, and open to change:
 
 ## Open
 
-- Tables with tail-called handlers, as upb and protobuf C++ use, or a `switch` per generated message: the report recommends tables, to be confirmed by a benchmark on a large schema.
-- Strings aliased into the input or copied into the arena by default; repeated messages stored as values or pointers.
+- How a `.proto` file's path is chosen: in the file, on the `import generate` line or in the project. The plan of `protoc-gen-cove` decides it.
 - Whether std's own tests need protoc, or check in their generated code.
