@@ -163,6 +163,7 @@ nav:
       - tour/tests-and-benchmarks.md
   - Example programs:
       - examples.md
+      - examples/dragrace.md
       - examples/dups.md
       - examples/mandelbrot.md
       - examples/primes.md
