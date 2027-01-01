@@ -364,6 +364,7 @@ The calls return nothing. `finish()` gives the first error:
 | an attribute after content, or text outside the root | an `assert` in debug builds, else `INVALID_SYNTAX` |
 | a second root, or none from `begin_element()` | an `assert` in debug builds, else `INVALID_SYNTAX` |
 | an element that is not ended, or an end without one | an `assert` in debug builds, else `INVALID_SYNTAX` |
+| a name or text that lies in the builder's own memory | an `assert` in debug builds, else `EINVAL` in `error::ERRNO` |
 | the same attribute twice in a tag | not found |
 
 ## What is left out

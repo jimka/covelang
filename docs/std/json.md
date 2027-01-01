@@ -456,8 +456,8 @@ It prints:
   `INVALID_SYNTAX`, and `w.finish()` returns that.
 - The writer does not look for a key that an object gets twice.
 - `value.write_to(&w)` writes a value of a tree, and all in it.
-- A text that is written may lie in the writer's own builder only while the builder need not grow, as for
-  [`Builder::append`](string.md#builder). A debug build asserts it.
+- A text that is written may not lie in the writer's own builder, whose memory the write changes. It fails an `assert`,
+  or without asserts the builder, with `EINVAL` in `error::ERRNO`.
 
 ### Writing to a file in pieces
 

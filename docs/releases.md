@@ -27,7 +27,7 @@ Changes on `main` that are in no release yet. This website describes `main`. [Al
 - [`std::xml`](std/xml.md) reads and writes XML: `Reader` steps through a text without memory and never expands or loads what a document type declares, and `Writer` writes into a `Builder` and refuses calls in a wrong order.
 - [`std::protobuf`](std/protobuf.md) reads and writes the binary format of Protocol Buffers without a schema: `Reader` steps through a message without memory, and `Writer` writes into a `Builder`.
 - [`std::protobuf::message`](std/protobuf.md#generated-messages) is the runtime for messages generated from a `.proto` file: structs with a `decode` into an `Arena` and an `encode` into a `Builder`. The generator is planned.
-- `utf8::is_valid` tells whether a text is UTF-8, and `string::Builder` has `as_slice_mut`, to change bytes already written, and `truncate`, to give up the text after a length.
+- `utf8::is_valid` tells whether a text is UTF-8, and `string::Builder` has `as_slice_mut`, to change bytes already written, `truncate`, to give up the text after a length, and `refuse_own`, which refuses a text that lies in the builder's own memory. `Str::overlaps` tells whether a text shares bytes with some memory.
 - `Arena::try_alloc` gives a null pointer where `alloc` aborts, when the arena is full.
 - `Str::line_and_column` gives the line and column of a byte in a text.
 - `fmt::decimal_to_double` converts digits and a power of ten to the nearest `double`, for a parser of its own.

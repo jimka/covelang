@@ -288,7 +288,7 @@ The calls return nothing. `finish()` gives the first error:
 | an `end_` function with nothing open, or `end_message()` with a builder that was cleared inside one and holds fewer bytes than before it | an `assert` in debug builds, else `INVALID_SYNTAX` |
 | a message, group or packed run left open, or ended with another kind's `end_` function | an `assert` in debug builds, else `INVALID_SYNTAX` |
 | anything but numbers inside a packed run, or `begin_delimited()` inside a message | an `assert` in debug builds, else `INVALID_SYNTAX` |
-| a text that lies in the builder's own memory | an `assert` in debug builds, else possibly a read of freed memory |
+| a text that lies in the builder's own memory | an `assert` in debug builds, else `EINVAL` in `error::ERRNO` |
 
 The writer leaves one byte for a message's length, and fills it in at the end. So do not clear the builder while a
 message is open. Between messages it may be cleared. That forgets a failure too, so test the builder's `error()` first.
@@ -421,7 +421,8 @@ so a small input can ask for much. A full arena gives `OUT_OF_MEMORY`, and never
 strangers send reserves no more than it accepts to lose.
 
 `encode` appends to a `Builder`, and after an error the builder holds the text that it held before. The message must not
-hold views of that builder's own memory. Debug builds `assert` it.
+hold views of that builder's own memory. Debug builds `assert` it. Without asserts, `encode` gives `EINVAL` in
+`error::ERRNO`.
 
 ### Maps
 

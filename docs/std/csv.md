@@ -379,7 +379,8 @@ id,name,weight
 - A row without a field, or a `finish()` in the middle of a row, fails an `assert`. Without asserts, as in a release
   build, it fails the builder with `INVALID_SYNTAX`, and `w.finish()` returns that.
 - The writer does not compare the lengths of the rows.
-- A text that is written may not lie in the writer's own builder. A debug build asserts it.
+- A text that is written may not lie in the writer's own builder, whose memory the write changes. It fails an `assert`,
+  or without asserts the builder, with `EINVAL` in `error::ERRNO`.
 - The writer keeps no place in the builder. A program that writes a large file can write the builder's text out and
   `clear()` it between two rows. It must test `out.error()` first, since `clear()` forgets a failure.
 
