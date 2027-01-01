@@ -826,6 +826,14 @@ grep -qxF 'paused|1' <<<"$out"
 [[ $(grep -c '^unused' <<<"$out") == 0 ]]
 [[ $(<unused/warnings.txt) != *warn_unused_imports* ]]
 
+# The deletion of a whole import takes its comments: the `//` lines directly above it and the one after its `;`.
+mkdir -p unused3/source
+printf '[project]\nname = "unused3"\n' >unused3/cove.project
+printf 'int one(void) { return 1; }\n' | tee unused3/source/a.cove >unused3/source/b.cove
+printf 'import a;\n// for b\n// more\nimport b; /* e */\n\nint main() { return a::one(); }\n' >unused3/source/main.cove
+out=$(cd unused3 && index)
+grep -qxF "unused|source/main.cove|4|1|4|10|'b' is imported but never used|Remove unused import 'b'|2|1|5|1|2|1|5|1" <<<"$out"
+
 # A type a list names, used only before `::` to call its static function, keeps its entry.
 mkdir -p unused2/source
 printf '[project]\nname = "unused2"\n' >unused2/cove.project

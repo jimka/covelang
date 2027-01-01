@@ -3825,7 +3825,22 @@ const applied = (text, spans) => {
 const longNames = (count, joint) => [...Array(count).keys()].map(n => `long_name_${n}`).join(joint);
 for (const [before, value, each, all] of [
     ['import geo;          // shapes\nimport c "calc.h";', '0', ['import c "calc.h";'], 'import c "calc.h";'],
-    ['import geo; /* shapes */', '0', ['/* shapes */'], '/* shapes */'],
+    ['import geo; /* shapes */', '0', [''], ''],
+    // The comments that go with an import: the `//` lines directly above it and what follows its `;`, but not those
+    // above the first import, which may be about the file, nor the heading of a group.
+    ['import util;\n// for geo\n// more\nimport geo;', 'util::one()', ['import util;'], 'import util;'],
+    ['import util;\nimport geo; /* e\nf */', 'util::one()', ['import util;'], 'import util;'],
+    ['import util;\n/* G */\nimport geo;', 'util::one()', ['import util;\n/* G */'], 'import util;\n/* G */'],
+    ['import util;\n// H\n\nimport geo;', 'util::one()', ['import util;\n// H'], 'import util;\n// H'],
+    ['// note\nimport geo;\nimport util;', 'util::one()', ['// note\nimport util;'], '// note\nimport util;'],
+    ['import geo;\n// c\nimport util { one, two };', 'util::three() + sizeof(geo::Point)',
+        ['import geo;\n// c\nimport util { two };', 'import geo;\n// c\nimport util { one };'],
+        'import geo;\n// c\nimport util;'],
+    ['import text;\n// c\nimport geo; import util; // e', 'text::text_size() + util::one()',
+        ['import text;\nimport util; // e'], 'import text;\nimport util; // e'],
+    // A comment with code after it is that code's.
+    ['import geo; /* x */ import util;', 'util::one()', ['/* x */ import util;'], '/* x */ import util;'],
+    ['import util; /* x */ import geo;', 'util::one()', ['import util;'], 'import util;'],
     ['  import geo;\t', '0', [''], ''],
     ['import a; import geo;', '0', ['import geo;', 'import a;'], ''],
     ['import util { one, two, three };', 'two() + three()', ['import util { two, three };'],

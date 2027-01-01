@@ -555,20 +555,17 @@ std::unordered_map<std::string, const Module *> linked_c_names(const Program &pr
     return linked;
 }
 
-/**
- * A whole import statement: its lines, when only blanks come before it and only blanks or a `//` comment after its `;`;
- * else the statement with the blanks after it.
- */
-ByteSpan statement_span(const std::string &text, const Import &import) {
-    uint32_t begin = import.loc.offset;
-    uint32_t end = import.end.offset + 1;
-    size_t line = begin == 0 ? 0 : text.rfind('\n', begin - 1) + 1;  // npos + 1 is 0
-    size_t next = std::min(text.find('\n', end), text.size());
-    size_t rest = std::min(text.find_first_not_of(" \t", end), next);
-    bool alone = text.find_first_not_of(" \t", line) == begin && (rest == next || text.compare(rest, 2, "//") == 0);
+/** A whole import statement with its comments (import_lines): as whole lines if only blanks stand beside them. */
+ByteSpan statement_span(const Module &module, const Import &import) {
+    const std::string &text = module.file->text;
+    auto index = static_cast<size_t>(&import - module.imports.imports.data());
+    ByteSpan own = import_lines(*module.file, module.imports)[index];
+    size_t line = own.begin == 0 ? 0 : text.rfind('\n', own.begin - 1) + 1;  // npos + 1 is 0
+    size_t next = std::min(text.find_first_not_of(" \t", own.end), text.size());
+    bool alone = text.find_first_not_of(" \t", line) == own.begin && text[next] == '\n';
 
-    return alone ? ByteSpan{static_cast<uint32_t>(line), static_cast<uint32_t>(std::min(next + 1, text.size()))}
-                 : ByteSpan{begin, static_cast<uint32_t>(rest)};
+    return alone ? ByteSpan{static_cast<uint32_t>(line), static_cast<uint32_t>(next + 1)}
+                 : ByteSpan{own.begin, static_cast<uint32_t>(next)};
 }
 
 } // namespace
@@ -615,19 +612,16 @@ std::string unused_import_title(const UnusedImport &unused) {
                                  : "Remove '" + unused.entry + "' from the import";
 }
 
-std::vector<ByteSpan> import_removal(const std::string &text, const Import &import,
+std::vector<ByteSpan> import_removal(const Module &module, const Import &import,
                                      const std::vector<uint32_t> &entries) {
     if (entries.empty()) {
-        return {statement_span(text, import)};
+        return {statement_span(module, import)};
     }
 
-    auto end_of = [](const Loc &loc, const std::string &name) {
-        return loc.offset + static_cast<uint32_t>(name.size());
-    };
     std::vector<ByteSpan> listed;
 
     for (const ImportedName &name : import.names) {
-        listed.push_back({name.loc.offset, end_of(name.binding_loc, name.binding)});
+        listed.push_back(name.span());
     }
 
     if (import.is_wildcard) {
@@ -638,7 +632,8 @@ std::vector<ByteSpan> import_removal(const std::string &text, const Import &impo
     auto last = std::find_if_not(listed.rbegin(), listed.rend(), removed);  // the last kept one
 
     if (last == listed.rend()) {
-        return {{end_of(import.binding_loc, import.binding), import.list_close.offset + 1}};
+        return {{import.binding_loc.offset + static_cast<uint32_t>(import.binding.size()),
+                 import.list_close.offset + 1}};
     }
 
     std::vector<ByteSpan> spans;

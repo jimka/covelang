@@ -40,13 +40,14 @@ std::string unused_import_message(const UnusedImport &unused);
 std::string unused_import_title(const UnusedImport &unused);
 
 /**
- * What to delete of `text`, a file's, to remove from its import statement `import` the entries of its list at the
- * offsets `entries`, or for none the statement: an entry before the last kept one with what stands up to the next; the
- * entries after the last kept one from the end of that one, so that a trailing comma stays; the list when none is kept.
+ * What to delete of `module`'s file to remove from its import statement `import` the entries of its list at the
+ * offsets `entries`, or for none the statement with its comments (import_lines): an entry before the last kept one with
+ * what stands up to the next; the entries after the last kept one from the end of that one, so that a trailing comma
+ * stays; the list when none is kept.
  *
  * @returns the spans in order, each one with an entry of `entries` in it.
  */
-std::vector<ByteSpan> import_removal(const std::string &text, const Import &import,
+std::vector<ByteSpan> import_removal(const Module &module, const Import &import,
                                      const std::vector<uint32_t> &entries);
 
 } // namespace cove
