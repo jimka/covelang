@@ -84,7 +84,7 @@ return path.append(".txt");
 
 - A comment says why; the code says what. Notes for maintainers are `//` comments in the body.
 - A comment at the end of a line starts four spaces after the code. The end-of-line comments of consecutive lines line
-  up.
+  up, but not those of the last import or export line with those of the code below it.
 - A comment that heads a group of declarations is a `//` comment followed by a blank line, so that it is not the first
   declaration's doc comment.
 - Every number other than 0, 1 and 2 has a name, or a comment that says what it is and why it has that value. The

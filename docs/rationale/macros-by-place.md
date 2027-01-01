@@ -30,18 +30,20 @@ static int caps__pick__int(int (*a)[CAP]);
 Another module's private macro can also replace a name that a module sees. The C file of `main` includes the headers of the modules it imports, and the preprocessor does not know which of them are private to their module:
 
 ```cove
-// with sizes passing on limit.h: enum { limit = 5 };, and a's private a.h: #define limit 9L
+// with sizes passing on limit.h: enum { limit = 5 };, and units' private units.h: #define limit 9L
 import sizes;
-import a;
+import units;
 
 int main() {
-    return (int)limit;    // 9: a.h's macro
+    return (int)limit;    // 9: units.h's macro
 }
 ```
 
-Cove gives `limit` the macro's type and value, because the C that runs does. It warns, because nothing in the source shows it: `'limit' reads the macro in 'a.h', which module 'a' brings, not the declaration in 'limit.h'; '#undef limit' in a header this module imports itself, after its others, gives the declaration back`.
+The headers of `units` come last because its name does, not because its import line is last ([C headers](c-headers.md) says why).
 
-Two imports can also pass on one header that they read differently: `net` includes `config.h`, which makes `lib.h` define `MAX` as 2, and in `y`, which includes `lib.h` alone, `MAX` is 1. A module that imports `net` and then `y` has one C file with one `MAX`, so `y::MAX` is 2 there, and Cove warns. To get `y`'s value, use the name in a module that imports only `y`, or through a function of `y`.
+Cove gives `limit` the macro's type and value, because the C that runs does. It warns, because nothing in the source shows it: `'limit' reads the macro in 'units.h', which module 'units' brings, not the declaration in 'limit.h'; '#undef limit' in a header this module imports itself, after its others, gives the declaration back`.
+
+Two imports can also pass on one header that they read differently: `net` includes `config.h`, which makes `lib.h` define `MAX` as 2, and in `y`, which includes `lib.h` alone, `MAX` is 1. A module that imports both has one C file with one `MAX`, and `net`'s headers come first in it, so `y::MAX` is 2 there, and Cove warns. To get `y`'s value, use the name in a module that imports only `y`, or through a function of `y`.
 
 The same can happen to a C struct. A value of it that passes between the two modules would then be read wrong, with no word from the C compiler, which sees one module at a time:
 
