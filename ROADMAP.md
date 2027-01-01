@@ -119,8 +119,8 @@ Recorded, not planned:
 
 | Module | Status | Contents | Build or bind |
 |---|---|---|---|
-| `std::json` | Done | A pull reader, a writer, and a tree in `std::json::tree` (`plans/implemented/std-json.md`) | Built. It parses at 0.80 to 1.12 of yyjson's speed, so yyjson is not bound ([.agents/ssot/json.md](.agents/ssot/json.md)) |
-| `std::csv` | Done | A reader of rows, from memory or a descriptor, and a writer (`plans/implemented/std-csv.md`) | Built. It reads 1.1 to 1.4 times as fast as zsv ([.agents/ssot/csv.md](.agents/ssot/csv.md)) |
+| `std::json` | Done | A pull reader, a writer, and a tree in `std::json::tree` (`plans/implemented/std-json.md`) | Built. It parses at 0.80 to 1.05 of yyjson's speed, so yyjson is not bound ([.agents/ssot/json.md](.agents/ssot/json.md)) |
+| `std::csv` | Done | A reader of rows, from memory or a descriptor, and a writer (`plans/implemented/std-csv.md`) | Built. It reads 1.1 to 1.3 times as fast as zsv ([.agents/ssot/csv.md](.agents/ssot/csv.md)) |
 | `std::toml` | Done | TOML 1.1 as a tree; no writer (`plans/implemented/std-toml.md`) | Built ([.agents/ssot/toml.md](.agents/ssot/toml.md)) |
 | `std::ini` | Done | A reader of sections and entries, with an argument for each thing a dialect has beyond the default; no tree and no writer (`plans/implemented/std-ini.md`) | Built. It reads 1.2 to 9.5 GB/s, 3.2 to 6.7 times as fast as inih ([.agents/ssot/ini.md](.agents/ssot/ini.md)) |
 | `std::encoding` | Done | Hex and URL encoding; base64 where simdutf is not wanted. Built (`plans/implemented/std-encoding.md`, `plans/implemented/encoding-vector-base64.md`): `to_hex`, `to_base64` and `to_url` with their `from_` functions over the caller's buffer, in place too, and `Builder` methods | Build |

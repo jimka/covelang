@@ -80,34 +80,33 @@ Of plan `protoc-gen-cove` (2027-01-01), the third of four, not the user's, and o
 
 ## Measured
 
-`bench/compare` on 2026-12-31, Ryzen 9 7900, clang 20, default flags, protozero 1.8.2, the middle of seven rounds. The ratio is protozero's time divided by std's, so above 1 std is faster.
+`bench/compare` on 2027-01-01, Ryzen 9 7900, clang 20, default flags, protozero 1.8.2, the middle of three passes ([results](../../docs/performance/results.md)). The ratio is protozero's time divided by std's, so above 1 std is faster.
 
 | Work | `std::protobuf` | protozero | Ratio | Target |
 | --- | --- | --- | --- | --- |
-| read `items` | 95 µs | 121 µs | 1.26 to 1.31 | 1 |
-| read the tile | 1.29 ms | 1.99 ms | 1.52 to 1.55 | 1 |
-| read 20,000 packed varints | 97 µs | 162 µs | 1.58 to 1.71 | |
-| read one item | 28 ns | 20 ns | 0.67 to 0.73 | |
-| write `items` | 53 µs | 139 µs | 2.2 to 3.0 | 2 |
-| copy the tile | 2.06 ms | 3.53 ms | 1.67 to 1.74 | 1.2 |
+| read `items` | 61 µs | 105 µs | 1.71 | 1 |
+| read the tile | 1.20 ms | 1.77 ms | 1.47 | 1 |
+| read 20,000 packed varints | 56 µs | 157 µs | 2.82 | |
+| read one item | 24.1 ns | 19.8 ns | 0.82 | |
+| write `items` | 43 µs | 123 µs | 2.89 | 2 |
+| copy the tile | 1.93 ms | 3.15 ms | 1.63 | 1.2 |
 
 - `items` is a generated catalog of 2,000 messages, 98,875 bytes. The tile is a map tile of 1 MB.
 - For one small message, making the reader and `finish()` count. protozero has neither a kept error nor levels, and throws an exception instead. There was no target.
-- `docs/performance/results.md` has a later run's figures, of 2027-01-01 on the merged code: 1.5, 1.6, 2.7, 0.72, 2.9 and 1.7, in the table's order.
 
 Generated messages, `bench/compare/source/messages_test.cove` on 2027-01-01, the same machine and flags, upb 37.1 with its fast decoder and prost 0.14.6:
 
 | | Direct | Tables | upb | prost |
 | --- | --- | --- | --- | --- |
-| decode the items | 63 µs | 78 µs | 116 µs | 286 µs |
-| decode the tile | 1.04 ms | 1.28 ms | 2.56 ms | 3.88 ms |
-| decode one item | 15.6 ns | 22.4 ns | 36.4 ns | 50.4 ns |
-| encode the items | 31 µs | 79 µs | 102 µs | 65 µs |
-| encode the tile | 0.88 ms | 1.21 ms | 1.64 ms | 2.72 ms |
-| encode one item | 12.6 ns | 25.1 ns | 37.7 ns | 13.2 ns |
+| decode the items | 54 µs | 83 µs | 97 µs | 300 µs |
+| decode the tile | 1.07 ms | 1.21 ms | 2.45 ms | 3.80 ms |
+| decode one item | 15.7 ns | 23.4 ns | 36.3 ns | 46.5 ns |
+| encode the items | 33 µs | 62 to 79 µs | 105 µs | 67 µs |
+| encode the tile | 0.88 ms | 1.22 ms | 1.63 ms | 2.72 ms |
+| encode one item | 13.2 ns | 25.0 ns | 36.1 ns | 13.1 ns |
 
-- The target was 0.8 of the time of the faster of both for direct code, a ratio of 1.25, and the same against upb alone for tables. Every row meets it but one: direct code encodes one small item of 45 bytes in 12.6 ns and prost in 13.2, about 0.95 of prost's time. The user accepted that (user decision, 2027-01-01), so it is not tuned further. Leaving out the last move, the check for UTF-8 or both, copying the short text inline and inlining `_write_repeated` did not change that.
-- `docs/performance/results.md` does not have these works yet. The next full run adds them.
+- The target was 0.8 of the time of the faster of both for direct code, a ratio of 1.25, and the same against upb alone for tables. Every row meets it but one: direct code encodes one small item of 45 bytes in 13.8 ns and prost in 13.1, a ratio of 0.94. The user accepted that (user decision, 2027-01-01), so it is not tuned further. Leaving out the last move, the check for UTF-8 or both, copying the short text inline and inlining `_write_repeated` did not change that.
+- Tables are less steady than the rest at `-O2`: they take 65 or 82 µs to decode the items, and 62 or 79 to encode them, by the run. At `-O3`, and on clang 22, they take the lower time.
 
 ## Known gaps
 

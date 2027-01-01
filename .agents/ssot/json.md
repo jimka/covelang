@@ -43,15 +43,15 @@ Not the user's, and open to change:
 
 ## Measured
 
-`bench/compare` on 2026-12-31, at the end of the chain of three branches, Ryzen 9 7900, clang 20, default flags, yyjson 0.13.0, the middle of three passes ([results](../../docs/performance/results.md)). The figures are yyjson's time divided by std's, so above 1 std is faster. Runs differ by about 5%.
+`bench/compare` on 2027-01-01, Ryzen 9 7900, clang 20, default flags, yyjson 0.13.0, the middle of three passes ([results](../../docs/performance/results.md)). The figures are yyjson's time divided by std's, so above 1 std is faster. Runs differ by about 5%.
 
 | Work | twitter.json | citm_catalog.json | canada.json | records |
 | --- | --- | --- | --- | --- |
-| parse, duplicate keys kept (target 0.9) | 1.01 | 1.12 | 0.89 | 0.85 |
-| parse, the default (target 0.8) | 0.87 | 1.04 | 0.87 | 0.80 |
-| write, compact (goal 0.5) | 0.61 | 0.50 | 0.81 | 0.74 |
-| four fields of each status, `skip()` | 0.65 | | | |
-| the same, `skip_unchecked()` | 0.84 | | | |
+| parse, duplicate keys kept (target 0.9) | 1.03 | 1.05 | 0.89 | 0.90 |
+| parse, the default (target 0.8) | 0.86 | 0.98 | 0.89 | 0.80 |
+| write, compact (goal 0.5) | 0.56 | 0.46 | 0.80 | 0.73 |
+| four fields of each status, `skip()` | 0.60 | | | |
+| the same, `skip_unchecked()` | 0.81 | | | |
 
 The search for a string's end moved to `std::text::scan` with plan `std-xml`. By their best times, none of 16 works became more than 2% slower, with the default placement of code or with functions aligned to 64 bytes, and some became up to 4% faster.
 
@@ -91,7 +91,7 @@ Tried without a gain: AVX2, Clinger's fast path, inlining `eisel_lemire` into `d
 
 ## Known gaps
 
-- With duplicate keys kept, `records`, 4 MB of random objects, parses at 0.85 to 0.90 of yyjson's speed and canada.json at 0.88 to 0.90, below the target of 0.9.
-- The writer is at 0.48 to 0.50 of yyjson's speed on citm_catalog.json, at the edge of its goal.
+- With duplicate keys kept, `records`, 4 MB of random objects, parses at 0.85 to 0.90 of yyjson's speed and canada.json at 0.89 to 0.90, below the target of 0.9.
+- The writer is at 0.46 to 0.48 of yyjson's speed on citm_catalog.json, just below its goal.
 - There is no Neon file, and the portable code is not measured on Arm hardware. It is tested under QEMU.
 - Stepping through a whole document with the `Reader` and converting its numbers takes longer than `Document::parse`, 1.1 to 1.6 times. The reader saves memory, not time.

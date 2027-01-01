@@ -49,19 +49,19 @@ wrong, where `INVALID_SYNTAX` would send a person looking for a stray character.
 each value and text for its place, and refuses what XML cannot hold at all. It keeps the names of the open elements, so
 an end tag cannot be misspelled.
 
-**Cost.** These times are from `bench/compare` on 2026-12-31, on a Ryzen 9 7900, with clang 20 and no target flags.
+**Cost.** These times are from `bench/compare` on 2027-01-01, on a Ryzen 9 7900, with clang 20 and no target flags.
 `vk.xml` and `gl.xml`, 2.8 MB each, describe Vulkan and OpenGL. `records` is 4 MB of generated elements with prose.
 expat is a C library that also gives steps, and quick-xml the usual crate of Rust. pugixml is a C++ library that builds
 a tree. It checks less: it accepts a repeated attribute, a second root and forbidden characters.
 
 | GB/s | `vk.xml` | `gl.xml` | `records` |
 | --- | --- | --- | --- |
-| `std::xml`, elements, attributes and text | 1.53 | 1.39 | 1.17 |
-| quick-xml, the same | 0.94 | 0.83 | 0.68 |
-| expat, the same | 0.28 | 0.27 | 0.26 |
-| pugixml, a tree | 1.55 | 1.47 | 1.34 |
-| `std::xml`, attributes not asked for | 1.59 | 1.46 | 1.23 |
-| quick-xml, attributes not looked at | 1.39 | 1.11 | 0.84 |
+| `std::xml`, elements, attributes and text | 1.49 | 1.34 | 1.20 |
+| quick-xml, the same | 0.98 | 0.86 | 0.71 |
+| expat, the same | 0.28 | 0.27 | 0.27 |
+| pugixml, a tree | 1.56 | 1.50 | 1.39 |
+| `std::xml`, attributes not asked for | 1.56 | 1.43 | 1.24 |
+| quick-xml, attributes not looked at | 1.44 | 1.15 | 0.87 |
 
 - Searching for the end of a text or value 16 bytes at a time makes most of the difference. The search is shared with
   `std::json`, in `std::text::scan`.

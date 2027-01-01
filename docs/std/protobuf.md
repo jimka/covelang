@@ -455,10 +455,10 @@ Direct code is faster, and tables are smaller. On a Ryzen 9 7900 with clang 20:
 
 | | Direct | Tables |
 | --- | --- | --- |
-| decode 99 KB of small messages | 63 µs | 78 µs |
-| encode them | 31 µs | 79 µs |
-| decode a map tile of 1 MB | 1.04 ms | 1.28 ms |
-| encode it | 0.88 ms | 1.21 ms |
+| decode 99 KB of small messages | 54 µs | 83 µs |
+| encode them | 33 µs | 62 to 79 µs |
+| decode a map tile of 1 MB | 1.07 ms | 1.21 ms |
+| encode it | 0.88 ms | 1.22 ms |
 | code and tables for `descriptor.proto`, 35 messages | 113 KB | 34 KB |
 
 The struct, the calls, the bytes and the errors are the same on both. **So changing the path changes nothing in a

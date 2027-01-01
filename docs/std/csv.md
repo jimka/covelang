@@ -423,7 +423,7 @@ void write_for_spreadsheet(Writer *w, Str text, Builder *scratch) {
 ## Speed
 
 The reader finds the delimiters, line ends and quotes of 64 bytes at once. On the texts that std is measured with, it
-reads 2.2 to 3.3 GB a second, 2.1 to 2.7 times as fast as Rust's crate `csv`. [The rationale](../rationale/csv.md) has
+reads 2.2 to 3.4 GB a second, 2.1 to 2.7 times as fast as Rust's crate `csv`. [The rationale](../rationale/csv.md) has
 the table.
 
 ## What is left out

@@ -41,12 +41,12 @@ also reads and writes without a schema.
 
 | Work | `std::protobuf` | protozero | Ratio |
 | --- | --- | --- | --- |
-| read the items | 73 µs | 110 µs | 1.5 |
-| read the map tile | 1.23 ms | 1.92 ms | 1.6 |
-| read 20,000 packed varints | 58 µs | 155 µs | 2.7 |
-| read one item alone | 27 ns | 20 ns | 0.7 |
-| write the items | 46 µs | 134 µs | 2.9 |
-| copy the map tile, field by field | 1.93 ms | 3.29 ms | 1.7 |
+| read the items | 61 µs | 105 µs | 1.7 |
+| read the map tile | 1.20 ms | 1.77 ms | 1.5 |
+| read 20,000 packed varints | 56 µs | 157 µs | 2.8 |
+| read one item alone | 24.1 ns | 19.8 ns | 0.8 |
+| write the items | 43 µs | 123 µs | 2.9 |
+| copy the map tile, field by field | 1.93 ms | 3.15 ms | 1.6 |
 
 - Each time and each ratio is from the pass with the middle ratio, of three.
 - Most tags, lengths and numbers fit in one byte, so a varint of one byte has a path of its own.
@@ -140,16 +140,17 @@ views.
 
 | | Direct | Tables | upb | prost |
 | --- | --- | --- | --- | --- |
-| decode the items | 63 µs | 78 µs | 116 µs | 286 µs |
-| decode the tile | 1.04 ms | 1.28 ms | 2.56 ms | 3.88 ms |
-| decode one item | 15.6 ns | 22.4 ns | 36.4 ns | 50.4 ns |
-| encode the items | 31 µs | 79 µs | 102 µs | 65 µs |
-| encode the tile | 0.88 ms | 1.21 ms | 1.64 ms | 2.72 ms |
-| encode one item | 12.6 ns | 25.1 ns | 37.7 ns | 13.2 ns |
+| decode the items | 54 µs | 83 µs | 97 µs | 300 µs |
+| decode the tile | 1.07 ms | 1.21 ms | 2.45 ms | 3.80 ms |
+| decode one item | 15.7 ns | 23.4 ns | 36.3 ns | 46.5 ns |
+| encode the items | 33 µs | 62 to 79 µs | 105 µs | 67 µs |
+| encode the tile | 0.88 ms | 1.22 ms | 1.63 ms | 2.72 ms |
+| encode one item | 13.2 ns | 25.0 ns | 36.1 ns | 13.1 ns |
 
-Direct code is 1.8 to 2.5 times as fast as the faster of the two, but for one work: it encodes one small item in about
-0.95 of prost's time. Tables are faster than upb on every work. prost encodes the items, and one alone, faster than
-tables do.
+Direct code is 1.8 to 2.3 times as fast as the faster of the two, but for one work: prost encodes one small item in 0.94
+of its time. Tables are 1.3 to 2.0 times as fast as upb on every work. prost encodes one item in half the time that
+tables take, and the items in about the same. Tables are less steady than the rest: for the items they took 65 µs to
+decode and 59 µs to encode at `-O3`.
 
 Direct code takes more room. These are the sizes of the object files with their tables, compiled at `-O2`:
 
