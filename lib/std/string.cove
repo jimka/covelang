@@ -2567,6 +2567,49 @@ impl Builder {
     }
 
     /**
+     * Gives up the text after a length, keeping the block or buffer, and a failure that is kept.
+     *
+     * Parameters:
+     * - `n`: the bytes to keep, at most `len()`, which debug builds assert. Without asserts, more keeps the
+     *   failure `OUT_OF_RANGE` and changes nothing else.
+     *
+     * Cost:
+     * A compare and a store.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::string { Builder, Str };
+     *
+     * Str ids[] = { "4711", "4712" };
+     * Builder path = {};
+     * defer path.free();
+     * path.append("/orders/");
+     * size_t base = path.len();
+     *
+     * for (size_t i = 0; i < 2; i++) {
+     *     path.truncate(base);    // without the id before
+     *     path.append(ids[i]);
+     * }
+     *
+     * assert(!path.error().failed());
+     * assert(path.as_str() == "/orders/4712");
+     * ```
+     */
+    inline void truncate(size_t n) {
+        assert(n <= self._len && "a Builder is cut to more text than it has");
+
+        if (__builtin_expect(n > self._len, 0)) {
+            self.fail(error::from_std(error::OUT_OF_RANGE));
+
+            return;
+        }
+
+        self._len = n;
+    }
+
+    /**
      * Makes room for more bytes: the growth path of `append`, `append_byte` and `spare`, so call those instead. It
      * grows to the largest of the needed length, twice the capacity and `FIRST_CAPACITY`, rounded up as `String`'s
      * growth is.
