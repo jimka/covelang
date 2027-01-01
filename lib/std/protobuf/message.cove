@@ -1,0 +1,2673 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * The runtime of generated Protocol Buffers code. A generated module has a struct for each message of a `.proto` file,
+ * with a `decode` that makes it from bytes and an `encode` that writes it. Programs use those, and from here the types:
+ * `Str`, `Slice`, `Arena`, `Builder`, and `Entry`, one entry of a map, which `get` finds by its key.
+ *
+ * Example:
+ * ```cove
+ * import std::protobuf::message { Entry, Slice, Str };
+ *
+ * // The color among a generated message's labels, a `map<string, string>`; `none` without one.
+ * Str color_of(Slice<Entry<Str, Str>> labels) {
+ *     Str *color = message::get(labels, "color");
+ *
+ *     return color != nullptr ? *color : "none";
+ * }
+ * ```
+ *
+ * See: [the std::protobuf guide](https://covelang.org/std/protobuf/),
+ * [std::protobuf::message](https://covelang.org/api/std/protobuf/message/).
+ */
+
+// A generated module has a table for each message, `_X_table`, with a row for each field, and two functions, `_X_read`
+// and `_X_write`, for the body of a message. On the direct path they name the message's fields one by one. On the table
+// path each is one call, of `_read_table` or `_write_table`, which walk the rows. Both paths read and write a value by
+// the same functions here, so they give the same values, bytes, errors and places. The direct path leaves what is rare
+// to the rows too, by `_read_other`. docs/rationale/protobuf.md has the reasons.
+//
+// What a generated module promises:
+//
+// - A message's struct starts with `Slice<Str> _unknown;`, then `uint32_t _has[n];` when a field has a bit. So its size
+//   is a multiple of 8.
+// - Rows are in the order of the fields' numbers, and row `i` below `dense` has the number `i + 1`. A row with _NO_TAG
+//   ends them.
+// - The row of a repeated number has its tag in the form to write, packed or not. Both forms are read.
+// - A map's entry is a table with two rows, for `key` and `value`, both without presence. The row of a message whose
+//   own fields include a required one has _REQUIRED, since an entry without it holds an empty message, which lacks that
+//   field.
+// - The row of a required field has its bit, or for a message no presence, as its pointer says whether it is there.
+// - `_X_table`, `_X_read` and `_X_write` exist for every message and every map entry, on both paths, and are not
+//   static, so that another module's messages can hold this one.
+// - `_X_write` writes the fields in the falling order of their numbers.
+// - A direct `_X_read` has no case for a group, nor for a map whose value is a closed enum: both go to `_read_other`.
+// - Before `_read_message` reads a member of a `oneof`, a direct `_X_read` sets its pointer to null, unless the case is
+//   that member already.
+import std::error { Error };
+import std::mem::arena { Arena };
+import std::ops;
+import std::protobuf { Reader, WireType, MAX_DEPTH, VARINT, I64, LEN, SGROUP, EGROUP, I32 };
+import std::protobuf::wire;
+import std::slice { Slice };
+import std::string { Str, Builder };
+import std::text::utf8 { Utf8 };
+import std::libc::assert;
+import std::libc::string as cstring { memcpy, memmove, memset };    // `as`, since std::string binds `string`
+import std::types { size_t, uint8_t, int32_t, int64_t, uint32_t, uint64_t, uintptr_t, INT32_MAX, UINT32_MAX };
+
+// Importers get the types of the API and of a generated struct's fields.
+export { Str, Slice, Error, Arena, Builder };
+
+static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "fixed numbers are copied as they are, low byte first");
+
+/** The kind of a field: the numbers of `FieldDescriptorProto.Type` in descriptor.proto, and two of Cove's. */
+enum _Kind : uint8_t {
+    _DOUBLE = 1,          // 8 bytes
+    _FLOAT = 2,           // 4 bytes
+    _INT64 = 3,           // a varint, 10 bytes long for a negative number
+    _UINT64 = 4,          // a varint
+    _INT32 = 5,           // a varint, 10 bytes long for a negative number
+    _FIXED64 = 6,         // 8 bytes, unsigned
+    _FIXED32 = 7,         // 4 bytes, unsigned
+    _BOOL = 8,            // a varint, of which any but 0 is true
+    _STRING = 9,          // checked to be UTF-8; a `string` whose schema turns that off is a _BYTES
+    _GROUP = 10,          // a message between two tags, which only proto2 has
+    _MESSAGE = 11,        // a message after its length
+    _BYTES = 12,          // any bytes after their length
+    _UINT32 = 13,         // a varint
+    _ENUM = 14,           // an open enum, which keeps a number without a name
+    _SFIXED32 = 15,       // 4 bytes, signed
+    _SFIXED64 = 16,       // 8 bytes, signed
+    _SINT32 = 17,         // a zigzag varint
+    _SINT64 = 18,         // a zigzag varint
+    _CLOSED_ENUM = 19,    // whose number without a name goes to the unknown fields
+    _REPEATED = 32,       // added to the kind of a repeated field
+}
+
+/** Values of a `_Field` beside its plain ones. */
+enum _Mark : uint32_t {
+    _ONEOF = 0x80000000,     // in `presence`: a member of a `oneof`, the other bits being the offset of the case
+    _NO_TAG = UINT32_MAX,    // in `tag`: the row after the last; no tag that is read is this, as wire type 7 is none
+}
+
+/** What is special about a `_Field`. */
+enum _Flag : uint8_t {
+    _REQUIRED = 1,    // the message is not whole without the field
+    _MAP = 2,         // a repeated message that is a map's entry
+}
+
+/** One field of a message: a row of its `_Table`. */
+struct _Field {
+    uint32_t tag;         // the number and wire type, as the encoder writes them
+    uint32_t offset;      // the place in the struct
+    uint32_t presence;    // 0: none; else the bit in `_has` plus 1, or _ONEOF with the offset of the case
+    uint8_t kind;         // a `_Kind`, with _REPEATED added for a repeated field
+    uint8_t flags;        // of `_Flag`
+    const void *sub;      // a message's or group's `_Table`, a closed enum's `_Values`, else null
+}
+
+/** A message: its fields and its struct. */
+struct _Table {
+    const _Field *fields;    // in the order of their numbers, then a row with _NO_TAG
+    uint32_t count;          // without that last row
+    uint32_t dense;          // how many of the first are numbered 1, 2, 3 and so on
+    uint32_t size;           // of the struct, a multiple of 8
+    bool required;           // whether a field has _REQUIRED
+}
+
+/** The numbers of a closed enum. */
+struct _Values {
+    const int32_t *values;    // in order, each once, at least one
+    uint32_t count;           // of all
+    uint32_t dense;           // how many of the first follow each other without a gap, at least 1
+}
+
+/**
+ * One entry of a map, as a generated message holds its map fields: a `Slice` of entries in the order they were
+ * received. A program makes one from a key and a value, `{ .key = "color", .value = "red" }`. A value that is a message
+ * is a pointer, where null stands for an empty message.
+ *
+ * Type parameters:
+ * - `K`: the map's key: `Str`, `bool`, or a number of 32 or 64 bits.
+ * - `V`: the map's value: what a field of its type would have in a generated struct, and a pointer for a message.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::protobuf::message { Entry, Str };
+ * import std::types { size_t, int32_t };
+ *
+ * Entry<Str, int32_t> stock[] = { { .key = "pears", .value = 3 }, { .key = "plums", .value = 12 } };
+ * int32_t total = 0;
+ *
+ * for (size_t i = 0; i < 2; i++) {
+ *     total += stock[i].value;
+ * }
+ *
+ * assert(total == 15);
+ * ```
+ */
+struct Entry<K, V> {
+    Slice<Str> _unknown;    // the fields that are neither a key nor a value
+    K key;                  // 0, false or empty when the entry left it out
+    V value;                // the same
+}
+
+/**
+ * Finds a key's value in a map of a generated message. Of two entries with the same key the last one counts, as the
+ * protocol says.
+ *
+ * Type parameters:
+ * - `K`: the map's key, by whose `==` the entries are compared.
+ * - `V`: the map's value.
+ *
+ * Parameters:
+ * - `map`: the map's entries.
+ * - `key`: the key to find.
+ *
+ * Returns:
+ * - `V *`: the value, in the map, which may be changed there; null without an entry for the key.
+ *
+ * Cost:
+ * O(n) in the entries of `map`: a compare of keys for each, from the last on. A program that looks up many keys in a
+ * large map puts the entries into a `std::map`'s `Map`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::protobuf::message { Entry, Str };
+ * import std::types { int32_t };
+ *
+ * Entry<Str, int32_t> stock[] = { { .key = "pears", .value = 3 }, { .key = "pears", .value = 4 } };
+ * int32_t *pears = message::get<Str, int32_t>(stock, "pears");
+ * int32_t *plums = message::get<Str, int32_t>(stock, "plums");
+ *
+ * assert(*pears == 4);    // the last entry's
+ * assert(plums == nullptr);
+ * ```
+ */
+V *get<K: ops::Eq, V>(Slice<Entry<K, V>> map, K key) {
+    for (size_t i = map.len; i-- > 0;) {
+        if (map[i].key == key) {
+            return &map[i].value;
+        }
+    }
+
+    return nullptr;
+}
+
+/** A `Slice` of any type, as the runtime sees it. The attribute allows that a field is read by another type. */
+struct [[gnu::may_alias]] _Array {
+    char *data;    // null, or what the runtime allocated: the capacity lies in the 8 bytes before it
+    size_t len;    // in elements
+}
+
+/** The start of every message's struct, as the runtime sees it. The attribute is there as for `_Array`. */
+struct [[gnu::may_alias]] _Head {
+    Slice<Str> _unknown;    // views of the unknown fields, whole, with their tags
+    uint32_t _has[];        // a bit for each field with presence, when there is such a field
+}
+
+/** How one value of a kind lies in a struct and on the wire. */
+struct _Layout {
+    uint8_t size;     // its bytes in the struct
+    WireType wire;    // its wire type when it is not packed
+}
+
+/** The layout of each `_Kind`. A message or group counts as its pointer. */
+static constexpr _Layout LAYOUTS[] = {
+    [_DOUBLE] = { 8, I64 },
+    [_FLOAT] = { 4, I32 },
+    [_INT64] = { 8, VARINT },
+    [_UINT64] = { 8, VARINT },
+    [_INT32] = { 4, VARINT },
+    [_FIXED64] = { 8, I64 },
+    [_FIXED32] = { 4, I32 },
+    [_BOOL] = { 1, VARINT },
+    [_STRING] = { 16, LEN },
+    [_GROUP] = { 8, SGROUP },
+    [_MESSAGE] = { 8, LEN },
+    [_BYTES] = { 16, LEN },
+    [_UINT32] = { 4, VARINT },
+    [_ENUM] = { 4, VARINT },
+    [_SFIXED32] = { 4, I32 },
+    [_SFIXED64] = { 8, I64 },
+    [_SINT32] = { 4, VARINT },
+    [_SINT64] = { 8, VARINT },
+    [_CLOSED_ENUM] = { 4, VARINT },
+};
+
+/** A tag's bits below its number: the wire type. */
+static constexpr uint32_t WIRE_BITS = 7;
+
+/** The bits of a byte that a varint's last byte has clear, in each byte of a word. */
+static constexpr uint64_t TOP_BITS = 0x8080808080808080;
+
+/** What a call of `_decode` keeps while it reads. The place is not here, but an argument and a result everywhere. */
+struct _Decoder {
+    Arena *arena;       // where everything is made
+    const char *at;     // the place of the error; null for OUT_OF_MEMORY, which has none
+    int32_t code;       // the error's code in `error::STD`
+    uint32_t depth;     // how many more messages may be open
+    bool incomplete;    // whether a message, when it ended, lacked a required field
+    bool unnamed;       // whether a closed enum's number without a name was read since this was cleared
+}
+
+/** What a call of `_encode` keeps while it writes. The place is not here: keeping it here was 1.9 times slower. */
+struct _Encoder {
+    Builder *out;      // what the message is appended to
+    char *low;         // the first byte of the builder's free room
+    char *high;        // the end of that room, where the message ends
+    uint32_t depth;    // how many more messages may be open
+    int32_t code;      // the error's code in `error::STD`
+}
+
+/** Reads the fields of a message from `p` to `end` into the struct at `to`; null after an error. */
+typedef const char *(*_Read)(_Decoder *d, void *to, const char *p, const char *end);
+
+/** Writes the known fields of the message at `from` so that they end at `p`. Gives their start; null after an error. */
+typedef char *(*_Write)(_Encoder *e, char *p, const void *from);
+
+/**
+ * Keeps an error with its place.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `code`: the code in `error::STD`.
+ * - `at`: the byte that the error is about; null for none.
+ *
+ * Returns:
+ * - `const char *`: null.
+ *
+ * Cost:
+ * Two stores.
+ */
+[[gnu::cold, gnu::noinline]] const char *_fail(_Decoder *d, int32_t code, const char *at) {
+    d.code = code;
+    d.at = at;
+
+    return nullptr;
+}
+
+/**
+ * Keeps the error of a varint that `wire::read_varint` could not read: `UNEXPECTED_END` at the end when it is cut off
+ * there, else `INVALID_SYNTAX` at its start.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `p`: the varint's first byte.
+ * - `end`: the end of what may be read.
+ *
+ * Returns:
+ * - `const char *`: null.
+ *
+ * Cost:
+ * A test of at most 10 bytes, and two stores.
+ */
+[[gnu::cold, gnu::noinline]] const char *_refuse_varint(_Decoder *d, const char *p, const char *end) {
+    size_t len = 0;
+
+    while (len < wire::MAX_VARINT && p + len < end && (p[len] & 0x80) != 0) {
+        len++;
+    }
+
+    bool cut = len < wire::MAX_VARINT && p + len == end;
+
+    return _fail(d, cut ? error::UNEXPECTED_END : error::INVALID_SYNTAX, cut ? end : p);
+}
+
+/**
+ * Keeps the error of a text that is not UTF-8.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `text`: the text.
+ *
+ * Returns:
+ * - `const char *`: null.
+ *
+ * Cost:
+ * O(n) in `text`'s bytes: a `utf8::validate`, for the place.
+ */
+[[gnu::cold, gnu::noinline]] const char *_refuse_text(_Decoder *d, Str text) {
+    Utf8 good, _ = utf8::validate(text);
+
+    return _fail(d, error::INVALID_ENCODING, text.data + good.bytes.len);
+}
+
+/**
+ * Takes room in the arena.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `size`: the bytes.
+ *
+ * Returns:
+ * - `char *`: the room, not cleared; null when the arena is full, which is kept as `OUT_OF_MEMORY`.
+ *
+ * Cost:
+ * An `Arena::try_alloc`.
+ */
+inline char *_allocate(_Decoder *d, size_t size) {
+    [[inline]] char *room = d.arena.try_alloc(size);
+
+    if (__builtin_expect(room == nullptr, 0)) {
+        (void)_fail(d, error::OUT_OF_MEMORY, nullptr);    // whose result is null too
+    }
+
+    return room;
+}
+
+/**
+ * Makes an empty message.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `table`: the message's table.
+ *
+ * Returns:
+ * - `char *`: the struct, all zero; null when the arena is full, which is kept.
+ *
+ * Cost:
+ * An `Arena::try_alloc` and stores over the struct.
+ */
+inline char *_make(_Decoder *d, const _Table *table) {
+    [[inline]] char *message = _allocate(d, table.size);
+
+    if (message != nullptr) {
+        memset(message, 0, table.size);
+    }
+
+    return message;
+}
+
+/**
+ * How many elements an array that this decoder fills has room for.
+ *
+ * Parameters:
+ * - `a`: the array.
+ *
+ * Returns:
+ * - `size_t`: the elements; 0 for one that was never filled.
+ *
+ * Cost:
+ * A test and a load.
+ */
+inline size_t _capacity(const _Array *a) {
+    size_t capacity = 0;
+
+    if (a.data != nullptr) {
+        memcpy(&capacity, a.data - sizeof(capacity), sizeof(capacity));
+    }
+
+    return capacity;
+}
+
+/**
+ * Makes room in an array. It takes what is asked for at first, and at least twice as much when the array was filled
+ * before. An array with nothing behind it in the arena grows in place.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `a`: the array, which this call of `_decode` filled, or an empty one.
+ * - `more`: the elements to have room for after those that are there.
+ * - `size`: the bytes of an element.
+ *
+ * Returns:
+ * - `bool`: false when the arena is full, which is kept.
+ *
+ * Cost:
+ * A few compares; an allocation when the room is missing, with a copy of the elements when it is not in place.
+ */
+static bool grow(_Decoder *d, _Array *a, size_t more, size_t size) {
+    size_t capacity = _capacity(a);
+    size_t want = a.len + more;
+
+    if (want <= capacity) {
+        return true;
+    }
+
+    want = want > 2 * capacity ? want : 2 * capacity;
+    size_t held = (capacity * size + 7) & ~(size_t)7;    // 7: the arena's steps are of 8 bytes
+
+    if (capacity != 0 && a.data + held == d.arena.mark()) {
+        if (_allocate(d, ((want * size + 7) & ~(size_t)7) - held) == nullptr) {
+            return false;
+        }
+    } else {
+        char *block = _allocate(d, sizeof(want) + want * size);
+
+        if (block == nullptr) {
+            return false;
+        }
+
+        block += sizeof(want);
+
+        if (a.len != 0) {
+            memcpy(block, a.data, a.len * size);
+        }
+
+        a.data = block;
+    }
+
+    memcpy(a.data - sizeof(want), &want, sizeof(want));
+
+    return true;
+}
+
+/**
+ * Counts how many fields with one tag follow each other, so that their array is made that long.
+ *
+ * Parameters:
+ * - `tag`: the tag of a `LEN` field.
+ * - `p`: where the first may start.
+ * - `end`: the end of the message.
+ *
+ * Returns:
+ * - `size_t`: the fields up to the first that has another tag or is damaged.
+ *
+ * Cost:
+ * O(n) in the fields: two varints for each.
+ */
+static size_t count_run(uint32_t tag, const char *p, const char *end) {
+    size_t n = 0;
+
+    while (p < end) {
+        const char *after, uint64_t next = wire::read_varint(p, end);
+
+        if (after == nullptr || next != tag) {
+            break;
+        }
+
+        uint64_t len;
+        p, len = wire::read_varint(after, end);
+
+        if (p == nullptr || len > (size_t)(end - p)) {
+            break;
+        }
+
+        p += len;
+        n++;
+    }
+
+    return n;
+}
+
+/**
+ * Makes room in an array of messages for one and those that follow it. The new room is cleared, so each message in it
+ * starts empty.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `a`: the array.
+ * - `tag`: the tag of the field.
+ * - `p`: the byte after the message that the room is for.
+ * - `end`: the end of the message that holds the array.
+ * - `size`: the bytes of a message's struct.
+ *
+ * Returns:
+ * - `bool`: false when the arena is full, which is kept.
+ *
+ * Cost:
+ * O(n) in the messages that follow, which it counts, and in the new room. Out of line, since each further call needs
+ * twice as many messages.
+ */
+[[gnu::noinline]] bool _grow_messages(_Decoder *d, _Array *a, uint32_t tag, const char *p, const char *end,
+                                      size_t size) {
+    if (!grow(d, a, 1 + count_run(tag, p, end), size)) {
+        return false;
+    }
+
+    memset(a.data + a.len * size, 0, (_capacity(a) - a.len) * size);
+
+    return true;
+}
+
+/**
+ * Reads a tag of more than two bytes, or a damaged one.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `p`: its first byte, below `end`.
+ * - `end`: the end of the message.
+ *
+ * Returns:
+ * - `const char *`: the byte after it; null after an error.
+ * - `uint32_t`: the tag, never _NO_TAG; 0 beside a null.
+ *
+ * Cost:
+ * A call, a `wire::read_varint` and two compares.
+ */
+[[gnu::noinline]] (const char *, uint32_t) _read_long_tag(_Decoder *d, const char *p, const char *end) {
+    const char *after, uint64_t tag = wire::read_varint(p, end);
+
+    if (after == nullptr) {
+        return _refuse_varint(d, p, end), 0;
+    }
+
+    // 5: the most bytes that protobuf::Reader takes. _NO_TAG would match the row after the last; its wire type is none.
+    if (tag >= _NO_TAG || after - p > 5) {
+        return _fail(d, error::INVALID_SYNTAX, p), 0;
+    }
+
+    return after, (uint32_t)tag;
+}
+
+/**
+ * Reads the next field's tag. Whether its number and wire type are any is left to what looks for its row.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `p`: its first byte, below `end`.
+ * - `end`: the end of the message.
+ *
+ * Returns:
+ * - `const char *`: the byte after it; null after an error.
+ * - `uint32_t`: the tag; 0 beside a null, which no row has.
+ *
+ * Cost:
+ * A load and a compare for a number below 16, and as much again below 2048.
+ */
+[[gnu::always_inline]] inline (const char *, uint32_t) _read_tag(_Decoder *d, const char *p, const char *end) {
+    uint32_t tag = (unsigned char)*p;
+
+    if (tag < 0x80) {
+        return p + 1, tag;
+    }
+
+    if (p + 1 < end && (unsigned char)p[1] < 0x80) {
+        return p + 2, (tag & 0x7F) | (uint32_t)(unsigned char)p[1] << 7;
+    }
+
+    const char *after, uint32_t rest = _read_long_tag(d, p, end);
+
+    return after, rest;
+}
+
+/**
+ * Reads a varint.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `p`: its first byte, at most `end`.
+ * - `end`: the end of what may be read.
+ *
+ * Returns:
+ * - `const char *`: the byte after it; null after an error.
+ * - `uint64_t`: the number; 0 beside a null.
+ *
+ * Cost:
+ * A `wire::read_varint`, in place: a call for varints of two bytes or more made decoding 14% slower.
+ */
+[[gnu::always_inline]] inline (const char *, uint64_t) _read_varint(_Decoder *d, const char *p, const char *end) {
+    const char *after, uint64_t value = wire::read_varint(p, end);
+
+    if (__builtin_expect(after == nullptr, 0)) {
+        return _refuse_varint(d, p, end), 0;
+    }
+
+    return after, value;
+}
+
+/**
+ * Reads a length of more than one byte, or one that passes the end.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `p`: its first byte, at most `end`.
+ * - `end`: the end of the message.
+ *
+ * Returns:
+ * - `const char *`: the byte after it; null after an error.
+ * - `size_t`: the length, whose bytes lie before `end`; 0 beside a null.
+ *
+ * Cost:
+ * A call, a `wire::read_varint` and a compare.
+ */
+[[gnu::noinline]] (const char *, size_t) _read_long_len(_Decoder *d, const char *p, const char *end) {
+    const char *after, uint64_t len = _read_varint(d, p, end);
+
+    if (after != nullptr && len > (size_t)(end - after)) {
+        return _fail(d, error::UNEXPECTED_END, end), 0;
+    }
+
+    return after, len;
+}
+
+/**
+ * Reads the length of a `LEN` field.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `p`: its first byte, at most `end`.
+ * - `end`: the end of the message.
+ *
+ * Returns:
+ * - `const char *`: the field's first byte; null after an error.
+ * - `size_t`: its length, whose bytes lie before `end`; 0 beside a null.
+ *
+ * Cost:
+ * A load and three compares for a length below 128, else a call.
+ */
+[[gnu::always_inline]] inline (const char *, size_t) _read_len(_Decoder *d, const char *p, const char *end) {
+    if (__builtin_expect(p < end && (unsigned char)*p < 0x80 && (unsigned char)*p < end - p, 1)) {
+        return p + 1, (unsigned char)*p;
+    }
+
+    const char *after, size_t len = _read_long_len(d, p, end);
+
+    return after, len;
+}
+
+/**
+ * Turns a varint into the bits that its kind keeps in the struct.
+ *
+ * Parameters:
+ * - `kind`: a kind that is a varint.
+ * - `value`: the varint.
+ *
+ * Returns:
+ * - `uint64_t`: the bits, of which a 32-bit kind keeps the lower half, as the protocol says.
+ *
+ * Cost:
+ * A few operations at most, chosen at compile time for a constant kind.
+ */
+inline uint64_t _from_varint(uint8_t kind, uint64_t value) {
+    switch (kind) {
+    case _SINT32:
+        return (uint64_t)wire::unzigzag((uint32_t)value);
+    case _SINT64:
+        return (uint64_t)wire::unzigzag(value);
+    case _BOOL:
+        return value != 0;
+    default:
+        return value;
+    }
+}
+
+/**
+ * Reads a number, a `bool` or an open enum's number.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `kind`: its kind.
+ * - `p`: its first byte, at most `end`.
+ * - `end`: the end of the message.
+ * - `to`: where it goes, a place of the kind's size.
+ *
+ * Returns:
+ * - `const char *`: the byte after it; null after an error.
+ *
+ * Cost:
+ * A `wire::read_varint` and a store, or a compare and a copy of 4 or 8 bytes.
+ */
+[[gnu::always_inline]] inline const char *_read_number(_Decoder *d, uint8_t kind, const char *p, const char *end,
+                                                       void *to) {
+    size_t size = LAYOUTS[kind].size;
+
+    if (LAYOUTS[kind].wire != VARINT) {
+        if (__builtin_expect((size_t)(end - p) < size, 0)) {
+            return _fail(d, error::UNEXPECTED_END, end);
+        }
+
+        memcpy(to, p, size);
+
+        return p + size;
+    }
+
+    const char *after, uint64_t value = _read_varint(d, p, end);
+
+    if (__builtin_expect(after != nullptr, 1)) {
+        [[inline]] value = _from_varint(kind, value);
+        memcpy(to, &value, size);
+    }
+
+    return after;
+}
+
+/**
+ * Reads a `string` or `bytes` field as a view of the input.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `kind`: `_STRING`, which is checked to be UTF-8, or `_BYTES`.
+ * - `p`: the length's first byte, at most `end`.
+ * - `end`: the end of the message.
+ * - `to`: where the `Str` goes.
+ *
+ * Returns:
+ * - `const char *`: the byte after the text; null after an error.
+ *
+ * Cost:
+ * The length and a store of 16 bytes; for a `_STRING` a `utf8::is_valid`.
+ */
+[[gnu::always_inline]] inline const char *_read_text(_Decoder *d, uint8_t kind, const char *p, const char *end,
+                                                     void *to) {
+    const char *body, size_t len = _read_len(d, p, end);
+
+    if (__builtin_expect(body == nullptr, 0)) {
+        return nullptr;
+    }
+
+    Str text = { body, len };
+    [[inline]] bool valid = kind != _STRING || utf8::is_valid(text);
+
+    if (__builtin_expect(!valid, 0)) {
+        return _refuse_text(d, text);
+    }
+
+    memcpy(to, &text, sizeof(text));
+
+    return body + len;
+}
+
+/**
+ * Whether a field is there, in a message that is being read or written.
+ *
+ * Parameters:
+ * - `message`: the message's struct.
+ * - `f`: the field's row, which has presence or is a message or a group.
+ *
+ * Returns:
+ * - `bool`: whether its bit is set, its `oneof` has its case, or its pointer is not null.
+ *
+ * Cost:
+ * Two compares and a load.
+ */
+inline bool _is_set(const char *message, const _Field *f) {
+    if (f.presence == 0) {
+        const char *pointer;
+        memcpy(&pointer, message + f.offset, sizeof(pointer));
+
+        return pointer != nullptr;
+    }
+
+    if (f.presence < _ONEOF) {
+        uint32_t bit = f.presence - 1;
+
+        return (((const _Head *)(const void *)message)._has[bit / 32] >> bit % 32 & 1) != 0;    // 32: bits of each
+    }
+
+    uint32_t number;
+    memcpy(&number, message + (f.presence - _ONEOF), sizeof(number));
+
+    return number == f.tag >> 3;    // 3: the bits of the wire type
+}
+
+/**
+ * Whether a message has its own required fields. Those of the messages in it are not looked at.
+ *
+ * Parameters:
+ * - `table`: the message's table, which has `required`.
+ * - `message`: its struct.
+ *
+ * Returns:
+ * - `bool`: whether it has them all.
+ *
+ * Cost:
+ * O(n) in the fields of `table`: a test for each.
+ */
+[[gnu::noinline]] bool _is_complete(const _Table *table, const char *message) {
+    for (size_t i = 0; i < table.count; i++) {
+        if ((table.fields[i].flags & _REQUIRED) != 0 && !_is_set(message, &table.fields[i])) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Reads the body of a message that has been made. Every message is read through here, the outermost too, so levels are
+ * counted and required fields looked at in this place alone.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `table`: the message's table.
+ * - `read`: its reading function; null to walk its rows.
+ * - `message`: its struct.
+ * - `at`: the tag of the field that holds it, for the error of too many levels.
+ * - `p`: the body's first byte.
+ * - `end`: the body's end; for a group, the end of the message around it.
+ * - `group`: for a group the tag that ends it, else 0.
+ *
+ * Returns:
+ * - `const char *`: the body's end, for a group the byte after its end tag; null after an error.
+ *
+ * Cost:
+ * What reading the fields costs, a test and two stores.
+ */
+[[gnu::always_inline]] inline const char *_nested(_Decoder *d, const _Table *table, _Read read, char *message,
+                                                  const char *at, const char *p, const char *end, uint32_t group) {
+    if (__builtin_expect(d.depth == 0, 0)) {
+        return _fail(d, error::TOO_DEEP, at);
+    }
+
+    d.depth--;
+    p = read != nullptr ? read(d, message, p, end) : _read_rows(d, table, message, p, end, end, group);
+    d.depth++;
+
+    // Another part of the same message may follow with the field, so that a lack is only noted here.
+    if (table.required && p != nullptr) {
+        d.incomplete |= !_is_complete(table, message);
+    }
+
+    return p;
+}
+
+/**
+ * Reads a message field that is not repeated. A second one adds to the first, as the protocol says.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `table`: the message's table.
+ * - `read`: its reading function; null to walk its rows.
+ * - `at`: the field's tag.
+ * - `p`: the length's first byte, at most `end`.
+ * - `end`: the end of the message that holds it.
+ * - `to`: where its pointer is; null there makes a message.
+ *
+ * Returns:
+ * - `const char *`: the byte after the message; null after an error.
+ *
+ * Cost:
+ * The length, an `Arena::try_alloc`, stores over the struct, and what reading its fields costs.
+ */
+[[gnu::always_inline]] inline const char *_read_message(_Decoder *d, const _Table *table, _Read read, const char *at,
+                                                        const char *p, const char *end, void *to) {
+    const char *body, size_t len = _read_len(d, p, end);
+
+    if (__builtin_expect(body == nullptr, 0)) {
+        return nullptr;
+    }
+
+    char *message;
+    memcpy(&message, to, sizeof(message));
+
+    if (message == nullptr) {
+        [[inline]] message = _make(d, table);
+
+        if (__builtin_expect(message == nullptr, 0)) {
+            return nullptr;
+        }
+
+        memcpy(to, &message, sizeof(message));
+    }
+
+    return _nested(d, table, read, message, at, body, body + len, 0);
+}
+
+/**
+ * Reads one message of a repeated field, or one entry of a map, and adds it to the array.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `table`: the message's table.
+ * - `read`: its reading function; null to walk its rows.
+ * - `tag`: the field's tag.
+ * - `at`: where that tag is.
+ * - `p`: the length's first byte, at most `end`.
+ * - `end`: the end of the message that holds it.
+ * - `to`: where the field's `Slice` is.
+ *
+ * Returns:
+ * - `const char *`: the byte after the message; null after an error.
+ *
+ * Cost:
+ * The length and what reading its fields costs; for the first of a run also a count of the run and an allocation.
+ */
+[[gnu::always_inline]] inline const char *_read_messages(_Decoder *d, const _Table *table, _Read read, uint32_t tag,
+                                                         const char *at, const char *p, const char *end, void *to) {
+    const char *body, size_t len = _read_len(d, p, end);
+
+    if (__builtin_expect(body == nullptr, 0)) {
+        return nullptr;
+    }
+
+    _Array *a = to;
+
+    if (_capacity(a) == a.len && !_grow_messages(d, a, tag, body + len, end, table.size)) {
+        return nullptr;
+    }
+
+    char *message = a.data + a.len * table.size;
+    a.len++;
+
+    return _nested(d, table, read, message, at, body, body + len, 0);
+}
+
+/**
+ * Adds bytes to a message's unknown fields. Fields that lie side by side share one view.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `message`: the message's struct.
+ * - `whole`: one or more whole fields, tags included, which live as long as the message's texts.
+ *
+ * Returns:
+ * - `bool`: false when the arena is full, which is kept.
+ *
+ * Cost:
+ * Three loads and a compare; for a view of its own, room in an array that grows by doubling.
+ */
+static bool add_unknown(_Decoder *d, void *message, Str whole) {
+    _Array *a = message;    // `_unknown`, the struct's first member
+    Str last = {};
+
+    if (a.len != 0) {
+        memcpy(&last, a.data + (a.len - 1) * sizeof(last), sizeof(last));
+
+        if (last.data + last.len == whole.data) {
+            whole = (Str){ last.data, last.len + whole.len };
+            a.len--;
+        }
+    }
+
+    if (!grow(d, a, 1, sizeof(whole))) {
+        return false;
+    }
+
+    memcpy(a.data + a.len * sizeof(whole), &whole, sizeof(whole));
+    a.len++;
+
+    return true;
+}
+
+/**
+ * Keeps a field that no row describes.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `message`: the message's struct.
+ * - `at`: the field's tag.
+ * - `end`: the end of the message.
+ *
+ * Returns:
+ * - `const char *`: the byte after the field; null after an error, such as one in a group.
+ *
+ * Cost:
+ * A `protobuf::Reader` made and its `skip`, O(n) in the fields of a group.
+ */
+static const char *keep_unknown(_Decoder *d, void *message, const char *at, const char *end) {
+    Reader r = Reader::over((Str){ at, (size_t)(end - at) });
+    r.depth = MAX_DEPTH - d.depth;    // the levels open here, which a group's count on
+    r.field(r.depth);
+    Str whole = r.skip();
+
+    if (r.error().failed()) {
+        return _fail(d, r.error().code, at + r.offset());
+    }
+
+    return add_unknown(d, message, whole) ? at + whole.len : nullptr;
+}
+
+/**
+ * Keeps a closed enum's number without a name, one of a repeated field, as an unknown field of its own.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `message`: the message's struct.
+ * - `tag`: the field's tag, of either form.
+ * - `value`: the number, as it was received.
+ *
+ * Returns:
+ * - `bool`: false when the arena is full, which is kept.
+ *
+ * Cost:
+ * An `Arena::try_alloc` of 24 bytes, two varints and a view.
+ */
+[[gnu::cold, gnu::noinline]] static bool keep_value(_Decoder *d, void *message, uint32_t tag, uint64_t value) {
+    char *field = _allocate(d, 2 * wire::MAX_VARINT);    // for the tag and the number
+
+    if (field == nullptr) {
+        return false;
+    }
+
+    char *end = wire::write_varint(wire::write_varint(field, tag & ~WIRE_BITS), value);    // wire type 0, a varint
+
+    return add_unknown(d, message, (Str){ field, (size_t)(end - field) });
+}
+
+/**
+ * Whether a closed enum has a name for a number.
+ *
+ * Parameters:
+ * - `values`: the enum's numbers.
+ * - `number`: the number.
+ *
+ * Returns:
+ * - `bool`: whether it is one of them.
+ *
+ * Cost:
+ * A compare for the numbers that follow each other from the first, as most enums' do; else O(log n) compares.
+ */
+static bool has_name(const _Values *values, int32_t number) {
+    if ((uint32_t)number - (uint32_t)values.values[0] < values.dense) {
+        return true;
+    }
+
+    size_t low = values.dense;
+    size_t high = values.count;
+
+    while (low < high) {
+        size_t middle = (low + high) / 2;
+
+        if (values.values[middle] == number) {
+            return true;
+        }
+
+        if (values.values[middle] < number) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * Reads a closed enum that is not repeated. A number without a name leaves the field as it was, and the field goes to
+ * the unknown ones.
+ *
+ * Parameters:
+ * - `d`: the decoder, whose `unnamed` such a number sets.
+ * - `values`: the enum's numbers.
+ * - `message`: the struct of the message that holds the field.
+ * - `at`: the field's tag.
+ * - `p`: the number's first byte, at most `end`.
+ * - `end`: the end of the message.
+ * - `to`: where the number goes.
+ *
+ * Returns:
+ * - `const char *`: the byte after it; null after an error.
+ * - `bool`: whether the number has a name and was stored, so that the field is set.
+ *
+ * Cost:
+ * A call, a `wire::read_varint` and a compare, or O(log n) compares for an enum with gaps.
+ */
+(const char *, bool) _read_closed(_Decoder *d, const _Values *values, void *message, const char *at, const char *p,
+                                  const char *end, void *to) {
+    const char *after, uint64_t value = _read_varint(d, p, end);
+
+    if (after == nullptr) {
+        return nullptr, false;
+    }
+
+    int32_t number = (int32_t)value;
+
+    if (!has_name(values, number)) {
+        d.unnamed = true;
+
+        return add_unknown(d, message, (Str){ at, (size_t)(after - at) }) ? after : nullptr, false;
+    }
+
+    memcpy(to, &number, sizeof(number));
+
+    return after, true;
+}
+
+/**
+ * Reads one text of a repeated field, and adds it to the array.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `f`: the field's row.
+ * - `a`: the field's array.
+ * - `p`: the length's first byte, at most `end`.
+ * - `end`: the end of the message.
+ *
+ * Returns:
+ * - `const char *`: the byte after the text; null after an error.
+ *
+ * Cost:
+ * What `_read_text` costs; for the first of a run also a count of the run and an allocation.
+ */
+static const char *read_texts(_Decoder *d, const _Field *f, _Array *a, const char *p, const char *end) {
+    Str text;
+    p = _read_text(d, f.kind & ~_REPEATED, p, end, &text);
+
+    if (p == nullptr || (a.len == _capacity(a) && !grow(d, a, 1 + count_run(f.tag, p, end), sizeof(text)))) {
+        return nullptr;
+    }
+
+    memcpy(a.data + a.len * sizeof(text), &text, sizeof(text));
+    a.len++;
+
+    return p;
+}
+
+/**
+ * Reads one number of a repeated field that is not packed, and adds it to the array.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `f`: the field's row.
+ * - `message`: the struct of the message that holds the field.
+ * - `p`: the number's first byte, at most `end`.
+ * - `end`: the end of the message.
+ *
+ * Returns:
+ * - `const char *`: the byte after it; null after an error.
+ *
+ * Cost:
+ * What `_read_number` costs, and room in an array that grows by doubling.
+ */
+static const char *read_one(_Decoder *d, const _Field *f, char *message, const char *p, const char *end) {
+    _Array *a = (_Array *)(void *)(message + f.offset);
+    uint8_t kind = f.kind & ~_REPEATED;
+    size_t size = LAYOUTS[kind].size;
+
+    // 4: a first array for a few numbers, since a writer that does not pack them rarely has one alone.
+    if (a.len == _capacity(a) && !grow(d, a, a.len == 0 ? 4 : 1, size)) {
+        return nullptr;
+    }
+
+    char *to = a.data + a.len * size;
+
+    if (kind == _CLOSED_ENUM) {
+        const char *after, uint64_t value = _read_varint(d, p, end);
+
+        if (after != nullptr && !has_name(f.sub, (int32_t)value)) {
+            return keep_value(d, message, f.tag, value) ? after : nullptr;
+        }
+    }
+
+    p = _read_number(d, kind, p, end, to);
+    a.len += p != nullptr;
+
+    return p;
+}
+
+/**
+ * Counts the varints in a packed run, by their last bytes.
+ *
+ * Parameters:
+ * - `p`: the run.
+ * - `len`: its bytes, at least 1.
+ *
+ * Returns:
+ * - `size_t`: the bytes whose top bit is clear.
+ *
+ * Cost:
+ * O(n) in `len`: a load and five operations for each 8 bytes. The bytes after the last 8 take one more step.
+ */
+static size_t count_varints(const char *p, size_t len) {
+    size_t n = 0;
+    uint64_t word;
+
+    for (; len >= sizeof(word); len -= sizeof(word)) {
+        memcpy(&word, p, sizeof(word));
+        // A 1 in each such byte, which the multiply adds up in the highest byte.
+        n += ((~word & TOP_BITS) >> 7) * 0x0101010101010101 >> 56;
+        p += sizeof(word);
+    }
+
+    if (len == 0) {
+        return n;
+    }
+
+    // Most runs are shorter than 8 bytes, so the rest is loaded in two or three pieces that may overlap, not in a loop.
+    if (len >= sizeof(uint32_t)) {
+        uint32_t first;
+        uint32_t last;
+        memcpy(&first, p, sizeof(first));
+        memcpy(&last, p + len - sizeof(last), sizeof(last));
+        word = first | (uint64_t)last << 8 * (len - sizeof(last));
+    } else {
+        word = (unsigned char)p[0] | (uint64_t)(unsigned char)p[len / 2] << 8 * (len / 2) |
+               (uint64_t)(unsigned char)p[len - 1] << 8 * (len - 1);
+    }
+
+    word = ~word & TOP_BITS & (((uint64_t)1 << 8 * len) - 1);    // without the bytes past the end
+
+    return n + ((word >> 7) * 0x0101010101010101 >> 56);
+}
+
+/**
+ * Reads a packed run of `int32`, `uint32` or an open enum, whose varints need no conversion.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `to`: room for the numbers.
+ * - `n`: how many there are.
+ * - `p`: the run.
+ * - `end`: its end.
+ *
+ * Returns:
+ * - `const char *`: `end`; null after an error.
+ *
+ * Cost:
+ * O(n) in the run's bytes: a loop that the compiler turns into vectors when each number has one byte.
+ */
+static inline const char *read_words(_Decoder *d, char *to, size_t n, const char *p, const char *end) {
+    if (n == (size_t)(end - p)) {
+        for (size_t i = 0; i < n; i++) {
+            uint32_t number = (unsigned char)p[i];
+            memcpy(to + i * sizeof(number), &number, sizeof(number));
+        }
+
+        return end;
+    }
+
+    while (p < end) {
+        uint32_t number = (unsigned char)*p;
+
+        if (number < 0x80) {
+            p++;
+        } else if (end - p > 1 && (unsigned char)p[1] < 0x80) {    // two bytes, as many numbers have
+            number = (number & 0x7F) | (uint32_t)(unsigned char)p[1] << 7;
+            p += 2;
+        } else {
+            const char *after, uint64_t value = _read_varint(d, p, end);
+
+            if (after == nullptr) {
+                return nullptr;
+            }
+
+            number = (uint32_t)value;
+            p = after;
+        }
+
+        memcpy(to, &number, sizeof(number));
+        to += sizeof(number);
+    }
+
+    return p;
+}
+
+/**
+ * Reads a packed run of any varints, and adds them to the array, which has room for them.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `f`: the field's row.
+ * - `message`: the struct of the message that holds the field.
+ * - `p`: the run.
+ * - `end`: its end.
+ *
+ * Returns:
+ * - `const char *`: `end`; null after an error.
+ *
+ * Cost:
+ * O(n) in the run's bytes: a `wire::read_varint`, a jump by the kind and a store for each number.
+ */
+static const char *read_varints(_Decoder *d, const _Field *f, char *message, const char *p, const char *end) {
+    _Array *a = (_Array *)(void *)(message + f.offset);
+    uint8_t kind = f.kind & ~_REPEATED;
+    size_t size = LAYOUTS[kind].size;
+    size_t len = a.len;
+    char *data = a.data;
+
+    while (p < end) {
+        const char *after, uint64_t value = _read_varint(d, p, end);
+
+        if (after == nullptr) {
+            return nullptr;
+        }
+
+        p = after;
+
+        if (kind == _CLOSED_ENUM && !has_name(f.sub, (int32_t)value)) {
+            if (!keep_value(d, message, f.tag, value)) {
+                return nullptr;
+            }
+
+            continue;
+        }
+
+        value = _from_varint(kind, value);
+        memcpy(data + len * size, &value, size);
+        len++;
+    }
+
+    a.len = len;
+
+    return p;
+}
+
+/**
+ * Reads a packed run of numbers, and adds them to the array.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `f`: the field's row.
+ * - `message`: the struct of the message that holds the field.
+ * - `p`: the length's first byte, at most `end`.
+ * - `end`: the end of the message.
+ *
+ * Returns:
+ * - `const char *`: the byte after the run; null after an error.
+ *
+ * Cost:
+ * O(n) in the run's bytes: a count of its varints, room for exactly those in an array that was empty, and the loop
+ * that reads them; for numbers of 4 or 8 bytes, a copy.
+ */
+static const char *read_packed(_Decoder *d, const _Field *f, char *message, const char *p, const char *end) {
+    const char *body, size_t len = _read_len(d, p, end);
+
+    if (body == nullptr || len == 0) {
+        return body;
+    }
+
+    end = body + len;
+    _Array *a = (_Array *)(void *)(message + f.offset);
+    uint8_t kind = f.kind & ~_REPEATED;
+    size_t size = LAYOUTS[kind].size;
+    bool fixed = LAYOUTS[kind].wire != VARINT;
+
+    if (fixed && len % size != 0) {
+        return _fail(d, error::UNEXPECTED_END, end);
+    }
+
+    size_t n = fixed ? len / size : count_varints(body, len);
+
+    if (n == 0) {    // no byte ends a varint
+        return _refuse_varint(d, body, end);
+    }
+
+    if (a.data == nullptr) {    // what `grow` does for an empty array, in place, since most fields have one run
+        [[inline]] char *data = _allocate(d, sizeof(n) + n * size);
+
+        if (data == nullptr) {
+            return nullptr;
+        }
+
+        memcpy(data, &n, sizeof(n));
+        a.data = data + sizeof(n);
+    } else if (!grow(d, a, n, size)) {
+        return nullptr;
+    }
+
+    char *to = a.data + a.len * size;
+
+    if (fixed) {
+        memcpy(to, body, len);
+        p = end;
+    } else if (kind == _INT32 || kind == _UINT32 || kind == _ENUM) {
+        p = read_words(d, to, n, body, end);
+    } else {
+        return read_varints(d, f, message, body, end);
+    }
+
+    a.len += n;
+
+    return p;
+}
+
+/**
+ * Reads one occurrence of a repeated field of numbers, enums or texts, in the form that its row names.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `f`: the field's row.
+ * - `message`: the struct of the message that holds the field.
+ * - `p`: the byte after the field's tag.
+ * - `end`: the end of the message.
+ *
+ * Returns:
+ * - `const char *`: the byte after the field; null after an error.
+ *
+ * Cost:
+ * A call and a jump; O(n) in the numbers of a packed run.
+ */
+[[gnu::noinline]] const char *_read_repeated(_Decoder *d, const _Field *f, void *message, const char *p,
+                                             const char *end) {
+    if (LAYOUTS[f.kind & ~_REPEATED].wire == LEN) {
+        return read_texts(d, f, (_Array *)(void *)((char *)message + f.offset), p, end);
+    }
+
+    return (f.tag & WIRE_BITS) == LEN ? read_packed(d, f, message, p, end) : read_one(d, f, message, p, end);
+}
+
+/**
+ * Finds the row of a field's number.
+ *
+ * Parameters:
+ * - `table`: the message's table.
+ * - `tag`: a tag of the number, of any wire type.
+ *
+ * Returns:
+ * - `const _Field *`: the row; null for a number that the message does not have.
+ *
+ * Cost:
+ * A subtract and a compare for the numbers from 1 on without a gap; O(log n) compares for the rest.
+ */
+static inline const _Field *find_row(const _Table *table, uint32_t tag) {
+    uint32_t number = tag >> 3;    // 3: the bits of the wire type
+    size_t low = table.dense;
+    size_t high = table.count;
+
+    if (number - 1 < low) {    // 0 wraps
+        return &table.fields[number - 1];
+    }
+
+    while (low < high) {
+        size_t middle = (low + high) / 2;
+        uint32_t found = table.fields[middle].tag >> 3;
+
+        if (found == number) {
+            return &table.fields[middle];
+        }
+
+        if (found < number) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+
+    return nullptr;
+}
+
+/**
+ * Notes that a field is there: sets its bit, or its `oneof` to its case.
+ *
+ * Parameters:
+ * - `message`: the message's struct.
+ * - `f`: the field's row. One without presence changes nothing.
+ *
+ * Cost:
+ * Two compares, a load and a store.
+ */
+static inline void mark_set(char *message, const _Field *f) {
+    if (f.presence == 0) {
+        return;
+    }
+
+    if (f.presence < _ONEOF) {
+        uint32_t bit = f.presence - 1;
+        ((_Head *)(void *)message)._has[bit / 32] |= (uint32_t)1 << bit % 32;    // 32: the bits of each
+    } else {
+        uint32_t number = f.tag >> 3;
+        memcpy(message + (f.presence - _ONEOF), &number, sizeof(number));
+    }
+}
+
+/**
+ * Reads a field whose tag no row has: a repeated number in its other form, the end of a group that is not open, or a
+ * field that the message does not know.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `table`: the message's table.
+ * - `message`: its struct.
+ * - `tag`: the field's tag.
+ * - `at`: where that tag is.
+ * - `p`: the byte after it.
+ * - `end`: the end of the message.
+ * - `group`: for a group the tag that ends it, else 0.
+ *
+ * Returns:
+ * - `const char *`: the byte after the field; null after an error.
+ *
+ * Cost:
+ * A call, a search for the row, and what reading or keeping the field costs.
+ */
+[[gnu::noinline]] static const char *read_unmatched(_Decoder *d, const _Table *table, char *message, uint32_t tag,
+                                                    const char *at, const char *p, const char *end, uint32_t group) {
+    const _Field *f = find_row(table, tag);
+    uint32_t wire = tag & WIRE_BITS;
+
+    if (f != nullptr && f.kind > _REPEATED) {
+        WireType single = LAYOUTS[f.kind & ~_REPEATED].wire;
+
+        if (single != LEN && single != SGROUP && (wire == LEN || wire == single)) {
+            return wire == LEN ? read_packed(d, f, message, p, end) : read_one(d, f, message, p, end);
+        }
+    }
+
+    if (wire == EGROUP) {
+        bool other = group != 0 && tag >> 3 != 0;    // the end of another group; no field has the number 0
+
+        return _fail(d, other ? error::MISMATCHED_TAG : error::INVALID_SYNTAX, at);
+    }
+
+    return keep_unknown(d, message, at, end);
+}
+
+/**
+ * Reads a group: one that is not repeated into its message, a repeated one into a new message of the array.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `f`: the field's row.
+ * - `to`: where the field's pointer or `Slice` is.
+ * - `at`: the group's tag.
+ * - `p`: the byte after it.
+ * - `end`: the end of the message that holds the group.
+ *
+ * Returns:
+ * - `const char *`: the byte after the group's end tag; null after an error.
+ *
+ * Cost:
+ * An `Arena::try_alloc`, and what reading its fields costs.
+ */
+static const char *read_group(_Decoder *d, const _Field *f, char *to, const char *at, const char *p,
+                              const char *end) {
+    const _Table *table = f.sub;
+    char *message;
+
+    if (f.kind > _REPEATED) {
+        _Array *a = (_Array *)(void *)to;
+
+        // No count of those that follow, as finding the end of a group takes reading it. The tag of none is 0.
+        if (a.len == _capacity(a) && !_grow_messages(d, a, 0, end, end, table.size)) {
+            return nullptr;
+        }
+
+        message = a.data + a.len * table.size;
+        a.len++;
+    } else {
+        memcpy(&message, to, sizeof(message));
+        message = message ?? _make(d, table);
+
+        if (message == nullptr) {
+            return nullptr;
+        }
+
+        memcpy(to, &message, sizeof(message));
+    }
+
+    return _nested(d, table, nullptr, message, at, p, end, (f.tag & ~WIRE_BITS) | EGROUP);
+}
+
+/**
+ * Takes a map's last entry out again when its value was a closed enum's number without a name, and keeps it as an
+ * unknown field, as the protocol says.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `f`: the map's row.
+ * - `message`: the struct of the message that holds the map.
+ * - `whole`: the entry with its tag.
+ *
+ * Returns:
+ * - `bool`: false when the arena is full, which is kept.
+ *
+ * Cost:
+ * Stores over the entry, and a view.
+ */
+[[gnu::cold, gnu::noinline]] static bool keep_entry(_Decoder *d, const _Field *f, char *message, Str whole) {
+    _Array *map = (_Array *)(void *)(message + f.offset);
+    size_t size = ((const _Table *)f.sub).size;
+    map.len--;
+    memset(map.data + map.len * size, 0, size);    // the next entry goes there
+
+    return add_unknown(d, message, whole);
+}
+
+/**
+ * Reads one field by its row.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `f`: the field's row, whose tag was read.
+ * - `message`: the struct of the message that holds it.
+ * - `at`: the field's tag.
+ * - `p`: the byte after that tag.
+ * - `end`: the end of the message.
+ *
+ * Returns:
+ * - `const char *`: the byte after the field; null after an error.
+ * - `bool`: whether the field is one value and now set, so that its presence is noted and another row comes next.
+ *
+ * Cost:
+ * A jump by the kind, and what reading the value costs.
+ */
+[[gnu::always_inline]] static inline (const char *, bool) read_by_row(_Decoder *d, const _Field *f, char *message,
+                                                                      const char *at, const char *p,
+                                                                      const char *end) {
+    char *to = message + f.offset;
+
+    // Kinds that are read alike share a case, and each case names one kind, so that reading it folds to its own.
+    switch (f.kind) {
+    case _INT32:
+    case _UINT32:
+    case _ENUM:
+        return _read_number(d, _INT32, p, end, to), true;
+    case _INT64:
+    case _UINT64:
+        return _read_number(d, _INT64, p, end, to), true;
+    case _BOOL:
+        return _read_number(d, _BOOL, p, end, to), true;
+    case _SINT32:
+        return _read_number(d, _SINT32, p, end, to), true;
+    case _SINT64:
+        return _read_number(d, _SINT64, p, end, to), true;
+    case _DOUBLE:
+    case _FIXED64:
+    case _SFIXED64:
+        return _read_number(d, _DOUBLE, p, end, to), true;
+    case _FLOAT:
+    case _FIXED32:
+    case _SFIXED32:
+        return _read_number(d, _FLOAT, p, end, to), true;
+    case _STRING:
+        return _read_text(d, _STRING, p, end, to), true;
+    case _BYTES:
+        return _read_text(d, _BYTES, p, end, to), true;
+    case _CLOSED_ENUM:
+        return _read_closed(d, f.sub, message, at, p, end, to);
+    case _MESSAGE:
+        if (f.presence != 0 && !_is_set(message, f)) {
+            memset(to, 0, sizeof(void *));    // another member of the `oneof` was there
+        }
+
+        return _read_message(d, f.sub, nullptr, at, p, end, to), true;
+    case _MESSAGE | _REPEATED: {
+        d.unnamed = false;
+        p = _read_messages(d, f.sub, nullptr, f.tag, at, p, end, to);
+
+        // Any message below may have set `unnamed`. An entry with an enum for its value has none below.
+        bool unnamed = d.unnamed && (f.flags & _MAP) != 0 && ((const _Table *)f.sub).fields[1].kind == _CLOSED_ENUM;
+
+        if (unnamed && p != nullptr && !keep_entry(d, f, message, (Str){ at, (size_t)(p - at) })) {
+            return nullptr, false;
+        }
+
+        return p, false;
+    }
+    case _GROUP:
+        if (f.presence != 0 && !_is_set(message, f)) {
+            memset(to, 0, sizeof(void *));
+        }
+
+        return read_group(d, f, to, at, p, end), true;
+    case _GROUP | _REPEATED:
+        return read_group(d, f, to, at, p, end), false;
+    default:
+        return _read_repeated(d, f, message, p, end), false;
+    }
+}
+
+/**
+ * Reads the fields of a message by its rows.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `table`: the message's table.
+ * - `message`: its struct.
+ * - `p`: the first field's tag.
+ * - `stop`: where to stop: no field starts there or after it.
+ * - `end`: the end of the message, which no field may pass.
+ * - `group`: for a group the tag that ends it, else 0.
+ *
+ * Returns:
+ * - `const char *`: the byte after the last field read, for a group after its end tag; null after an error.
+ *
+ * Cost:
+ * For each field a tag, a compare with the row that is expected, a jump by the kind, and the value. A field out of
+ * order adds a search for its row.
+ */
+[[gnu::noinline]] const char *_read_rows(_Decoder *d, const _Table *table, char *message, const char *p,
+                                         const char *stop, const char *end, uint32_t group) {
+    const _Field *f = table.fields;    // the row that is expected: the last one's for a repeated field, else the next
+    const _Field *last = f + table.count;
+
+    while (p < stop) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = _read_tag(d, p, end);
+
+        if (__builtin_expect(p == nullptr, 0)) {
+            return nullptr;
+        }
+
+        if (f.tag != tag && f != last && f[1].tag == tag) {    // one field left out, or the end of a repeated one
+            f++;
+        } else if (f.tag != tag) {
+            f = find_row(table, tag);
+
+            if (f == nullptr || f.tag != tag) {
+                if (tag == group && group != 0) {    // 0 is a damaged tag, which no group ends
+                    return p;
+                }
+
+                p = read_unmatched(d, table, message, tag, at, p, end, group);
+
+                if (p == nullptr) {
+                    return nullptr;
+                }
+
+                f = table.fields;
+                continue;
+            }
+        }
+
+        bool set;
+        p, set = read_by_row(d, f, message, at, p, end);
+
+        if (__builtin_expect(p == nullptr, 0)) {
+            return nullptr;
+        }
+
+        if (set) {
+            mark_set(message, f);
+            f++;
+        }
+    }
+
+    return group != 0 ? _fail(d, error::UNEXPECTED_END, end) : p;
+}
+
+/**
+ * Reads the fields of a message by its rows: the whole of `_X_read` in a module on the table path.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `table`: the message's table.
+ * - `to`: its struct.
+ * - `p`: its first byte.
+ * - `end`: its end.
+ *
+ * Returns:
+ * - `const char *`: `end`; null after an error.
+ *
+ * Cost:
+ * What `_read_rows` costs.
+ */
+const char *_read_table(_Decoder *d, const _Table *table, void *to, const char *p, const char *end) {
+    return _read_rows(d, table, to, p, end, end, 0);
+}
+
+/**
+ * Reads one field by the message's rows: what a function of the direct path has no case for.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `table`: the message's table.
+ * - `message`: its struct.
+ * - `at`: the field's tag, below `end`. It is read again, so that an error of the tag is found here.
+ * - `end`: the end of the message.
+ *
+ * Returns:
+ * - `const char *`: the byte after the field; null after an error.
+ *
+ * Cost:
+ * A call, a search for the row and what reading or keeping the field costs.
+ */
+[[gnu::noinline]] const char *_read_other(_Decoder *d, const _Table *table, void *message, const char *at,
+                                          const char *end) {
+    return _read_rows(d, table, message, at, at + 1, end, 0);    // any field has a byte, so it stops after one
+}
+
+/**
+ * Whether a message and all that are in it have their required fields.
+ *
+ * Parameters:
+ * - `table`: the message's table.
+ * - `message`: its struct.
+ *
+ * Returns:
+ * - `bool`: whether none lacks one.
+ *
+ * Cost:
+ * O(n) in the fields of all the messages. It runs only once some message was not complete when it ended.
+ */
+static bool is_whole(const _Table *table, const char *message) {
+    if (table.required && !_is_complete(table, message)) {
+        return false;
+    }
+
+    for (size_t i = 0; i < table.count; i++) {
+        const _Field *f = &table.fields[i];
+        uint8_t kind = f.kind & ~_REPEATED;
+
+        if (kind != _MESSAGE && kind != _GROUP) {
+            continue;
+        }
+
+        _Array a = {};
+
+        if (f.kind > _REPEATED) {
+            memcpy(&a, message + f.offset, sizeof(a));
+        } else if (_is_set(message, f)) {
+            memcpy(&a.data, message + f.offset, sizeof(a.data));
+            a.len = 1;
+        }
+
+        const _Table *inner = f.sub;
+
+        for (size_t k = 0; k < a.len; k++) {
+            if (!is_whole(inner, a.data + k * inner.size)) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Decodes a message: the whole of a generated `decode`.
+ *
+ * Parameters:
+ * - `table`: the message's table.
+ * - `bytes`: the message. Texts and unknown fields are views of them, unless `copy` is true.
+ * - `arena`: where the message and all that is in it are made. After an error it is as it was.
+ * - `copy`: whether to copy `bytes` into the arena first and decode the copy; false by default.
+ * - `read`: the message's reading function; null, its default, to walk its rows.
+ *
+ * Returns:
+ * - `void *`: the message's struct; null after an error.
+ * - `Error`: `INVALID_SYNTAX`, `UNEXPECTED_END` and `MISMATCHED_TAG` for damaged bytes, `INVALID_ENCODING` for a
+ *   string that is not UTF-8, `TOO_DEEP` past `protobuf::MAX_DEPTH` levels, `MISSING_KEY` without a required field,
+ *   `OUT_OF_RANGE` for 2 GiB or more, `OUT_OF_MEMORY` when the arena is full.
+ * - `size_t`: the place of the error as an index in `bytes`, 0 for OUT_OF_MEMORY; else their length.
+ *
+ * Cost:
+ * O(n) in `bytes`. In place, since a call took 12% longer for a message of 43 bytes.
+ */
+[[gnu::always_inline]] inline (void *, Error, size_t) _decode(const _Table *table, Str bytes, Arena *arena,
+                                                              bool copy = false, _Read read = nullptr) {
+    if (bytes.len > INT32_MAX) {    // the format's own limit
+        return nullptr, error::from_std(error::OUT_OF_RANGE), 0;
+    }
+
+    char *mark = arena.mark();
+    _Decoder d = { .arena = arena, .depth = MAX_DEPTH + 1 };    // + 1: the outermost message takes one
+    const char *start = bytes.data ?? "";                       // a null pointer takes no offset, not even 0
+
+    if (copy && bytes.len != 0) {
+        char *own = _allocate(&d, bytes.len);
+        start = own != nullptr ? memcpy(own, start, bytes.len) : nullptr;
+    }
+
+    [[inline]] char *message = start != nullptr ? _make(&d, table) : nullptr;
+
+    if (message != nullptr) {
+        const char *end = start + bytes.len;
+        const char *p = _nested(&d, table, read, message, start, start, end, 0);
+
+        if (p != nullptr && (!d.incomplete || _has_all(&d, table, message, end))) {
+            return message, (Error){}, bytes.len;
+        }
+    }
+
+    arena.reset(mark);
+
+    return nullptr, error::from_std(d.code), d.at != nullptr ? (size_t)(d.at - start) : 0;
+}
+
+/**
+ * Looks for a missing required field in a message that is read, after a part of it lacked one.
+ *
+ * Parameters:
+ * - `d`: the decoder.
+ * - `table`: the outermost message's table.
+ * - `message`: its struct.
+ * - `end`: the end of the input, the place of the error.
+ *
+ * Returns:
+ * - `bool`: false when a field is missing, which is kept as `MISSING_KEY`.
+ *
+ * Cost:
+ * O(n) in the fields of all the messages.
+ */
+[[gnu::cold, gnu::noinline]] bool _has_all(_Decoder *d, const _Table *table, const char *message, const char *end) {
+    bool whole = is_whole(table, message);
+
+    if (!whole) {
+        (void)_fail(d, error::MISSING_KEY, end);    // whose result is always null
+    }
+
+    return whole;
+}
+
+/**
+ * Keeps an error of the encoder.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ * - `code`: the code in `error::STD`.
+ *
+ * Returns:
+ * - `char *`: null.
+ *
+ * Cost:
+ * A store.
+ */
+[[gnu::cold, gnu::noinline]] char *_refuse(_Encoder *e, int32_t code) {
+    e.code = code;
+
+    return nullptr;
+}
+
+/**
+ * Asks the builder for more room, and moves what is written to the end of the larger block.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ * - `p`: the start of what is written.
+ * - `n`: the bytes of room that are needed below `p`, more than there are.
+ *
+ * Returns:
+ * - `char *`: the new start; null when the builder cannot grow, which is kept as `OUT_OF_MEMORY`.
+ *
+ * Cost:
+ * What the builder's growth costs, and a `memmove` of what is written. The builder at least doubles each time.
+ */
+[[gnu::cold, gnu::noinline]] char *_widen(_Encoder *e, char *p, size_t n) {
+    Builder *out = e.out;
+    size_t len = out.len();
+    size_t room = (size_t)(e.high - e.low);
+    size_t written = (size_t)(e.high - p);
+
+    // The room counts as text for a moment, so that the builder moves it along.
+    if (room != 0) {
+        out.commit(room);
+    }
+
+    char *more = out.spare(n - (size_t)(p - e.low));
+    out.truncate(len);
+
+    if (more == nullptr) {
+        return _refuse(e, error::OUT_OF_MEMORY);
+    }
+
+    e.low = more - room;
+    e.high = e.low + (out.capacity() - len);
+
+    if (written != 0) {
+        memmove(e.high - written, more - written, written);
+    }
+
+    return e.high - written;
+}
+
+/**
+ * Makes sure of room.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ * - `p`: the start of what is written.
+ * - `n`: the bytes to have room for below it.
+ *
+ * Returns:
+ * - `char *`: `p`, or where it has moved; null when the builder cannot grow, which is kept.
+ *
+ * Cost:
+ * A load, a subtract and a compare. Each field asks once, for its exact size: asking twice was slower.
+ */
+inline char *_room(_Encoder *e, char *p, size_t n) {
+    return __builtin_expect((size_t)(p - e.low) < n, 0) ? _widen(e, p, n) : p;
+}
+
+/**
+ * The bytes of a number as a varint.
+ *
+ * Parameters:
+ * - `value`: the number.
+ *
+ * Returns:
+ * - `size_t`: 1 to 10.
+ *
+ * Cost:
+ * A compare for a number below 128, else a `wire::varint_size`. Nothing for a constant.
+ */
+inline size_t _size_of(uint64_t value) {
+    return value < 0x80 ? 1 : wire::varint_size(value);
+}
+
+/**
+ * Writes a varint before a place, where there is room.
+ *
+ * Parameters:
+ * - `p`: the byte after it.
+ * - `value`: the number.
+ * - `size`: what `_size_of` gives for it.
+ *
+ * Returns:
+ * - `char *`: its first byte.
+ *
+ * Cost:
+ * A store for one byte, two for two, else a `wire::write_varint`.
+ */
+[[gnu::always_inline]] inline char *_put_varint(char *p, uint64_t value, size_t size) {
+    p -= size;
+
+    if (size == 1) {
+        *p = (char)value;
+    } else if (size == 2) {
+        p[0] = (char)(value | 0x80);
+        p[1] = (char)(value >> 7);
+    } else {
+        (void)wire::write_varint(p, value);    // whose result is the byte after it
+    }
+
+    return p;
+}
+
+/**
+ * Writes a varint and the tag before it, with one test for room.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ * - `p`: the start of what is written.
+ * - `tag`: the tag.
+ * - `value`: the number.
+ *
+ * Returns:
+ * - `char *`: the new start; null after an error.
+ *
+ * Cost:
+ * A test for room and two varints.
+ */
+[[gnu::always_inline]] inline char *_put_tagged(_Encoder *e, char *p, uint32_t tag, uint64_t value) {
+    size_t size = _size_of(value);
+    size_t tag_size = _size_of(tag);
+    p = _room(e, p, size + tag_size);
+
+    if (__builtin_expect(p == nullptr, 0)) {
+        return nullptr;
+    }
+
+    return _put_varint(_put_varint(p, value, size), tag, tag_size);
+}
+
+/**
+ * Turns a number in a struct into its varint.
+ *
+ * Parameters:
+ * - `kind`: a kind that is a varint.
+ * - `from`: the number.
+ *
+ * Returns:
+ * - `uint64_t`: the varint. A negative number of 32 bits has 64, as the protocol says, unless its kind is `_SINT32`.
+ *
+ * Cost:
+ * A load and at most three operations, chosen at compile time for a constant kind.
+ */
+inline uint64_t _to_varint(uint8_t kind, const char *from) {
+    if (kind == _BOOL) {
+        return (unsigned char)*from;
+    }
+
+    uint64_t bits = 0;
+
+    if (kind == _INT64 || kind == _UINT64 || kind == _SINT64) {
+        memcpy(&bits, from, sizeof(bits));
+
+        return kind == _SINT64 ? wire::zigzag((int64_t)bits) : bits;
+    }
+
+    memcpy(&bits, from, sizeof(uint32_t));
+
+    if (kind == _UINT32) {
+        return bits;
+    }
+
+    return kind == _SINT32 ? wire::zigzag((int32_t)bits) : (uint64_t)(int64_t)(int32_t)bits;
+}
+
+/**
+ * Writes a number, a `bool` or an enum.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ * - `p`: the start of what is written; null after an error, which changes nothing.
+ * - `tag`: the field's tag.
+ * - `kind`: its kind.
+ * - `set`: whether the field is there; false writes nothing.
+ * - `from`: the number.
+ *
+ * Returns:
+ * - `char *`: the new start; null after an error.
+ *
+ * Cost:
+ * Two tests, one for room, and two varints, or one and a copy of 4 or 8 bytes.
+ */
+[[gnu::always_inline]] inline char *_write_number(_Encoder *e, char *p, uint32_t tag, uint8_t kind, bool set,
+                                                  const void *from) {
+    if (p == nullptr || !set) {
+        return p;
+    }
+
+    if (LAYOUTS[kind].wire == VARINT) {
+        [[inline]] uint64_t value = _to_varint(kind, from);
+
+        return _put_tagged(e, p, tag, value);
+    }
+
+    size_t size = LAYOUTS[kind].size;
+    size_t tag_size = _size_of(tag);
+    p = _room(e, p, size + tag_size);
+
+    if (__builtin_expect(p == nullptr, 0)) {
+        return nullptr;
+    }
+
+    memcpy(p - size, from, size);
+
+    return _put_varint(p - size, tag, tag_size);
+}
+
+/**
+ * Writes a number without presence, which is left out when its bits are 0. So -0.0 is written.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ * - `p`: the start of what is written; null after an error, which changes nothing.
+ * - `tag`: the field's tag.
+ * - `kind`: its kind.
+ * - `from`: the number.
+ *
+ * Returns:
+ * - `char *`: the new start; null after an error.
+ *
+ * Cost:
+ * A load and what `_write_number` costs.
+ */
+[[gnu::always_inline]] inline char *_write_plain(_Encoder *e, char *p, uint32_t tag, uint8_t kind, const void *from) {
+    uint64_t bits = 0;
+    memcpy(&bits, from, LAYOUTS[kind].size);
+
+    return _write_number(e, p, tag, kind, bits != 0, from);
+}
+
+/**
+ * Whether a text lies outside the builder's memory, for the asserts: the encoder moves that memory and writes there.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ * - `text`: the text.
+ *
+ * Returns:
+ * - `bool`: whether it does.
+ *
+ * Cost:
+ * Two loads, a subtract and two compares.
+ */
+inline bool _is_outside(const _Encoder *e, Str text) {
+    // A text before the builder's memory wraps to a distance past the capacity.
+    return text.len == 0 || (uintptr_t)text.data - (uintptr_t)e.out.as_str().data >= e.out.capacity();
+}
+
+/**
+ * Writes a `string` or `bytes` field.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ * - `p`: the start of what is written; null after an error, which changes nothing.
+ * - `tag`: the field's tag.
+ * - `kind`: `_STRING`, which must be UTF-8, or `_BYTES`.
+ * - `set`: whether the field is there; false writes nothing.
+ * - `from`: its `Str`.
+ *
+ * Returns:
+ * - `char *`: the new start; null after an error.
+ *
+ * Cost:
+ * O(n) in the text: a `memcpy`, and for a `_STRING` a `utf8::is_valid`; a test for room and two varints.
+ */
+[[gnu::always_inline]] inline char *_write_text(_Encoder *e, char *p, uint32_t tag, uint8_t kind, bool set,
+                                                const void *from) {
+    if (p == nullptr || !set) {
+        return p;
+    }
+
+    Str text;
+    memcpy(&text, from, sizeof(text));
+    assert(_is_outside(e, text) && "the message holds a text in the memory of the builder that it is written to");
+    [[inline]] bool valid = kind != _STRING || utf8::is_valid(text);
+
+    if (__builtin_expect(!valid, 0)) {
+        return _refuse(e, error::INVALID_ENCODING);
+    }
+
+    size_t size = _size_of(text.len);
+    size_t tag_size = _size_of(tag);
+    p = _room(e, p, text.len + size + tag_size);
+
+    if (__builtin_expect(p == nullptr, 0)) {
+        return nullptr;
+    }
+
+    if (text.len != 0) {    // an empty Str's data may be null, which memcpy does not take
+        p -= text.len;
+        memcpy(p, text.data, text.len);
+    }
+
+    return _put_varint(_put_varint(p, text.len, size), tag, tag_size);
+}
+
+/**
+ * Writes the unknown fields of a message as they were received.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ * - `p`: the start of what is written.
+ * - `message`: the message's struct.
+ *
+ * Returns:
+ * - `char *`: the new start; null after an error.
+ *
+ * Cost:
+ * O(n) in their bytes: a test for room and a `memcpy` for each view. Out of line, as most messages have none.
+ */
+[[gnu::noinline]] char *_write_unknown(_Encoder *e, char *p, const void *message) {
+    Slice<Str> views = ((const _Head *)message)._unknown;
+
+    for (size_t i = views.len; i-- > 0;) {
+        Str view = views[i];
+        assert(_is_outside(e, view) && "the message holds a field in the memory of the builder that it is written to");
+        p = _room(e, p, view.len);
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+
+        p -= view.len;
+
+        if (view.len != 0) {
+            memcpy(p, view.data, view.len);
+        }
+    }
+
+    return p;
+}
+
+/**
+ * Writes the body of a message. The unknown fields are written first, so that they stand behind the known ones. Every
+ * message is written through here, the outermost too.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ * - `p`: the body's end.
+ * - `table`: the message's table.
+ * - `write`: its writing function; null to walk its rows.
+ * - `message`: its struct.
+ *
+ * Returns:
+ * - `char *`: the body's start; null after an error.
+ *
+ * Cost:
+ * What writing the fields costs, three tests and two stores.
+ */
+[[gnu::always_inline]] inline char *_body(_Encoder *e, char *p, const _Table *table, _Write write,
+                                          const void *message) {
+    if (__builtin_expect(e.depth == 0, 0)) {
+        return _refuse(e, error::TOO_DEEP);
+    }
+
+    if (table.required && !_is_complete(table, message)) {
+        return _refuse(e, error::MISSING_KEY);
+    }
+
+    if (__builtin_expect(((const _Head *)message)._unknown.len != 0, 0)) {
+        p = _write_unknown(e, p, message);
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    e.depth--;
+    p = write != nullptr ? write(e, p, message) : _write_rows(e, p, table, message);
+    e.depth++;
+
+    return p;
+}
+
+/**
+ * Writes a message field that is not repeated.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ * - `p`: the start of what is written; null after an error, which changes nothing.
+ * - `tag`: the field's tag.
+ * - `table`: the message's table.
+ * - `write`: its writing function; null to walk its rows.
+ * - `message`: its struct; null writes nothing.
+ *
+ * Returns:
+ * - `char *`: the new start; null after an error.
+ *
+ * Cost:
+ * What writing its fields costs, a test for room and two varints.
+ */
+[[gnu::always_inline]] inline char *_write_message(_Encoder *e, char *p, uint32_t tag, const _Table *table,
+                                                   _Write write, const void *message) {
+    if (p == nullptr || message == nullptr) {
+        return p;
+    }
+
+    size_t behind = (size_t)(e.high - p);    // a distance, since the memory may move
+    p = _body(e, p, table, write, message);
+
+    if (p == nullptr) {
+        return nullptr;
+    }
+
+    return _put_tagged(e, p, tag, (size_t)(e.high - p) - behind);
+}
+
+/**
+ * Writes a repeated message, or a map.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ * - `p`: the start of what is written; null after an error, which changes nothing.
+ * - `tag`: the field's tag.
+ * - `table`: the message's table.
+ * - `write`: its writing function; null to walk its rows.
+ * - `from`: the field's `Slice`.
+ *
+ * Returns:
+ * - `char *`: the new start; null after an error.
+ *
+ * Cost:
+ * O(n) in the messages: what `_write_message` costs for each.
+ */
+[[gnu::always_inline]] inline char *_write_messages(_Encoder *e, char *p, uint32_t tag, const _Table *table,
+                                                    _Write write, const void *from) {
+    _Array a;
+    memcpy(&a, from, sizeof(a));
+
+    for (size_t i = a.len; i-- > 0 && p != nullptr;) {
+        p = _write_message(e, p, tag, table, write, a.data + i * table.size);
+    }
+
+    return p;
+}
+
+/**
+ * Writes a group.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ * - `p`: the start of what is written; null after an error, which changes nothing.
+ * - `f`: the field's row.
+ * - `message`: the group's struct; null writes nothing.
+ *
+ * Returns:
+ * - `char *`: the new start; null after an error.
+ *
+ * Cost:
+ * A call, what writing its fields by the rows costs, and two tags.
+ */
+[[gnu::noinline]] char *_write_group(_Encoder *e, char *p, const _Field *f, const void *message) {
+    if (p == nullptr || message == nullptr) {
+        return p;
+    }
+
+    size_t tag_size = _size_of(f.tag);    // of the end's tag too, as they differ in the wire type alone
+    p = _room(e, p, tag_size);
+
+    if (p == nullptr) {
+        return nullptr;
+    }
+
+    p = _body(e, _put_varint(p, (f.tag & ~WIRE_BITS) | EGROUP, tag_size), f.sub, nullptr, message);
+    p = p != nullptr ? _room(e, p, tag_size) : nullptr;
+
+    return p != nullptr ? _put_varint(p, f.tag, tag_size) : nullptr;
+}
+
+/**
+ * Writes the numbers of a packed run of `int32`, `uint32` or enums without a test for room, which there is.
+ *
+ * Parameters:
+ * - `p`: the run's end.
+ * - `is_signed`: whether a number of 32 bits is negative when its top bit is set.
+ * - `a`: the numbers.
+ *
+ * Returns:
+ * - `char *`: the run's start.
+ *
+ * Cost:
+ * O(n) in the numbers: one or two compares and stores for a number below 16,384, else a `wire::write_varint`.
+ */
+static inline char *write_words(char *p, bool is_signed, const _Array *a) {
+    const char *from = a.data + a.len * sizeof(uint32_t);
+
+    while (from != a.data) {
+        uint32_t bits;
+        from -= sizeof(bits);
+        memcpy(&bits, from, sizeof(bits));
+        uint64_t value = is_signed ? (uint64_t)(int64_t)(int32_t)bits : bits;
+        size_t size = value < 0x80 ? 1 : value < 0x4000 ? 2 : wire::varint_size(value);    // 0x4000: 14 bits
+        p = _put_varint(p, value, size);
+    }
+
+    return p;
+}
+
+/**
+ * Writes a packed run of numbers.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ * - `p`: the start of what is written.
+ * - `f`: the field's row.
+ * - `a`: the numbers, of which there is at least one.
+ *
+ * Returns:
+ * - `char *`: the new start; null after an error.
+ *
+ * Cost:
+ * O(n) in the numbers: a varint for each, or a copy of numbers of 4 or 8 bytes. Varints of 32 bits are tested for room
+ * once, for the longest form of them all, which was 10 to 17% faster than a test for each.
+ */
+static char *write_packed(_Encoder *e, char *p, const _Field *f, const _Array *a) {
+    uint8_t kind = f.kind & ~_REPEATED;
+    size_t size = LAYOUTS[kind].size;
+    size_t behind = (size_t)(e.high - p);
+
+    if (LAYOUTS[kind].wire != VARINT) {
+        p = _room(e, p, a.len * size);
+
+        if (p != nullptr) {
+            p -= a.len * size;
+            memcpy(p, a.data, a.len * size);
+        }
+    } else if (size == sizeof(uint32_t) && kind != _SINT32 && (size_t)(p - e.low) / wire::MAX_VARINT >= a.len) {
+        p = write_words(p, kind != _UINT32, a);
+    } else {
+        for (size_t i = a.len; i-- > 0 && p != nullptr;) {
+            uint64_t value = _to_varint(kind, a.data + i * size);
+            size_t bytes = _size_of(value);
+            p = _room(e, p, bytes);
+            p = p != nullptr ? _put_varint(p, value, bytes) : nullptr;
+        }
+    }
+
+    return p != nullptr ? _put_tagged(e, p, f.tag, (size_t)(e.high - p) - behind) : nullptr;
+}
+
+/**
+ * Writes a repeated field of numbers, enums, texts or groups.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ * - `p`: the start of what is written; null after an error, which changes nothing.
+ * - `f`: the field's row, whose tag says whether numbers are packed.
+ * - `message`: the struct of the message that holds the field.
+ *
+ * Returns:
+ * - `char *`: the new start; null after an error.
+ *
+ * Cost:
+ * O(n) in the elements; a call and a few tests.
+ */
+[[gnu::noinline]] char *_write_repeated(_Encoder *e, char *p, const _Field *f, const void *message) {
+    _Array a;
+    memcpy(&a, (const char *)message + f.offset, sizeof(a));
+
+    if (p == nullptr || a.len == 0) {
+        return p;
+    }
+
+    uint8_t kind = f.kind & ~_REPEATED;
+    WireType wire = LAYOUTS[kind].wire;
+
+    if (wire != LEN && (f.tag & WIRE_BITS) == LEN) {
+        return write_packed(e, p, f, &a);
+    }
+
+    size_t size = kind == _GROUP ? ((const _Table *)f.sub).size : LAYOUTS[kind].size;
+
+    for (size_t i = a.len; i-- > 0 && p != nullptr;) {
+        const char *from = a.data + i * size;
+
+        if (kind == _GROUP) {
+            p = _write_group(e, p, f, from);
+        } else if (wire == LEN) {
+            p = _write_text(e, p, f.tag, kind, true, from);
+        } else {
+            p = _write_number(e, p, f.tag, kind, true, from);
+        }
+    }
+
+    return p;
+}
+
+/**
+ * Writes one field that is not repeated, by its row.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ * - `p`: the start of what is written.
+ * - `f`: the field's row; a field with presence is there.
+ * - `from`: the field in the struct.
+ *
+ * Returns:
+ * - `char *`: the new start; null after an error.
+ *
+ * Cost:
+ * A jump by the kind, and what writing the value costs.
+ */
+[[gnu::always_inline]] static inline char *write_by_row(_Encoder *e, char *p, const _Field *f, const char *from) {
+    switch (f.kind) {
+    case _MESSAGE:
+    case _GROUP: {
+        const void *message;
+        memcpy(&message, from, sizeof(message));
+
+        return f.kind == _GROUP ? _write_group(e, p, f, message)
+                               : _write_message(e, p, f.tag, f.sub, nullptr, message);
+    }
+    case _STRING:
+    case _BYTES: {
+        Str text;
+        memcpy(&text, from, sizeof(text));
+
+        return _write_text(e, p, f.tag, f.kind, f.presence != 0 || text.len != 0, from);
+    }
+    case _DOUBLE:
+    case _FIXED64:
+    case _SFIXED64:
+        return f.presence != 0 ? _write_number(e, p, f.tag, _DOUBLE, true, from)
+                               : _write_plain(e, p, f.tag, _DOUBLE, from);
+    case _FLOAT:
+    case _FIXED32:
+    case _SFIXED32:
+        return f.presence != 0 ? _write_number(e, p, f.tag, _FLOAT, true, from)
+                               : _write_plain(e, p, f.tag, _FLOAT, from);
+    default: {
+        uint64_t value = _to_varint(f.kind, from);
+
+        return f.presence != 0 || value != 0 ? _put_tagged(e, p, f.tag, value) : p;
+    }
+    }
+}
+
+/**
+ * Writes the known fields of a message by its rows, the last first.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ * - `p`: the start of what is written.
+ * - `table`: the message's table.
+ * - `message`: its struct.
+ *
+ * Returns:
+ * - `char *`: the new start; null after an error.
+ *
+ * Cost:
+ * For each row a test whether the field is there, a jump by its kind, and the value.
+ */
+[[gnu::noinline]] char *_write_rows(_Encoder *e, char *p, const _Table *table, const char *message) {
+    for (size_t i = table.count; i-- > 0 && p != nullptr;) {
+        const _Field *f = &table.fields[i];
+        const char *from = message + f.offset;
+
+        if (f.kind == (_MESSAGE | _REPEATED)) {
+            p = _write_messages(e, p, f.tag, f.sub, nullptr, from);
+        } else if (f.kind > _REPEATED) {
+            p = _write_repeated(e, p, f, message);
+        } else if (f.presence == 0 || _is_set(message, f)) {
+            p = write_by_row(e, p, f, from);
+        }
+    }
+
+    return p;
+}
+
+/**
+ * Writes the known fields of a message by its rows: the whole of `_X_write` in a module on the table path.
+ *
+ * Parameters:
+ * - `e`: the encoder.
+ * - `p`: the start of what is written.
+ * - `table`: the message's table.
+ * - `from`: its struct.
+ *
+ * Returns:
+ * - `char *`: the new start; null after an error.
+ *
+ * Cost:
+ * What `_write_rows` costs.
+ */
+char *_write_table(_Encoder *e, char *p, const _Table *table, const void *from) {
+    return _write_rows(e, p, table, from);
+}
+
+/**
+ * Encodes a message, and appends it to a builder: the whole of a generated `encode`. It writes into the builder's free
+ * room from the far end down, so that the length of each message in it is known when it is written, and moves the
+ * result to the text's end at last.
+ *
+ * Parameters:
+ * - `table`: the message's table.
+ * - `message`: its struct, which holds no view of the builder's memory; debug builds assert it.
+ * - `out`: the builder. After an error it has failed with it, and holds the text that it held.
+ * - `write`: the message's writing function; null, its default, to walk its rows.
+ *
+ * Returns:
+ * - `Error`: the builder's own when it had failed before; `OUT_OF_MEMORY` when it cannot grow, `INVALID_ENCODING` for
+ *   a string that is not UTF-8, `TOO_DEEP` past `protobuf::MAX_DEPTH` levels, `MISSING_KEY` without a required field,
+ *   `OUT_OF_RANGE` for 2 GiB or more.
+ *
+ * Cost:
+ * O(n) in the bytes written, which are written once and moved once, and moved again when the builder grows.
+ */
+Error _encode(const _Table *table, const void *message, Builder *out, _Write write = nullptr) {
+    if (out.error().failed()) {
+        return out.error();
+    }
+
+    size_t room = out.capacity() - out.len();
+    char empty[1];    // where to end without any room, as a null pointer takes no offset
+    char *low = room != 0 ? out.spare(room) : empty;
+    _Encoder e = { out, low, low + room, MAX_DEPTH + 1, 0 };    // + 1: the outermost message takes one
+    char *p = _body(&e, e.high, table, write, message);
+    size_t len = p != nullptr ? (size_t)(e.high - p) : 0;
+
+    if (p == nullptr || len > INT32_MAX) {    // the format's own limit
+        out.fail(error::from_std(p == nullptr ? e.code : error::OUT_OF_RANGE));
+
+        return out.error();
+    }
+
+    if (len != 0) {
+        memmove(e.low, p, len);
+        out.commit(len);
+    }
+
+    return (Error){};
+}

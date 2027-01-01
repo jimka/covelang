@@ -1,0 +1,69 @@
+// What only proto2 has: required fields, defaults, closed enums and groups. Its module is on the table path.
+syntax = "proto2";
+
+import "shop.proto";
+
+// Numbers that follow each other.
+enum Level {
+  LOW = 1;
+  MIDDLE = 2;
+  HIGH = 3;
+}
+
+// Numbers below 0, and with gaps.
+enum Code {
+  NONE = 0;
+  BELOW = -2;
+  CLOSE = -1;
+  TEN = 10;
+  FAR = 1000;
+}
+
+message Old {
+  required int32 id = 1;
+  optional string name = 2 [default = "none"];
+  optional int32 answer = 3 [default = 41];
+  optional Level level = 4 [default = MIDDLE];
+  optional Code code = 5;
+  repeated Level levels = 6;
+  repeated Code codes = 7 [packed = true];
+
+  oneof choice {
+    Level level_choice = 8;
+    int32 number_choice = 9;
+    Part part_choice = 10;
+    group Crate = 11 {
+      optional int32 weight = 1;
+    }
+  }
+
+  map<string, Code> code_of = 12;
+  optional group Box = 13 {
+    required int32 width = 1;
+    optional Part lid = 2;
+  }
+  repeated group Shelf = 14 {
+    optional string title = 1;
+    repeated int32 sizes = 2;
+  }
+  required Part part = 15;
+  repeated Part parts = 16;
+  map<int32, Part> part_of = 17;
+  optional Line line = 18;
+  repeated Line lines = 19;
+  optional bytes raw = 20;
+  repeated string words = 21;
+  optional Old inner = 22;
+  map<int32, Old> old_of = 23;
+  extensions 100 to 199;
+}
+
+message Part {
+  required string title = 1;
+  optional Screw screw = 2;
+  repeated Screw screws = 3;
+}
+
+message Screw {
+  required int32 size = 1;
+}

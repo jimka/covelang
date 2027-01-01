@@ -1,0 +1,1030 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// Generated code for old.proto, on the table path. Each message also has the functions that the direct
+// path would give it, _X_direct_read and _X_direct_write, which only the tests call. It is not edited by hand.
+/** The messages of old.proto. */
+import std::protobuf::message;
+import protobuf::shop;
+import std::libc::stddef { offsetof };
+import std::types { int32_t, int64_t, size_t, uint32_t, uint64_t };
+
+enum Level : int32_t {
+    LOW = 1,
+    MIDDLE = 2,
+    HIGH = 3,
+}
+
+static const int32_t _Level_numbers[] = { 1, 2, 3 };
+const message::_Values _Level_values = { _Level_numbers, 3, 3 };
+
+enum Code : int32_t {
+    NONE = 0,
+    BELOW = -2,
+    CLOSE = -1,
+    TEN = 10,
+    FAR = 1000,
+}
+
+static const int32_t _Code_numbers[] = { -2, -1, 0, 10, 1000 };
+const message::_Values _Code_values = { _Code_numbers, 5, 3 };
+
+enum Old_ChoiceCase : uint32_t {
+    Old_CHOICE_NOT_SET = 0,
+    Old_LEVEL_CHOICE_CASE = 8,
+    Old_NUMBER_CHOICE_CASE = 9,
+    Old_PART_CHOICE_CASE = 10,
+    Old_CRATE_CASE = 11,
+}
+
+struct Old {
+    message::Slice<message::Str> _unknown;    // the fields this schema does not have
+    uint32_t _has[1];                         // which fields are set
+    int32_t _id;                              // field 1
+    message::Str _name;                       // field 2
+    int32_t _answer;                          // field 3
+    Level _level;                             // field 4
+    Code _code;                               // field 5
+    message::Slice<Level> levels;             // field 6
+    message::Slice<Code> codes;               // field 7
+    Old_ChoiceCase _choice;
+
+    union {
+        Level _level_choice;       // field 8
+        int32_t _number_choice;    // field 9
+        Part *_part_choice;        // field 10
+        Old_Crate *_crate;         // field 11
+    };
+
+    message::Slice<Old_CodeOfEntry> code_of;    // field 12
+    Old_Box *box;                               // field 13
+    message::Slice<Old_Shelf> shelf;            // field 14
+    Part *part;                                 // field 15
+    message::Slice<Part> parts;                 // field 16
+    message::Slice<Old_PartOfEntry> part_of;    // field 17
+    shop::Line *line;                           // field 18
+    message::Slice<shop::Line> lines;           // field 19
+    message::Str _raw;                          // field 20
+    message::Slice<message::Str> words;         // field 21
+    Old *inner;                                 // field 22
+    message::Slice<Old_OldOfEntry> old_of;      // field 23
+}
+
+struct Old_Crate {
+    message::Slice<message::Str> _unknown;    // the fields this schema does not have
+    uint32_t _has[1];                         // which fields are set
+    int32_t _weight;                          // field 1
+}
+
+typedef message::Entry<message::Str, Code> Old_CodeOfEntry;
+
+struct Old_Box {
+    message::Slice<message::Str> _unknown;    // the fields this schema does not have
+    uint32_t _has[1];                         // which fields are set
+    int32_t _width;                           // field 1
+    Part *lid;                                // field 2
+}
+
+struct Old_Shelf {
+    message::Slice<message::Str> _unknown;    // the fields this schema does not have
+    uint32_t _has[1];                         // which fields are set
+    message::Str _title;                      // field 1
+    message::Slice<int32_t> sizes;            // field 2
+}
+
+typedef message::Entry<int32_t, Part *> Old_PartOfEntry;
+
+typedef message::Entry<int32_t, Old *> Old_OldOfEntry;
+
+struct Part {
+    message::Slice<message::Str> _unknown;    // the fields this schema does not have
+    uint32_t _has[1];                         // which fields are set
+    message::Str _title;                      // field 1
+    Screw *screw;                             // field 2
+    message::Slice<Screw> screws;             // field 3
+}
+
+struct Screw {
+    message::Slice<message::Str> _unknown;    // the fields this schema does not have
+    uint32_t _has[1];                         // which fields are set
+    int32_t _size;                            // field 1
+}
+
+static const message::_Field _Old_fields[] = {
+    { 1 << 3 | 0, offsetof(Old, _id), 1, message::_INT32, message::_REQUIRED, nullptr },
+    { 2 << 3 | 2, offsetof(Old, _name), 2, message::_BYTES, 0, nullptr },
+    { 3 << 3 | 0, offsetof(Old, _answer), 3, message::_INT32, 0, nullptr },
+    { 4 << 3 | 0, offsetof(Old, _level), 4, message::_CLOSED_ENUM, 0, &_Level_values },
+    { 5 << 3 | 0, offsetof(Old, _code), 5, message::_CLOSED_ENUM, 0, &_Code_values },
+    { 6 << 3 | 0, offsetof(Old, levels), 0, message::_CLOSED_ENUM | message::_REPEATED, 0, &_Level_values },
+    { 7 << 3 | 2, offsetof(Old, codes), 0, message::_CLOSED_ENUM | message::_REPEATED, 0, &_Code_values },
+    { 8 << 3 | 0, offsetof(Old, _level_choice), message::_ONEOF | offsetof(Old, _choice), message::_CLOSED_ENUM, 0,
+      &_Level_values },
+    { 9 << 3 | 0, offsetof(Old, _number_choice), message::_ONEOF | offsetof(Old, _choice), message::_INT32, 0,
+      nullptr },
+    { 10 << 3 | 2, offsetof(Old, _part_choice), message::_ONEOF | offsetof(Old, _choice), message::_MESSAGE, 0,
+      &_Part_table },
+    { 11 << 3 | 3, offsetof(Old, _crate), message::_ONEOF | offsetof(Old, _choice), message::_GROUP, 0,
+      &_Old_Crate_table },
+    { 12 << 3 | 2, offsetof(Old, code_of), 0, message::_MESSAGE | message::_REPEATED, message::_MAP,
+      &_Old_CodeOfEntry_table },
+    { 13 << 3 | 3, offsetof(Old, box), 0, message::_GROUP, 0, &_Old_Box_table },
+    { 14 << 3 | 3, offsetof(Old, shelf), 0, message::_GROUP | message::_REPEATED, 0, &_Old_Shelf_table },
+    { 15 << 3 | 2, offsetof(Old, part), 0, message::_MESSAGE, message::_REQUIRED, &_Part_table },
+    { 16 << 3 | 2, offsetof(Old, parts), 0, message::_MESSAGE | message::_REPEATED, 0, &_Part_table },
+    { 17 << 3 | 2, offsetof(Old, part_of), 0, message::_MESSAGE | message::_REPEATED, message::_MAP,
+      &_Old_PartOfEntry_table },
+    { 18 << 3 | 2, offsetof(Old, line), 0, message::_MESSAGE, 0, &shop::_Line_table },
+    { 19 << 3 | 2, offsetof(Old, lines), 0, message::_MESSAGE | message::_REPEATED, 0, &shop::_Line_table },
+    { 20 << 3 | 2, offsetof(Old, _raw), 6, message::_BYTES, 0, nullptr },
+    { 21 << 3 | 2, offsetof(Old, words), 0, message::_BYTES | message::_REPEATED, 0, nullptr },
+    { 22 << 3 | 2, offsetof(Old, inner), 0, message::_MESSAGE, 0, &_Old_table },
+    { 23 << 3 | 2, offsetof(Old, old_of), 0, message::_MESSAGE | message::_REPEATED, message::_MAP,
+      &_Old_OldOfEntry_table },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Old_table = { _Old_fields, 23, 23, sizeof(Old), true };
+
+const char *_Old_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    return message::_read_table(d, &_Old_table, to, p, end);
+}
+
+char *_Old_write(message::_Encoder *e, char *p, const void *from) {
+    return message::_write_table(e, p, &_Old_table, from);
+}
+
+const char *_Old_direct_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Old *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m._id);
+            m._has[0] |= (uint32_t)1 << 0;
+            break;
+        case 2 << 3 | 2:
+            p = message::_read_text(d, message::_BYTES, p, end, &m._name);
+            m._has[0] |= (uint32_t)1 << 1;
+            break;
+        case 3 << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m._answer);
+            m._has[0] |= (uint32_t)1 << 2;
+            break;
+        case 4 << 3 | 0: {
+            bool named;
+            p, named = message::_read_closed(d, &_Level_values, m, at, p, end, &m._level);
+
+            if (named) {
+                m._has[0] |= (uint32_t)1 << 3;
+            }
+
+            break;
+        }
+        case 5 << 3 | 0: {
+            bool named;
+            p, named = message::_read_closed(d, &_Code_values, m, at, p, end, &m._code);
+
+            if (named) {
+                m._has[0] |= (uint32_t)1 << 4;
+            }
+
+            break;
+        }
+        case 6 << 3 | 0:
+            p = message::_read_repeated(d, &_Old_fields[5], m, p, end);
+            break;
+        case 7 << 3 | 2:
+            p = message::_read_repeated(d, &_Old_fields[6], m, p, end);
+            break;
+        case 8 << 3 | 0: {
+            bool named;
+            p, named = message::_read_closed(d, &_Level_values, m, at, p, end, &m._level_choice);
+
+            if (named) {
+                m._choice = Old_LEVEL_CHOICE_CASE;
+            }
+
+            break;
+        }
+        case 9 << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m._number_choice);
+            m._choice = Old_NUMBER_CHOICE_CASE;
+            break;
+        case 10 << 3 | 2:
+            m._part_choice = m._choice == Old_PART_CHOICE_CASE ? m._part_choice : nullptr;
+            p = message::_read_message(d, &_Part_table, _Part_direct_read, at, p, end, &m._part_choice);
+            m._choice = Old_PART_CHOICE_CASE;
+            break;
+        case 15 << 3 | 2:
+            p = message::_read_message(d, &_Part_table, _Part_direct_read, at, p, end, &m.part);
+            break;
+        case 16 << 3 | 2:
+            p = message::_read_messages(d, &_Part_table, _Part_direct_read, tag, at, p, end, &m.parts);
+            break;
+        case 17 << 3 | 2:
+            p = message::_read_messages(d, &_Old_PartOfEntry_table, _Old_PartOfEntry_direct_read, tag, at, p, end,
+                                        &m.part_of);
+
+            break;
+        case 18 << 3 | 2:
+            p = message::_read_message(d, &shop::_Line_table, shop::_Line_read, at, p, end, &m.line);
+            break;
+        case 19 << 3 | 2:
+            p = message::_read_messages(d, &shop::_Line_table, shop::_Line_read, tag, at, p, end, &m.lines);
+            break;
+        case 20 << 3 | 2:
+            p = message::_read_text(d, message::_BYTES, p, end, &m._raw);
+            m._has[0] |= (uint32_t)1 << 5;
+            break;
+        case 21 << 3 | 2:
+            p = message::_read_repeated(d, &_Old_fields[20], m, p, end);
+            break;
+        case 22 << 3 | 2:
+            p = message::_read_message(d, &_Old_table, _Old_direct_read, at, p, end, &m.inner);
+            break;
+        case 23 << 3 | 2:
+            p = message::_read_messages(d, &_Old_OldOfEntry_table, _Old_OldOfEntry_direct_read, tag, at, p, end,
+                                        &m.old_of);
+
+            break;
+        default:
+            p = message::_read_other(d, &_Old_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Old_direct_write(message::_Encoder *e, char *p, const void *from) {
+    const Old *m = from;
+    p = message::_write_messages(e, p, 23 << 3 | 2, &_Old_OldOfEntry_table, _Old_OldOfEntry_direct_write, &m.old_of);
+    p = message::_write_message(e, p, 22 << 3 | 2, &_Old_table, _Old_direct_write, m.inner);
+    p = message::_write_repeated(e, p, &_Old_fields[20], m);
+    p = message::_write_text(e, p, 20 << 3 | 2, message::_BYTES, m.has_raw(), &m._raw);
+    p = message::_write_messages(e, p, 19 << 3 | 2, &shop::_Line_table, shop::_Line_write, &m.lines);
+    p = message::_write_message(e, p, 18 << 3 | 2, &shop::_Line_table, shop::_Line_write, m.line);
+    p = message::_write_messages(e, p, 17 << 3 | 2, &_Old_PartOfEntry_table, _Old_PartOfEntry_direct_write, &m.part_of);
+    p = message::_write_messages(e, p, 16 << 3 | 2, &_Part_table, _Part_direct_write, &m.parts);
+    p = message::_write_message(e, p, 15 << 3 | 2, &_Part_table, _Part_direct_write, m.part);
+    p = message::_write_repeated(e, p, &_Old_fields[13], m);
+    p = message::_write_group(e, p, &_Old_fields[12], m.box);
+    p = message::_write_messages(e, p, 12 << 3 | 2, &_Old_CodeOfEntry_table, _Old_CodeOfEntry_direct_write, &m.code_of);
+    const Old_Crate *crate = m._choice == Old_CRATE_CASE ? m._crate : nullptr;
+    p = message::_write_group(e, p, &_Old_fields[10], crate);
+    const Part *part_choice = m._choice == Old_PART_CHOICE_CASE ? m._part_choice : nullptr;
+    p = message::_write_message(e, p, 10 << 3 | 2, &_Part_table, _Part_direct_write, part_choice);
+
+    p = message::_write_number(e, p, 9 << 3 | 0, message::_INT32, m._choice == Old_NUMBER_CHOICE_CASE,
+                               &m._number_choice);
+
+    p = message::_write_number(e, p, 8 << 3 | 0, message::_CLOSED_ENUM, m._choice == Old_LEVEL_CHOICE_CASE,
+                               &m._level_choice);
+
+    p = message::_write_repeated(e, p, &_Old_fields[6], m);
+    p = message::_write_repeated(e, p, &_Old_fields[5], m);
+    p = message::_write_number(e, p, 5 << 3 | 0, message::_CLOSED_ENUM, m.has_code(), &m._code);
+    p = message::_write_number(e, p, 4 << 3 | 0, message::_CLOSED_ENUM, m.has_level(), &m._level);
+    p = message::_write_number(e, p, 3 << 3 | 0, message::_INT32, m.has_answer(), &m._answer);
+    p = message::_write_text(e, p, 2 << 3 | 2, message::_BYTES, m.has_name(), &m._name);
+    p = message::_write_number(e, p, 1 << 3 | 0, message::_INT32, m.has_id(), &m._id);
+
+    return p;
+}
+
+impl Old {
+    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {
+        void *made, message::Error e, size_t at = message::_decode(&_Old_table, bytes, arena, copy, _Old_read);
+
+        return made, e, at;
+    }
+
+    message::Error encode(message::Builder *out) const {
+        return message::_encode(&_Old_table, self, out, _Old_write);
+    }
+
+    inline bool has_id() const {
+        return (self._has[0] >> 0 & 1) != 0;
+    }
+
+    inline int32_t id() const {
+        return self.has_id() ? self._id : 0;
+    }
+
+    inline void set_id(int32_t value) {
+        self._id = value;
+        self._has[0] |= (uint32_t)1 << 0;
+    }
+
+    inline void clear_id() {
+        self._has[0] &= ~((uint32_t)1 << 0);
+    }
+
+    inline bool has_name() const {
+        return (self._has[0] >> 1 & 1) != 0;
+    }
+
+    inline message::Str name() const {
+        return self.has_name() ? self._name : "none";
+    }
+
+    inline void set_name(message::Str value) {
+        self._name = value;
+        self._has[0] |= (uint32_t)1 << 1;
+    }
+
+    inline void clear_name() {
+        self._has[0] &= ~((uint32_t)1 << 1);
+    }
+
+    inline bool has_answer() const {
+        return (self._has[0] >> 2 & 1) != 0;
+    }
+
+    inline int32_t answer() const {
+        return self.has_answer() ? self._answer : 41;
+    }
+
+    inline void set_answer(int32_t value) {
+        self._answer = value;
+        self._has[0] |= (uint32_t)1 << 2;
+    }
+
+    inline void clear_answer() {
+        self._has[0] &= ~((uint32_t)1 << 2);
+    }
+
+    inline bool has_level() const {
+        return (self._has[0] >> 3 & 1) != 0;
+    }
+
+    inline Level level() const {
+        return self.has_level() ? self._level : MIDDLE;
+    }
+
+    inline void set_level(Level value) {
+        self._level = value;
+        self._has[0] |= (uint32_t)1 << 3;
+    }
+
+    inline void clear_level() {
+        self._has[0] &= ~((uint32_t)1 << 3);
+    }
+
+    inline bool has_code() const {
+        return (self._has[0] >> 4 & 1) != 0;
+    }
+
+    inline Code code() const {
+        return self.has_code() ? self._code : NONE;
+    }
+
+    inline void set_code(Code value) {
+        self._code = value;
+        self._has[0] |= (uint32_t)1 << 4;
+    }
+
+    inline void clear_code() {
+        self._has[0] &= ~((uint32_t)1 << 4);
+    }
+
+    inline Old_ChoiceCase choice() const {
+        return self._choice;
+    }
+
+    inline void clear_choice() {
+        self._choice = Old_CHOICE_NOT_SET;
+    }
+
+    inline Level level_choice() const {
+        return self._choice == Old_LEVEL_CHOICE_CASE ? self._level_choice : LOW;
+    }
+
+    inline void set_level_choice(Level value) {
+        self._level_choice = value;
+        self._choice = Old_LEVEL_CHOICE_CASE;
+    }
+
+    inline int32_t number_choice() const {
+        return self._choice == Old_NUMBER_CHOICE_CASE ? self._number_choice : 0;
+    }
+
+    inline void set_number_choice(int32_t value) {
+        self._number_choice = value;
+        self._choice = Old_NUMBER_CHOICE_CASE;
+    }
+
+    inline Part *part_choice() const {
+        return self._choice == Old_PART_CHOICE_CASE ? self._part_choice : nullptr;
+    }
+
+    inline void set_part_choice(Part *value) {
+        self._part_choice = value;
+        self._choice = Old_PART_CHOICE_CASE;
+    }
+
+    inline Old_Crate *crate() const {
+        return self._choice == Old_CRATE_CASE ? self._crate : nullptr;
+    }
+
+    inline void set_crate(Old_Crate *value) {
+        self._crate = value;
+        self._choice = Old_CRATE_CASE;
+    }
+
+    inline bool has_raw() const {
+        return (self._has[0] >> 5 & 1) != 0;
+    }
+
+    inline message::Str raw() const {
+        return self.has_raw() ? self._raw : "";
+    }
+
+    inline void set_raw(message::Str value) {
+        self._raw = value;
+        self._has[0] |= (uint32_t)1 << 5;
+    }
+
+    inline void clear_raw() {
+        self._has[0] &= ~((uint32_t)1 << 5);
+    }
+}
+
+static const message::_Field _Old_Crate_fields[] = {
+    { 1 << 3 | 0, offsetof(Old_Crate, _weight), 1, message::_INT32, 0, nullptr },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Old_Crate_table = { _Old_Crate_fields, 1, 1, sizeof(Old_Crate), false };
+
+const char *_Old_Crate_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    return message::_read_table(d, &_Old_Crate_table, to, p, end);
+}
+
+char *_Old_Crate_write(message::_Encoder *e, char *p, const void *from) {
+    return message::_write_table(e, p, &_Old_Crate_table, from);
+}
+
+const char *_Old_Crate_direct_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Old_Crate *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m._weight);
+            m._has[0] |= (uint32_t)1 << 0;
+            break;
+        default:
+            p = message::_read_other(d, &_Old_Crate_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Old_Crate_direct_write(message::_Encoder *e, char *p, const void *from) {
+    const Old_Crate *m = from;
+    p = message::_write_number(e, p, 1 << 3 | 0, message::_INT32, m.has_weight(), &m._weight);
+
+    return p;
+}
+
+impl Old_Crate {
+    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {
+        void *made, message::Error e, size_t at = message::_decode(&_Old_Crate_table, bytes, arena, copy,
+                                                                   _Old_Crate_read);
+
+        return made, e, at;
+    }
+
+    message::Error encode(message::Builder *out) const {
+        return message::_encode(&_Old_Crate_table, self, out, _Old_Crate_write);
+    }
+
+    inline bool has_weight() const {
+        return (self._has[0] >> 0 & 1) != 0;
+    }
+
+    inline int32_t weight() const {
+        return self.has_weight() ? self._weight : 0;
+    }
+
+    inline void set_weight(int32_t value) {
+        self._weight = value;
+        self._has[0] |= (uint32_t)1 << 0;
+    }
+
+    inline void clear_weight() {
+        self._has[0] &= ~((uint32_t)1 << 0);
+    }
+}
+
+static const message::_Field _Old_CodeOfEntry_fields[] = {
+    { 1 << 3 | 2, offsetof(Old_CodeOfEntry, key), 0, message::_BYTES, 0, nullptr },
+    { 2 << 3 | 0, offsetof(Old_CodeOfEntry, value), 0, message::_CLOSED_ENUM, 0, &_Code_values },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Old_CodeOfEntry_table = { _Old_CodeOfEntry_fields, 2, 2, sizeof(Old_CodeOfEntry), false };
+
+const char *_Old_CodeOfEntry_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    return message::_read_table(d, &_Old_CodeOfEntry_table, to, p, end);
+}
+
+char *_Old_CodeOfEntry_write(message::_Encoder *e, char *p, const void *from) {
+    return message::_write_table(e, p, &_Old_CodeOfEntry_table, from);
+}
+
+const char *_Old_CodeOfEntry_direct_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Old_CodeOfEntry *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 2:
+            p = message::_read_text(d, message::_BYTES, p, end, &m.key);
+            break;
+        case 2 << 3 | 0: {
+            bool named;
+            p, named = message::_read_closed(d, &_Code_values, m, at, p, end, &m.value);
+
+            if (named) {
+            }
+
+            break;
+        }
+        default:
+            p = message::_read_other(d, &_Old_CodeOfEntry_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Old_CodeOfEntry_direct_write(message::_Encoder *e, char *p, const void *from) {
+    const Old_CodeOfEntry *m = from;
+    p = message::_write_plain(e, p, 2 << 3 | 0, message::_CLOSED_ENUM, &m.value);
+    p = message::_write_text(e, p, 1 << 3 | 2, message::_BYTES, m.key.len != 0, &m.key);
+
+    return p;
+}
+
+static const message::_Field _Old_Box_fields[] = {
+    { 1 << 3 | 0, offsetof(Old_Box, _width), 1, message::_INT32, message::_REQUIRED, nullptr },
+    { 2 << 3 | 2, offsetof(Old_Box, lid), 0, message::_MESSAGE, 0, &_Part_table },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Old_Box_table = { _Old_Box_fields, 2, 2, sizeof(Old_Box), true };
+
+const char *_Old_Box_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    return message::_read_table(d, &_Old_Box_table, to, p, end);
+}
+
+char *_Old_Box_write(message::_Encoder *e, char *p, const void *from) {
+    return message::_write_table(e, p, &_Old_Box_table, from);
+}
+
+const char *_Old_Box_direct_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Old_Box *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m._width);
+            m._has[0] |= (uint32_t)1 << 0;
+            break;
+        case 2 << 3 | 2:
+            p = message::_read_message(d, &_Part_table, _Part_direct_read, at, p, end, &m.lid);
+            break;
+        default:
+            p = message::_read_other(d, &_Old_Box_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Old_Box_direct_write(message::_Encoder *e, char *p, const void *from) {
+    const Old_Box *m = from;
+    p = message::_write_message(e, p, 2 << 3 | 2, &_Part_table, _Part_direct_write, m.lid);
+    p = message::_write_number(e, p, 1 << 3 | 0, message::_INT32, m.has_width(), &m._width);
+
+    return p;
+}
+
+impl Old_Box {
+    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {
+        void *made, message::Error e, size_t at = message::_decode(&_Old_Box_table, bytes, arena, copy, _Old_Box_read);
+
+        return made, e, at;
+    }
+
+    message::Error encode(message::Builder *out) const {
+        return message::_encode(&_Old_Box_table, self, out, _Old_Box_write);
+    }
+
+    inline bool has_width() const {
+        return (self._has[0] >> 0 & 1) != 0;
+    }
+
+    inline int32_t width() const {
+        return self.has_width() ? self._width : 0;
+    }
+
+    inline void set_width(int32_t value) {
+        self._width = value;
+        self._has[0] |= (uint32_t)1 << 0;
+    }
+
+    inline void clear_width() {
+        self._has[0] &= ~((uint32_t)1 << 0);
+    }
+}
+
+static const message::_Field _Old_Shelf_fields[] = {
+    { 1 << 3 | 2, offsetof(Old_Shelf, _title), 1, message::_BYTES, 0, nullptr },
+    { 2 << 3 | 0, offsetof(Old_Shelf, sizes), 0, message::_INT32 | message::_REPEATED, 0, nullptr },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Old_Shelf_table = { _Old_Shelf_fields, 2, 2, sizeof(Old_Shelf), false };
+
+const char *_Old_Shelf_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    return message::_read_table(d, &_Old_Shelf_table, to, p, end);
+}
+
+char *_Old_Shelf_write(message::_Encoder *e, char *p, const void *from) {
+    return message::_write_table(e, p, &_Old_Shelf_table, from);
+}
+
+const char *_Old_Shelf_direct_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Old_Shelf *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 2:
+            p = message::_read_text(d, message::_BYTES, p, end, &m._title);
+            m._has[0] |= (uint32_t)1 << 0;
+            break;
+        case 2 << 3 | 0:
+            p = message::_read_repeated(d, &_Old_Shelf_fields[1], m, p, end);
+            break;
+        default:
+            p = message::_read_other(d, &_Old_Shelf_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Old_Shelf_direct_write(message::_Encoder *e, char *p, const void *from) {
+    const Old_Shelf *m = from;
+    p = message::_write_repeated(e, p, &_Old_Shelf_fields[1], m);
+    p = message::_write_text(e, p, 1 << 3 | 2, message::_BYTES, m.has_title(), &m._title);
+
+    return p;
+}
+
+impl Old_Shelf {
+    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {
+        void *made, message::Error e, size_t at = message::_decode(&_Old_Shelf_table, bytes, arena, copy,
+                                                                   _Old_Shelf_read);
+
+        return made, e, at;
+    }
+
+    message::Error encode(message::Builder *out) const {
+        return message::_encode(&_Old_Shelf_table, self, out, _Old_Shelf_write);
+    }
+
+    inline bool has_title() const {
+        return (self._has[0] >> 0 & 1) != 0;
+    }
+
+    inline message::Str title() const {
+        return self.has_title() ? self._title : "";
+    }
+
+    inline void set_title(message::Str value) {
+        self._title = value;
+        self._has[0] |= (uint32_t)1 << 0;
+    }
+
+    inline void clear_title() {
+        self._has[0] &= ~((uint32_t)1 << 0);
+    }
+}
+
+static const message::_Field _Old_PartOfEntry_fields[] = {
+    { 1 << 3 | 0, offsetof(Old_PartOfEntry, key), 0, message::_INT32, 0, nullptr },
+    { 2 << 3 | 2, offsetof(Old_PartOfEntry, value), 0, message::_MESSAGE, message::_REQUIRED, &_Part_table },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Old_PartOfEntry_table = { _Old_PartOfEntry_fields, 2, 2, sizeof(Old_PartOfEntry), true };
+
+const char *_Old_PartOfEntry_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    return message::_read_table(d, &_Old_PartOfEntry_table, to, p, end);
+}
+
+char *_Old_PartOfEntry_write(message::_Encoder *e, char *p, const void *from) {
+    return message::_write_table(e, p, &_Old_PartOfEntry_table, from);
+}
+
+const char *_Old_PartOfEntry_direct_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Old_PartOfEntry *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m.key);
+            break;
+        case 2 << 3 | 2:
+            p = message::_read_message(d, &_Part_table, _Part_direct_read, at, p, end, &m.value);
+            break;
+        default:
+            p = message::_read_other(d, &_Old_PartOfEntry_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Old_PartOfEntry_direct_write(message::_Encoder *e, char *p, const void *from) {
+    const Old_PartOfEntry *m = from;
+    p = message::_write_message(e, p, 2 << 3 | 2, &_Part_table, _Part_direct_write, m.value);
+    p = message::_write_plain(e, p, 1 << 3 | 0, message::_INT32, &m.key);
+
+    return p;
+}
+
+static const message::_Field _Old_OldOfEntry_fields[] = {
+    { 1 << 3 | 0, offsetof(Old_OldOfEntry, key), 0, message::_INT32, 0, nullptr },
+    { 2 << 3 | 2, offsetof(Old_OldOfEntry, value), 0, message::_MESSAGE, message::_REQUIRED, &_Old_table },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Old_OldOfEntry_table = { _Old_OldOfEntry_fields, 2, 2, sizeof(Old_OldOfEntry), true };
+
+const char *_Old_OldOfEntry_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    return message::_read_table(d, &_Old_OldOfEntry_table, to, p, end);
+}
+
+char *_Old_OldOfEntry_write(message::_Encoder *e, char *p, const void *from) {
+    return message::_write_table(e, p, &_Old_OldOfEntry_table, from);
+}
+
+const char *_Old_OldOfEntry_direct_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Old_OldOfEntry *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m.key);
+            break;
+        case 2 << 3 | 2:
+            p = message::_read_message(d, &_Old_table, _Old_direct_read, at, p, end, &m.value);
+            break;
+        default:
+            p = message::_read_other(d, &_Old_OldOfEntry_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Old_OldOfEntry_direct_write(message::_Encoder *e, char *p, const void *from) {
+    const Old_OldOfEntry *m = from;
+    p = message::_write_message(e, p, 2 << 3 | 2, &_Old_table, _Old_direct_write, m.value);
+    p = message::_write_plain(e, p, 1 << 3 | 0, message::_INT32, &m.key);
+
+    return p;
+}
+
+static const message::_Field _Part_fields[] = {
+    { 1 << 3 | 2, offsetof(Part, _title), 1, message::_BYTES, message::_REQUIRED, nullptr },
+    { 2 << 3 | 2, offsetof(Part, screw), 0, message::_MESSAGE, 0, &_Screw_table },
+    { 3 << 3 | 2, offsetof(Part, screws), 0, message::_MESSAGE | message::_REPEATED, 0, &_Screw_table },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Part_table = { _Part_fields, 3, 3, sizeof(Part), true };
+
+const char *_Part_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    return message::_read_table(d, &_Part_table, to, p, end);
+}
+
+char *_Part_write(message::_Encoder *e, char *p, const void *from) {
+    return message::_write_table(e, p, &_Part_table, from);
+}
+
+const char *_Part_direct_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Part *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 2:
+            p = message::_read_text(d, message::_BYTES, p, end, &m._title);
+            m._has[0] |= (uint32_t)1 << 0;
+            break;
+        case 2 << 3 | 2:
+            p = message::_read_message(d, &_Screw_table, _Screw_direct_read, at, p, end, &m.screw);
+            break;
+        case 3 << 3 | 2:
+            p = message::_read_messages(d, &_Screw_table, _Screw_direct_read, tag, at, p, end, &m.screws);
+            break;
+        default:
+            p = message::_read_other(d, &_Part_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Part_direct_write(message::_Encoder *e, char *p, const void *from) {
+    const Part *m = from;
+    p = message::_write_messages(e, p, 3 << 3 | 2, &_Screw_table, _Screw_direct_write, &m.screws);
+    p = message::_write_message(e, p, 2 << 3 | 2, &_Screw_table, _Screw_direct_write, m.screw);
+    p = message::_write_text(e, p, 1 << 3 | 2, message::_BYTES, m.has_title(), &m._title);
+
+    return p;
+}
+
+impl Part {
+    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {
+        void *made, message::Error e, size_t at = message::_decode(&_Part_table, bytes, arena, copy, _Part_read);
+
+        return made, e, at;
+    }
+
+    message::Error encode(message::Builder *out) const {
+        return message::_encode(&_Part_table, self, out, _Part_write);
+    }
+
+    inline bool has_title() const {
+        return (self._has[0] >> 0 & 1) != 0;
+    }
+
+    inline message::Str title() const {
+        return self.has_title() ? self._title : "";
+    }
+
+    inline void set_title(message::Str value) {
+        self._title = value;
+        self._has[0] |= (uint32_t)1 << 0;
+    }
+
+    inline void clear_title() {
+        self._has[0] &= ~((uint32_t)1 << 0);
+    }
+}
+
+static const message::_Field _Screw_fields[] = {
+    { 1 << 3 | 0, offsetof(Screw, _size), 1, message::_INT32, message::_REQUIRED, nullptr },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Screw_table = { _Screw_fields, 1, 1, sizeof(Screw), true };
+
+const char *_Screw_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    return message::_read_table(d, &_Screw_table, to, p, end);
+}
+
+char *_Screw_write(message::_Encoder *e, char *p, const void *from) {
+    return message::_write_table(e, p, &_Screw_table, from);
+}
+
+const char *_Screw_direct_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Screw *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m._size);
+            m._has[0] |= (uint32_t)1 << 0;
+            break;
+        default:
+            p = message::_read_other(d, &_Screw_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Screw_direct_write(message::_Encoder *e, char *p, const void *from) {
+    const Screw *m = from;
+    p = message::_write_number(e, p, 1 << 3 | 0, message::_INT32, m.has_size(), &m._size);
+
+    return p;
+}
+
+impl Screw {
+    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {
+        void *made, message::Error e, size_t at = message::_decode(&_Screw_table, bytes, arena, copy, _Screw_read);
+
+        return made, e, at;
+    }
+
+    message::Error encode(message::Builder *out) const {
+        return message::_encode(&_Screw_table, self, out, _Screw_write);
+    }
+
+    inline bool has_size() const {
+        return (self._has[0] >> 0 & 1) != 0;
+    }
+
+    inline int32_t size() const {
+        return self.has_size() ? self._size : 0;
+    }
+
+    inline void set_size(int32_t value) {
+        self._size = value;
+        self._has[0] |= (uint32_t)1 << 0;
+    }
+
+    inline void clear_size() {
+        self._has[0] &= ~((uint32_t)1 << 0);
+    }
+}

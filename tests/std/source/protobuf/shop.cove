@@ -1,0 +1,334 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// Generated code for shop.proto, on the direct path. It is not edited by hand.
+/** The messages of shop.proto. */
+import std::protobuf::message;
+import std::libc::stddef { offsetof };
+import std::types { int32_t, int64_t, size_t, uint32_t, uint64_t };
+
+enum Order_PaymentCase : uint32_t {
+    Order_PAYMENT_NOT_SET = 0,
+    Order_CARD_CASE = 6,
+    Order_INVOICE_CASE = 7,
+}
+
+struct Order {
+    message::Slice<message::Str> _unknown;       // the fields this schema does not have
+    uint32_t _has[1];                            // which fields are set
+    int64_t id;                                  // field 1
+    message::Str customer;                       // field 2
+    message::Slice<Line> lines;                  // field 3
+    message::Str _note;                          // field 4
+    message::Slice<Order_LabelsEntry> labels;    // field 5
+    Order_PaymentCase _payment;
+
+    union {
+        message::Str _card;    // field 6
+        Invoice *_invoice;     // field 7
+    };
+}
+
+typedef message::Entry<message::Str, message::Str> Order_LabelsEntry;
+
+struct Line {
+    message::Slice<message::Str> _unknown;    // the fields this schema does not have
+    message::Str name;                        // field 1
+    int32_t count;                            // field 2
+    message::Slice<int32_t> sizes;            // field 3
+}
+
+struct Invoice {
+    message::Slice<message::Str> _unknown;    // the fields this schema does not have
+    int32_t days;                             // field 1
+}
+
+static const message::_Field _Order_fields[] = {
+    { 1 << 3 | 0, offsetof(Order, id), 0, message::_INT64, 0, nullptr },
+    { 2 << 3 | 2, offsetof(Order, customer), 0, message::_STRING, 0, nullptr },
+    { 3 << 3 | 2, offsetof(Order, lines), 0, message::_MESSAGE | message::_REPEATED, 0, &_Line_table },
+    { 4 << 3 | 2, offsetof(Order, _note), 1, message::_STRING, 0, nullptr },
+    { 5 << 3 | 2, offsetof(Order, labels), 0, message::_MESSAGE | message::_REPEATED, message::_MAP,
+      &_Order_LabelsEntry_table },
+    { 6 << 3 | 2, offsetof(Order, _card), message::_ONEOF | offsetof(Order, _payment), message::_STRING, 0, nullptr },
+    { 7 << 3 | 2, offsetof(Order, _invoice), message::_ONEOF | offsetof(Order, _payment), message::_MESSAGE, 0,
+      &_Invoice_table },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Order_table = { _Order_fields, 7, 7, sizeof(Order), false };
+
+const char *_Order_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Order *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 0:
+            p = message::_read_number(d, message::_INT64, p, end, &m.id);
+            break;
+        case 2 << 3 | 2:
+            p = message::_read_text(d, message::_STRING, p, end, &m.customer);
+            break;
+        case 3 << 3 | 2:
+            p = message::_read_messages(d, &_Line_table, _Line_read, tag, at, p, end, &m.lines);
+            break;
+        case 4 << 3 | 2:
+            p = message::_read_text(d, message::_STRING, p, end, &m._note);
+            m._has[0] |= (uint32_t)1 << 0;
+            break;
+        case 5 << 3 | 2:
+            p = message::_read_messages(d, &_Order_LabelsEntry_table, _Order_LabelsEntry_read, tag, at, p, end,
+                                        &m.labels);
+
+            break;
+        case 6 << 3 | 2:
+            p = message::_read_text(d, message::_STRING, p, end, &m._card);
+            m._payment = Order_CARD_CASE;
+            break;
+        case 7 << 3 | 2:
+            m._invoice = m._payment == Order_INVOICE_CASE ? m._invoice : nullptr;
+            p = message::_read_message(d, &_Invoice_table, _Invoice_read, at, p, end, &m._invoice);
+            m._payment = Order_INVOICE_CASE;
+            break;
+        default:
+            p = message::_read_other(d, &_Order_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Order_write(message::_Encoder *e, char *p, const void *from) {
+    const Order *m = from;
+    const Invoice *invoice = m._payment == Order_INVOICE_CASE ? m._invoice : nullptr;
+    p = message::_write_message(e, p, 7 << 3 | 2, &_Invoice_table, _Invoice_write, invoice);
+    p = message::_write_text(e, p, 6 << 3 | 2, message::_STRING, m._payment == Order_CARD_CASE, &m._card);
+    p = message::_write_messages(e, p, 5 << 3 | 2, &_Order_LabelsEntry_table, _Order_LabelsEntry_write, &m.labels);
+    p = message::_write_text(e, p, 4 << 3 | 2, message::_STRING, m.has_note(), &m._note);
+    p = message::_write_messages(e, p, 3 << 3 | 2, &_Line_table, _Line_write, &m.lines);
+    p = message::_write_text(e, p, 2 << 3 | 2, message::_STRING, m.customer.len != 0, &m.customer);
+    p = message::_write_plain(e, p, 1 << 3 | 0, message::_INT64, &m.id);
+
+    return p;
+}
+
+impl Order {
+    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {
+        void *made, message::Error e, size_t at = message::_decode(&_Order_table, bytes, arena, copy, _Order_read);
+
+        return made, e, at;
+    }
+
+    message::Error encode(message::Builder *out) const {
+        return message::_encode(&_Order_table, self, out, _Order_write);
+    }
+
+    inline bool has_note() const {
+        return (self._has[0] >> 0 & 1) != 0;
+    }
+
+    inline message::Str note() const {
+        return self.has_note() ? self._note : "";
+    }
+
+    inline void set_note(message::Str value) {
+        self._note = value;
+        self._has[0] |= (uint32_t)1 << 0;
+    }
+
+    inline void clear_note() {
+        self._has[0] &= ~((uint32_t)1 << 0);
+    }
+
+    inline Order_PaymentCase payment() const {
+        return self._payment;
+    }
+
+    inline void clear_payment() {
+        self._payment = Order_PAYMENT_NOT_SET;
+    }
+
+    inline message::Str card() const {
+        return self._payment == Order_CARD_CASE ? self._card : "";
+    }
+
+    inline void set_card(message::Str value) {
+        self._card = value;
+        self._payment = Order_CARD_CASE;
+    }
+
+    inline Invoice *invoice() const {
+        return self._payment == Order_INVOICE_CASE ? self._invoice : nullptr;
+    }
+
+    inline void set_invoice(Invoice *value) {
+        self._invoice = value;
+        self._payment = Order_INVOICE_CASE;
+    }
+}
+
+static const message::_Field _Order_LabelsEntry_fields[] = {
+    { 1 << 3 | 2, offsetof(Order_LabelsEntry, key), 0, message::_STRING, 0, nullptr },
+    { 2 << 3 | 2, offsetof(Order_LabelsEntry, value), 0, message::_STRING, 0, nullptr },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Order_LabelsEntry_table = { _Order_LabelsEntry_fields, 2, 2, sizeof(Order_LabelsEntry), false };
+
+const char *_Order_LabelsEntry_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Order_LabelsEntry *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 2:
+            p = message::_read_text(d, message::_STRING, p, end, &m.key);
+            break;
+        case 2 << 3 | 2:
+            p = message::_read_text(d, message::_STRING, p, end, &m.value);
+            break;
+        default:
+            p = message::_read_other(d, &_Order_LabelsEntry_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Order_LabelsEntry_write(message::_Encoder *e, char *p, const void *from) {
+    const Order_LabelsEntry *m = from;
+    p = message::_write_text(e, p, 2 << 3 | 2, message::_STRING, m.value.len != 0, &m.value);
+    p = message::_write_text(e, p, 1 << 3 | 2, message::_STRING, m.key.len != 0, &m.key);
+
+    return p;
+}
+
+static const message::_Field _Line_fields[] = {
+    { 1 << 3 | 2, offsetof(Line, name), 0, message::_STRING, 0, nullptr },
+    { 2 << 3 | 0, offsetof(Line, count), 0, message::_INT32, 0, nullptr },
+    { 3 << 3 | 2, offsetof(Line, sizes), 0, message::_INT32 | message::_REPEATED, 0, nullptr },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Line_table = { _Line_fields, 3, 3, sizeof(Line), false };
+
+const char *_Line_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Line *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 2:
+            p = message::_read_text(d, message::_STRING, p, end, &m.name);
+            break;
+        case 2 << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m.count);
+            break;
+        case 3 << 3 | 2:
+            p = message::_read_repeated(d, &_Line_fields[2], m, p, end);
+            break;
+        default:
+            p = message::_read_other(d, &_Line_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Line_write(message::_Encoder *e, char *p, const void *from) {
+    const Line *m = from;
+    p = message::_write_repeated(e, p, &_Line_fields[2], m);
+    p = message::_write_plain(e, p, 2 << 3 | 0, message::_INT32, &m.count);
+    p = message::_write_text(e, p, 1 << 3 | 2, message::_STRING, m.name.len != 0, &m.name);
+
+    return p;
+}
+
+impl Line {
+    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {
+        void *made, message::Error e, size_t at = message::_decode(&_Line_table, bytes, arena, copy, _Line_read);
+
+        return made, e, at;
+    }
+
+    message::Error encode(message::Builder *out) const {
+        return message::_encode(&_Line_table, self, out, _Line_write);
+    }
+}
+
+static const message::_Field _Invoice_fields[] = {
+    { 1 << 3 | 0, offsetof(Invoice, days), 0, message::_INT32, 0, nullptr },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Invoice_table = { _Invoice_fields, 1, 1, sizeof(Invoice), false };
+
+const char *_Invoice_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Invoice *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m.days);
+            break;
+        default:
+            p = message::_read_other(d, &_Invoice_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Invoice_write(message::_Encoder *e, char *p, const void *from) {
+    const Invoice *m = from;
+    p = message::_write_plain(e, p, 1 << 3 | 0, message::_INT32, &m.days);
+
+    return p;
+}
+
+impl Invoice {
+    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {
+        void *made, message::Error e, size_t at = message::_decode(&_Invoice_table, bytes, arena, copy, _Invoice_read);
+
+        return made, e, at;
+    }
+
+    message::Error encode(message::Builder *out) const {
+        return message::_encode(&_Invoice_table, self, out, _Invoice_write);
+    }
+}

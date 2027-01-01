@@ -1,0 +1,972 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::protobuf::message (docs/std/protobuf.md), by three generated modules: shop and kinds on the direct path, and old
+// on the table path, with direct functions beside. Each case runs on both paths, over one table. The messages lie in
+// blocks of their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
+import std::error {
+    Error, INVALID_ENCODING, MISSING_KEY, OUT_OF_MEMORY, OUT_OF_RANGE, STD, TOO_DEEP, UNKNOWN
+};
+import std::mem;
+import std::mem::arena { Arena };
+import std::protobuf { Reader, Writer, WireType, I32, I64, LEN, MAX_DEPTH, SGROUP, VARINT };
+import std::protobuf::message { Str, Slice, Builder };
+import std::protobuf::wire;
+import std::test;
+import std::types;
+import std::libc::stdlib { free, malloc };
+import std::libc::string as cstring { memcpy, memmove, memset };    // `as`, since std::string may bind `string`
+import protobuf::kinds { Kinds, Leaf, Many, LIGHT };
+import protobuf::old { Old, Old_Box, Old_Shelf, Part, Screw, MIDDLE, NONE, TEN, HIGH };
+import protobuf::samples { Case, ORDER, KINDS, OLD };
+import protobuf::shop {
+    Order, Order_LabelsEntry, Line, Invoice, Order_CARD_CASE, Order_INVOICE_CASE, Order_PAYMENT_NOT_SET
+};
+
+enum : size_t {
+    ROOM = (size_t)1 << 26,    // the arena of most tests: 64 MiB, far more than they need
+    PATHS = 2,                 // direct, then tables
+    LONG_RUN = 100000,         // the fields of the tests that look for work that grows too fast
+};
+
+/** A message with what both paths need. */
+struct Root {
+    const message::_Table *table;
+    message::_Read read;
+    message::_Write write;
+}
+
+/** The messages of samples::Name, in its order. */
+static const Root ROOTS[] = {
+    [ORDER] = { &shop::_Order_table, shop::_Order_read, shop::_Order_write },
+    [KINDS] = { &kinds::_Kinds_table, kinds::_Kinds_read, kinds::_Kinds_write },
+    [OLD] = { &old::_Old_table, old::_Old_direct_read, old::_Old_direct_write },
+};
+
+static Arena reserve(size_t bytes = ROOM) {
+    Arena arena, Error e = Arena::reserve(bytes);
+    test::succeeded(e);
+
+    return arena;
+}
+
+/** Decodes on a path: 0 direct, 1 tables. */
+static (void *, Error, size_t) decode(const Root *root, size_t path, Str text, Arena *arena, bool copy = false) {
+    void *message, Error e, size_t at = message::_decode(root.table, text, arena, copy,
+                                                         path == 0 ? root.read : nullptr);
+
+    return message, e, at;
+}
+
+/** Encodes on a path: 0 direct, 1 tables. */
+static Error encode(const Root *root, size_t path, const void *message, Builder *out) {
+    return message::_encode(root.table, message, out, path == 0 ? root.write : nullptr);
+}
+
+/** A copy of `text` in a block of its exact size, which the caller frees through `drop`. */
+static Str exact_copy(Str text) {
+    char *block = malloc(text.len);
+
+    if (text.len > 0) {
+        memcpy(block, text.data, text.len);
+    }
+
+    return (Str){ block, text.len };
+}
+
+static void drop(Str copy) {
+    free((void *)(uintptr_t)copy.data);    // through a uintptr_t, since a Str's bytes are const
+}
+
+/** Checks that a message encodes to `expected` on both paths. */
+static void check_encoded(const Root *root, const void *message, Str expected, const char *what) {
+    for (size_t path = 0; path < PATHS; path++) {
+        Builder out = {};
+        defer out.free();
+        Error e = encode(root, path, message, &out);
+        test::checkf(!e.failed(), "%s: path %zu: %s", what, path, e.message());
+        test::checkf(out.as_str() == expected, "%s: path %zu encodes to other bytes", what, path);
+    }
+}
+
+/** Checks a case on both paths: its error and place, and what its message encodes to, on both paths again. */
+static void check_case(const Case *c) {
+    const Root *root = &ROOTS[c.root];
+    Str text = exact_copy(c.text);
+    defer drop(text);
+    Arena arena = reserve();
+    defer arena.release();
+
+    for (size_t path = 0; path < PATHS; path++) {
+        for (int copy = 0; copy < 2; copy++) {
+            char *mark = arena.mark();
+            void *message, Error e, size_t at = decode(root, path, text, &arena, copy == 1);
+            test::checkf(e.is(c.code, c.code == 0 ? 0 : STD), "%s: path %zu: got %s", c.what, path, e.message());
+            test::checkf(at == c.at, "%s: path %zu: at %zu, not %zu", c.what, path, at, c.at);
+            test::require((message != nullptr) == (c.code == 0));
+
+            if (message != nullptr) {
+                check_encoded(root, message, c.encoded.data != nullptr ? c.encoded : c.text, c.what);
+            } else {
+                test::check(arena.mark() == mark);
+            }
+        }
+    }
+}
+
+[[test]] void every_case_on_both_paths() {
+    Slice<const Case> all = samples::all();
+
+    for (size_t i = 0; i < all.len; i++) {
+        check_case(&all[i]);
+    }
+}
+
+[[test]] void samples_of_protoc_decode_and_encode_to_the_same_bytes() {
+    Slice<const Case> all = samples::samples();
+
+    for (size_t i = 0; i < all.len; i++) {
+        check_case(&all[i]);
+    }
+}
+
+/** What the judge knows of one field while it reads a message. */
+struct Seen {
+    bool there;
+    Builder parts;    // for a message that is not repeated, the bodies of its parts end to end
+}
+
+/** The judge's row of a number, found without a fast path; null for none. */
+static const message::_Field *row_of(const message::_Table *table, uint32_t number) {
+    for (size_t i = 0; i < table.count; i++) {
+        if (table.fields[i].tag >> 3 == number) {
+            return &table.fields[i];
+        }
+    }
+
+    return nullptr;
+}
+
+/** The wire type of a number kind. */
+static WireType wire_of(uint8_t kind) {
+    switch (kind) {
+    case message::_DOUBLE:
+    case message::_FIXED64:
+    case message::_SFIXED64:
+        return I64;
+    case message::_FLOAT:
+    case message::_FIXED32:
+    case message::_SFIXED32:
+        return I32;
+    default:
+        return VARINT;
+    }
+}
+
+/** Whether the field that the reader is at belongs to its row, rather than to the unknown ones. */
+static bool is_known(const message::_Field *f, WireType type) {
+    uint8_t kind = f.kind & ~message::_REPEATED;
+
+    switch (kind) {
+    case message::_STRING:
+    case message::_BYTES:
+    case message::_MESSAGE:
+        return type == LEN;
+    case message::_GROUP:
+        return type == SGROUP;
+    default:
+        return type == wire_of(kind) || (f.kind != kind && type == LEN);
+    }
+}
+
+/** Reads all of a message by std::protobuf's Reader and the rows, which checks all but the required fields. */
+static void judge_fields(Reader *r, size_t level, const message::_Table *table) {
+    while (r.field(level)) {
+        const message::_Field *f = row_of(table, r.number);
+
+        if (f == nullptr || !is_known(f, r.type)) {
+            r.skip();
+            continue;
+        }
+
+        uint8_t kind = f.kind & ~message::_REPEATED;
+
+        if (kind == message::_STRING) {
+            (void)r.take_string();    // whose error the reader keeps
+        } else if (kind == message::_MESSAGE || kind == message::_GROUP) {
+            judge_fields(r, r.enter(), f.sub);
+        } else if (kind != message::_BYTES && r.type == LEN) {
+            while (r.item(wire_of(kind))) {
+            }
+        }
+    }
+}
+
+/** Whether a closed enum names a number, by looking at each. */
+static bool names(const message::_Values *values, int32_t number) {
+    for (size_t i = 0; i < values.count; i++) {
+        if (values.values[i] == number) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/** The body of the message or group that the reader is at, which was read before without an error. */
+static Str body_of(Reader *r) {
+    if (r.type == LEN) {
+        return r.take_bytes();
+    }
+
+    size_t tag_size = wire::varint_size((uint64_t)r.number << 3);
+    Str whole = r.skip();
+
+    return whole[tag_size:whole.len - tag_size];    // the samples' tags have their shortest form
+}
+
+/** Whether a right message has all required fields, with its parts put together, as decoding merges them. */
+static bool judge_required(Str body, const message::_Table *table) {
+    Seen seen[128] = {};    // 128: more rows than any table here
+    test::require(table.count <= sizeof(seen) / sizeof(seen[0]));
+    bool whole = true;
+    Reader r = Reader::over(body);
+
+    while (r.field(0)) {
+        const message::_Field *f = row_of(table, r.number);
+
+        if (f == nullptr || !is_known(f, r.type) ||
+            (f.kind == message::_CLOSED_ENUM && !names(f.sub, r.take_int32()))) {
+            continue;
+        }
+
+        // Another member of the same `oneof` leaves it.
+        for (size_t i = 0; i < table.count && f.presence >= message::_ONEOF; i++) {
+            if (table.fields[i].presence == f.presence && &table.fields[i] != f) {
+                seen[i].there = false;
+                seen[i].parts.clear();
+            }
+        }
+
+        Seen *field = &seen[f - table.fields];
+        field.there = true;
+
+        if (f.kind == message::_MESSAGE || f.kind == message::_GROUP) {
+            field.parts.append(body_of(&r));
+        } else if (f.kind == (message::_MESSAGE | message::_REPEATED) ||
+                   f.kind == (message::_GROUP | message::_REPEATED)) {
+            whole = judge_required(body_of(&r), f.sub) && whole;
+        }
+    }
+
+    for (size_t i = 0; i < table.count; i++) {
+        const message::_Field *f = &table.fields[i];
+        whole = whole && (seen[i].there || (f.flags & message::_REQUIRED) == 0);
+
+        if (seen[i].there && (f.kind == message::_MESSAGE || f.kind == message::_GROUP)) {
+            whole = whole && judge_required(seen[i].parts.as_str(), f.sub);
+        }
+
+        seen[i].parts.free();
+    }
+
+    return whole;
+}
+
+/** Whether a text is a right message, by a reader that shares no code with the decoder but the varints. */
+static bool judge(Str text, const message::_Table *table) {
+    Reader r = Reader::over(text);
+    judge_fields(&r, 0, table);
+
+    return !r.finish().failed() && judge_required(text, table);
+}
+
+/** What a run over changed texts has seen. */
+struct Tally {
+    size_t texts;
+    size_t right;
+}
+
+/**
+ * Checks a text: both paths and the judge agree on whether it is right, both paths give the same error and place, and a
+ * right one encodes to the same bytes from each path by each path, which decode and encode to themselves.
+ */
+static void check_text(Tally *tally, const Root *root, Str text, Arena *arena) {
+    static Builder first;    // they keep their memory from one text to the next
+    static Builder other;
+    char *mark = arena.mark();
+    void *messages[PATHS];
+    Error e;
+    size_t at;
+    messages[0], e, at = decode(root, 0, text, arena);
+    Error by_rows;
+    size_t place;
+    messages[1], by_rows, place = decode(root, 1, text, arena);
+    bool right = judge(text, root.table);
+    tally.texts++;
+    tally.right += right;
+
+    test::checkf(e.code == by_rows.code && at == place, "text %zu: %s at %zu, but by tables %s at %zu", tally.texts,
+                 e.message(), at, by_rows.message(), place);
+
+    test::checkf(right == !e.failed(), "text %zu: %s at %zu, but the judge disagrees", tally.texts, e.message(), at);
+
+    if (!e.failed() && !by_rows.failed()) {
+        first.clear();
+        e = encode(root, 0, messages[0], &first);
+        test::checkf(!e.failed(), "text %zu does not encode: %s", tally.texts, e.message());
+
+        for (size_t i = 1; i <= PATHS * PATHS; i++) {
+            if (i == PATHS * PATHS) {    // at last, what was encoded first
+                messages[0], e, at = decode(root, 0, first.as_str(), arena);
+                test::require(!e.failed());
+            }
+
+            other.clear();
+            e = encode(root, i / PATHS % PATHS, messages[i % PATHS], &other);
+
+            test::checkf(!e.failed() && other.as_str() == first.as_str(), "text %zu encodes to other bytes",
+                         tally.texts);
+        }
+    }
+
+    arena.reset(mark);
+}
+
+/** Checks each truncation of a sample, and at each place each byte. */
+static void check_changes(const Case *sample) {
+    const Root *root = &ROOTS[sample.root];
+    Arena arena = reserve();
+    defer arena.release();
+    Tally tally = {};
+
+    for (size_t len = 0; len <= sample.text.len; len++) {
+        Str cut = exact_copy(sample.text[:len]);
+        check_text(&tally, root, cut, &arena);
+        drop(cut);
+    }
+
+    Str copy = exact_copy(sample.text);
+    defer drop(copy);
+    char *bytes = (char *)(uintptr_t)copy.data;    // through a uintptr_t, since a Str's bytes are const
+
+    for (size_t at = 0; at < copy.len; at++) {
+        char kept = bytes[at];
+
+        for (int byte = 0; byte < 256; byte++) {
+            bytes[at] = (char)byte;
+            check_text(&tally, root, copy, &arena);
+        }
+
+        bytes[at] = kept;
+    }
+
+    test::checkf(tally.right > tally.texts / 10 && tally.right < tally.texts, "%zu of %zu are right", tally.right,
+                 tally.texts);
+}
+
+/** Checks the changes of the samples of one message, each from `from` up to `to`. */
+static void check_samples(size_t from, size_t to) {
+    Slice<const Case> all = samples::samples();
+
+    for (size_t i = from; i < to && i < all.len; i++) {
+        check_changes(&all[i]);
+    }
+}
+
+// In parts, so that each stays below the time limit of a test where programs run slowly.
+[[test]] void changed_orders_are_judged_alike() {
+    check_samples(0, 2);
+}
+
+[[test]] void changed_kinds_are_judged_alike() {
+    check_samples(2, 4);
+}
+
+[[test]] void changed_repeated_kinds_are_judged_alike() {
+    check_samples(4, 6);
+}
+
+[[test]] void changed_nested_messages_are_judged_alike() {
+    check_samples(6, 7);
+}
+
+[[test]] void changed_old_messages_are_judged_alike() {
+    check_samples(7, SIZE_MAX);
+}
+
+/** An Order paid by card, which the caller's arena holds. */
+static Order *make_order(Arena *arena) {
+    Order *order, Error e, size_t _ = Order::decode(samples::samples()[0].text, arena);
+    test::succeeded(e);
+
+    return order;
+}
+
+// The first program of docs/std/protobuf.md.
+[[test]] void a_decoded_message_is_read_and_changed() {
+    Arena arena = reserve();
+    defer arena.release();
+    Order *order = make_order(&arena);
+    test::check(order.id == 4711 && order.customer == "Zoë");
+    test::require(order.lines.len == 2);
+    test::check(order.lines[0].name == "pears" && order.lines[0].count == 3);
+    test::require(order.lines[0].sizes.len == 4);
+    test::check(order.lines[0].sizes[2] == -3 && order.lines[0].sizes[3] == 40000);
+    test::check(order.lines[1].name == "plums" && order.lines[1].count == 12 && order.lines[1].sizes.len == 0);
+    test::check(order.has_note() && order.note() == "ring twice");
+    test::check(*message::get(order.labels, "color") == "red");
+    test::check(order.payment() == Order_CARD_CASE && order.card() == "4242" && order.invoice() == nullptr);
+
+    Invoice invoice = { .days = 30 };
+    order.set_invoice(&invoice);    // the card is gone
+    order.lines[0].count++;
+    order.clear_note();
+    test::check(order.payment() == Order_INVOICE_CASE && order.card() == "" && order.invoice().days == 30);
+    test::check(!order.has_note() && order.note() == "");
+
+    Builder out = {};
+    defer out.free();
+    test::succeeded(order.encode(&out));
+    Order *again, Error e, size_t at = Order::decode(out.as_str(), &arena);
+    test::succeeded(e);
+    test::equal(at, out.len());
+    test::check(again.lines[0].count == 4 && !again.has_note() && again.invoice().days == 30);
+
+    order.clear_payment();
+    test::check(order.payment() == Order_PAYMENT_NOT_SET && order.invoice() == nullptr);
+}
+
+// The second program of docs/std/protobuf.md.
+[[test]] void a_message_is_made_from_nothing() {
+    Line lines[] = { { .name = "pears", .count = 3 }, { .name = "plums", .count = 12 } };
+    Order order = { .id = 4711, .customer = "Zoë", .lines = lines };
+    order.set_note("ring twice");
+
+    check_encoded(&ROOTS[ORDER], &order, "\x08\xE7\x24\x12\x04Zo\xC3\xAB\x1A\x09\x0A\x05pears\x10\x03"
+                  "\x1A\x09\x0A\x05plums\x10\x0C\x22\x0Aring twice", "an order");
+
+    Order empty = {};
+    check_encoded(&ROOTS[ORDER], &empty, "", "an empty order");
+}
+
+[[test]] void an_unset_field_gives_its_default() {
+    Arena arena = reserve();
+    defer arena.release();
+    Old *old, Error e, size_t _ = Old::decode("\x08\x01\x7A\x02\x0A\x00", &arena);
+    test::succeeded(e);
+    test::check(old.has_id() && old.id() == 1 && old.part.title() == "");
+    test::check(!old.has_answer() && old.answer() == 41);
+    test::check(!old.has_name() && old.name() == "none");
+    test::check(!old.has_level() && old.level() == MIDDLE && old.code() == NONE);
+    test::check(old.raw() == "" && old.box == nullptr && old.line == nullptr && old.parts.len == 0);
+    test::check(old.choice() == 0 && old.number_choice() == 0 && old.part_choice() == nullptr);
+
+    old.set_answer(0);
+    test::check(old.has_answer() && old.answer() == 0);
+    old.clear_answer();
+    test::check(!old.has_answer() && old.answer() == 41);
+}
+
+[[test]] void presence_reaches_past_one_word_of_bits() {
+    Many many = {};
+    many.set_bit_1(true);
+    many.set_bit_32(false);
+    many.set_bit_33(true);
+    many.set_bit_34(false);
+    Root root = { &kinds::_Many_table, kinds::_Many_read, kinds::_Many_write };
+    Str expected = "\x08\x01\x80\x02\x00\x88\x02\x01\x90\x02\x00";
+    check_encoded(&root, &many, expected, "many");
+    Arena arena = reserve();
+    defer arena.release();
+
+    for (size_t path = 0; path < PATHS; path++) {
+        void *message, Error e, size_t _ = decode(&root, path, expected, &arena);
+        test::succeeded(e);
+        const Many *again = message;
+        test::check(again.has_bit_1() && !again.has_bit_2() && !again.has_bit_31() && again.has_bit_32());
+        test::check(again.has_bit_33() && again.bit_33() && again.has_bit_34() && !again.bit_34());
+    }
+}
+
+[[test]] void get_finds_a_keys_last_value() {
+    Order_LabelsEntry labels[] = {
+        { .key = "a", .value = "1" }, { .key = "b", .value = "2" }, { .key = "a", .value = "3" }
+    };
+
+    Slice<Order_LabelsEntry> map = labels;
+    test::check(*message::get(map, "a") == "3" && *message::get(map, "b") == "2");
+    test::check(message::get(map, "c") == nullptr && message::get(map[:0], "a") == nullptr);
+
+    Leaf leaf = { .value = 5 };
+    message::Entry<bool, Leaf *> leaves[] = { { .key = true, .value = &leaf }, { .key = false } };
+    Kinds kinds = { .leaf_of = leaves };
+    test::check((*message::get(kinds.leaf_of, true)).value == 5);
+    test::check(*message::get(kinds.leaf_of, false) == nullptr);    // an empty message
+    check_encoded(&ROOTS[KINDS], &kinds, "\xBA\x06\x06\x08\x01\x12\x02\x08\x05\xBA\x06\x00", "a map of messages");
+}
+
+[[test]] void texts_are_views_of_the_input_or_of_a_copy() {
+    Str input = exact_copy(samples::samples()[0].text);
+    defer drop(input);
+    Arena arena = reserve();
+    defer arena.release();
+    Order *order, Error e, size_t _ = Order::decode(input, &arena);
+    test::succeeded(e);
+    test::check(order.customer.data == input.data + 5);    // behind the id, a tag and a length
+
+    order, e, _ = Order::decode(input, &arena, .copy = true);
+    test::succeeded(e);
+    memset((char *)(uintptr_t)input.data, 0xFF, input.len);
+    test::check(order.customer == "Zoë" && order.lines[1].name == "plums" && order.card() == "4242");
+    check_encoded(&ROOTS[ORDER], order, samples::samples()[0].text, "a copy");
+}
+
+[[test]] void too_little_room_is_an_error_and_changes_nothing() {
+    Arena arena = reserve();
+    defer arena.release();
+    Slice<const Case> all = samples::samples();
+    char *start = arena.mark();
+    size_t whole = (size_t)(arena._end - start);
+
+    for (size_t i = 0; i < all.len * PATHS * 2; i++) {
+        const Case *c = &all[i / 4];
+        bool copy = i % 2 == 1;
+
+        for (size_t room = 0;; room += 8) {    // 8: the arena's steps
+            char *mark = (char *)arena.alloc(whole - room) + (whole - room);
+            void *message, Error e, size_t at = decode(&ROOTS[c.root], i / 2 % PATHS, c.text, &arena, copy);
+
+            if (message != nullptr) {
+                test::check(!e.failed() && room > c.text.len && arena.mark() == arena._end);
+                arena.reset(start);
+                break;
+            }
+
+            test::checkf(e.is(OUT_OF_MEMORY, STD) && at == 0 && arena.mark() == mark, "%s in %zu bytes: %s at %zu",
+                         c.what, room, e.message(), at);
+
+            arena.reset(start);
+        }
+    }
+}
+
+[[test]] void a_text_of_2_gib_is_out_of_range() {
+    Arena arena = reserve();
+    defer arena.release();
+    Str text = { "", (size_t)1 << 31 };    // of which no byte is read
+
+    for (size_t path = 0; path < PATHS; path++) {
+        void *message, Error e, size_t at = decode(&ROOTS[ORDER], path, text, &arena);
+        test::check(message == nullptr && e.is(OUT_OF_RANGE, STD) && at == 0);
+    }
+}
+
+/** Decodes on both paths into an arena whose free room is filled with FF, and gives the bytes it takes at most. */
+static size_t check_grown(const Root *root, Str text, const char *what, Str expected) {
+    Arena arena = reserve();
+    defer arena.release();
+    size_t most = 0;
+
+    for (size_t path = 0; path < PATHS; path++) {
+        char *start = arena.mark();
+        memset(arena.alloc(ROOM), 0xFF, ROOM);    // nothing old may show through
+        arena.reset(start);
+        void *message, Error e, size_t _ = decode(root, path, text, &arena);
+        test::succeeded(e);
+        size_t used = (size_t)(arena.mark() - start);
+        most = used > most ? used : most;
+        check_encoded(root, message, expected, what);
+        arena.reset(start);
+    }
+
+    return most;
+}
+
+[[test]] void runs_apart_from_each_other_are_read_in_order_and_in_little_room() {
+    Builder text = {};
+    defer text.free();
+    Builder expected = {};
+    defer expected.free();
+    Builder unknown = {};
+    defer unknown.free();
+
+    for (size_t i = 0; i < LONG_RUN; i++) {
+        text.append("\xA2\x07\x02\x08\x05\x80\x40\x01");    // a Leaf of `leaves`, and a field 1024
+        expected.append("\xA2\x07\x02\x08\x05");
+        unknown.append("\x80\x40\x01");
+    }
+
+    expected.append(unknown.as_str());
+    size_t used = check_grown(&ROOTS[KINDS], text.as_str(), "messages apart", expected.as_str());
+    test::checkf(used <= 5 * LONG_RUN * (sizeof(Leaf) + sizeof(Str)), "%zu bytes", used);
+
+    text.clear();
+    expected.clear();
+    Writer w = Writer::over(&text);
+    Writer all = Writer::over(&expected);
+    all.begin_packed(43);
+
+    for (uint32_t i = 0; i < 1000; i++) {    // 1000: as many runs, of three numbers
+        w.begin_packed(43);
+
+        for (uint32_t k = 0; k < 3; k++) {
+            w.write_uint32(43, 3 * i + k);
+            all.write_uint32(43, 3 * i + k);
+        }
+
+        w.end_packed();
+        w.write_int32(3, 1);
+    }
+
+    all.end_packed();
+    test::succeeded(w.finish());
+    test::succeeded(all.finish());
+    unknown.clear();
+    unknown.append("\x18\x01");
+    unknown.append(expected.as_str());
+    used = check_grown(&ROOTS[KINDS], text.as_str(), "runs apart", unknown.as_str());
+    test::checkf(used <= sizeof(Kinds) + 5 * 3000 * sizeof(int32_t), "%zu bytes", used);
+}
+
+// An entry without a named number is taken out of its array again. Its room must then serve the next one: counting and
+// taking room for all that follow, at each, would take the square of their number.
+[[test]] void entries_without_a_name_take_room_once() {
+    Builder text = {};
+    defer text.free();
+    text.append("\x08\x01");
+
+    for (size_t i = 0; i < LONG_RUN; i++) {
+        text.append("\x62\x02\x10\x09");
+    }
+
+    text.append("\x7A\x03\x0A\x01p");
+    Builder expected = {};
+    defer expected.free();
+    expected.append("\x08\x01\x7A\x03\x0A\x01p");
+    expected.append(text.as_str()[2:text.len() - 5]);
+    size_t used = check_grown(&ROOTS[OLD], text.as_str(), "entries", expected.as_str());
+    test::checkf(used <= 2 * LONG_RUN * sizeof(message::Entry<Str, int32_t>), "%zu bytes", used);
+}
+
+/** Kinds in Kinds, `depth` of them below the outermost. */
+static void append_nested(Builder *out, size_t depth) {
+    Kinds *all = malloc((depth + 1) * sizeof(Kinds));
+    defer free(all);
+    memset(all, 0, (depth + 1) * sizeof(Kinds));
+
+    // From the innermost out, so that each length is known.
+    Builder inner = {};
+    defer inner.free();
+
+    for (size_t i = 0; i < depth; i++) {
+        Builder around = {};
+        Writer w = Writer::over(&around);
+        w.write_bytes(111, inner.as_str());
+        test::succeeded(w.finish());
+        inner.free();
+        inner = around;
+    }
+
+    out.append(inner.as_str());
+}
+
+[[test]] void messages_nest_100_deep() {
+    Arena arena = reserve();
+    defer arena.release();
+
+    for (size_t depth = MAX_DEPTH - 1; depth <= MAX_DEPTH + 1; depth++) {
+        Builder text = {};
+        defer text.free();
+        append_nested(&text, depth);
+
+        for (size_t path = 0; path < PATHS; path++) {
+            void *message, Error e, size_t at = decode(&ROOTS[KINDS], path, text.as_str(), &arena);
+
+            if (depth <= MAX_DEPTH) {
+                test::succeeded(e);
+                check_encoded(&ROOTS[KINDS], message, text.as_str(), "nested");
+            } else {
+                // The innermost message is empty, so that its tag of two bytes and its length are the last three.
+                test::checkf(e.is(TOO_DEEP, STD) && at == text.len() - 3, "%s at %zu", e.message(), at);
+            }
+        }
+    }
+}
+
+// Groups that no row describes, 99 and 100 deep in a message: 100 and 101 levels below the outermost.
+[[test]] void unknown_groups_count_as_levels() {
+    Arena arena = reserve();
+    defer arena.release();
+
+    for (size_t depth = MAX_DEPTH - 1; depth <= MAX_DEPTH; depth++) {
+        Builder groups = {};
+        defer groups.free();
+
+        for (size_t i = 0; i < 2 * depth; i++) {
+            groups.append(i < depth ? "\xC3\x3E" : "\xC4\x3E");    // the start and the end of a group 1000
+        }
+
+        Builder text = {};
+        defer text.free();
+        Writer w = Writer::over(&text);
+        w.write_bytes(111, groups.as_str());    // `inner`
+        test::succeeded(w.finish());
+
+        for (size_t path = 0; path < PATHS; path++) {
+            void *message, Error e, size_t at = decode(&ROOTS[KINDS], path, text.as_str(), &arena);
+
+            if (depth < MAX_DEPTH) {
+                test::succeeded(e);
+                check_encoded(&ROOTS[KINDS], message, text.as_str(), "groups");
+            } else {
+                size_t last = text.len() - 2 * depth - 2;    // the start of the innermost group
+                test::checkf(e.is(TOO_DEEP, STD) && at == last, "%s at %zu", e.message(), at);
+            }
+        }
+    }
+}
+
+/** Checks that a message fails to encode on both paths, and that the builder keeps its text and has the error. */
+static void check_refused(const Root *root, const void *message, int32_t code) {
+    for (size_t path = 0; path < PATHS; path++) {
+        Builder out = {};
+        defer out.free();
+        out.append("abc");
+        Error e = encode(root, path, message, &out);
+        test::checkf(e.is(code, STD), "path %zu: %s", path, e.message());
+        test::check(out.error().is(code, STD));
+        test::equal_text(out.as_str(), "abc");
+    }
+}
+
+[[test]] void a_wrong_message_does_not_encode() {
+    const Root *old = &ROOTS[OLD];
+    Part part = {};
+    part.set_title("p");
+    Old message = { .part = &part };
+    check_refused(old, &message, MISSING_KEY);
+    message.set_id(1);
+    check_encoded(old, &message, "\x08\x01\x7A\x03\x0A\x01p", "an Old");
+    message.part = nullptr;
+    check_refused(old, &message, MISSING_KEY);
+
+    Screw screws[] = { {} };
+    part.screws = screws;    // two deep, without a size
+    message.part = &part;
+    check_refused(old, &message, MISSING_KEY);
+    screws[0].set_size(0);
+    message.set_name("\xFF");    // proto2 checks no string
+    check_encoded(old, &message, "\x08\x01\x12\x01\xFF\x7A\x07\x0A\x01p\x1A\x02\x08\x00", "an Old");
+
+    message::Entry<int32_t, Part *> parts[] = { { .key = 1 } };
+    message.part_of = parts;    // an empty Part, whose title is missing
+    check_refused(old, &message, MISSING_KEY);
+    Old_Box box = {};
+    message.part_of = (Slice<message::Entry<int32_t, Part *>>){};
+    message.box = &box;
+    check_refused(old, &message, MISSING_KEY);
+
+    Kinds kinds = { .a_string = "a\xFF" };
+    check_refused(&ROOTS[KINDS], &kinds, INVALID_ENCODING);
+    kinds.a_string = "";
+    Str names[] = { "a", "\xC3" };
+    kinds.all_string = names;
+    check_refused(&ROOTS[KINDS], &kinds, INVALID_ENCODING);
+    kinds = (Kinds){ .inner = &kinds };    // it holds itself
+    check_refused(&ROOTS[KINDS], &kinds, TOO_DEEP);
+
+    Kinds chain[MAX_DEPTH + 2] = {};
+
+    for (size_t i = 0; i <= MAX_DEPTH; i++) {
+        chain[i].inner = &chain[i + 1];
+    }
+
+    check_refused(&ROOTS[KINDS], chain, TOO_DEEP);    // 101 levels below the outermost
+    Builder text = {};
+    defer text.free();
+    append_nested(&text, MAX_DEPTH);
+    check_encoded(&ROOTS[KINDS], chain + 1, text.as_str(), "100 levels");
+}
+
+/** The values that each kind of 64 bits is tested with; a kind of 32 bits takes the lower half. */
+static const uint64_t BITS[] = {
+    0, 1, UINT64_MAX, INT32_MAX, (uint64_t)INT32_MIN, UINT32_MAX, INT64_MAX, (uint64_t)INT64_MIN, 127, 128, 16383, 16384
+};
+
+[[test]] void numbers_at_their_limits_come_back() {
+    Arena arena = reserve();
+    defer arena.release();
+
+    for (size_t i = 0; i < sizeof(BITS) / sizeof(BITS[0]); i++) {
+        uint64_t bits = BITS[i];
+        uint32_t half = (uint32_t)bits;
+        int32_t i32[] = { (int32_t)half, 1 };
+        int64_t i64[] = { (int64_t)bits, 1 };
+        uint32_t u32[] = { half, 1 };
+        uint64_t u64[] = { bits, 1 };
+
+        Kinds kinds = {
+            .a_int32 = (int32_t)half, .a_int64 = (int64_t)bits, .a_uint32 = half, .a_uint64 = bits,
+            .a_sint32 = (int32_t)half, .a_sint64 = (int64_t)bits, .a_fixed32 = half, .a_fixed64 = bits,
+            .a_sfixed32 = (int32_t)half, .a_sfixed64 = (int64_t)bits,
+            .all_int32 = i32, .all_int64 = i64, .all_uint32 = u32, .all_uint64 = u64, .all_sint32 = i32,
+            .all_sint64 = i64, .all_fixed32 = u32, .all_fixed64 = u64, .all_sfixed32 = i32, .all_sfixed64 = i64,
+            .each_int32 = i32, .each_int64 = i64, .each_uint32 = u32, .each_uint64 = u64, .each_sint32 = i32,
+            .each_sint64 = i64, .each_fixed32 = u32, .each_fixed64 = u64, .each_sfixed32 = i32, .each_sfixed64 = i64
+        };
+
+        kinds.set_may_int32((int32_t)half);
+        kinds.set_may_sint64((int64_t)bits);
+        kinds.set_one_uint64(bits);
+        Builder out = {};
+        defer out.free();
+        test::succeeded(kinds.encode(&out));
+        check_encoded(&ROOTS[KINDS], &kinds, out.as_str(), "numbers");
+        const Kinds *again, Error e, size_t _ = Kinds::decode(out.as_str(), &arena);
+        test::succeeded(e);
+        test::check(again.a_int32 == i32[0] && again.a_int64 == i64[0] && again.a_uint32 == half);
+        test::check(again.a_uint64 == bits && again.a_sint32 == i32[0] && again.a_sint64 == i64[0]);
+        test::check(again.a_fixed32 == half && again.a_fixed64 == bits && again.a_sfixed32 == i32[0]);
+        test::check(again.a_sfixed64 == i64[0] && again.may_int32() == i32[0] && again.may_sint64() == i64[0]);
+        test::check(again.one_uint64() == bits && again.has_may_int32());
+        test::check(again.all_int32[0] == i32[0] && again.all_int64[0] == i64[0] && again.all_uint32[0] == half);
+        test::check(again.all_uint64[0] == bits && again.all_sint32[0] == i32[0] && again.all_sint64[0] == i64[0]);
+        test::check(again.all_fixed32[0] == half && again.all_fixed64[0] == bits && again.all_sfixed32[0] == i32[0]);
+        test::check(again.each_int32[0] == i32[0] && again.each_sint64[0] == i64[0] && again.each_uint64[0] == bits);
+        test::check(again.each_sfixed64[0] == i64[0] && again.each_int64[1] == 1 && again.all_sfixed64[1] == 1);
+    }
+}
+
+[[test]] void a_negative_zero_is_written() {
+    Kinds kinds = { .a_double = -0.0, .a_float = -0.0F };
+    check_encoded(&ROOTS[KINDS], &kinds, "\x09\x00\x00\x00\x00\x00\x00\x00\x80\x15\x00\x00\x00\x80", "-0.0");
+}
+
+/** Checks a Kinds with a Leaf whose text has `len` bytes against what std::protobuf's Writer writes. */
+static void check_length(Arena *arena, size_t len) {
+    char *mark = arena.mark();
+    char *bytes = arena.alloc(len + 1);
+    memset(bytes, 'x', len);
+    Leaf leaf = { .text = { bytes, len } };
+    Kinds kinds = { .leaf = &leaf };
+    Builder body = {};
+    defer body.free();
+    Writer inner = Writer::over(&body);
+
+    if (len != 0) {
+        inner.write_string(2, leaf.text);
+    }
+
+    test::succeeded(inner.finish());
+    Builder expected = {};
+    defer expected.free();
+    Writer outer = Writer::over(&expected);
+    outer.write_bytes(115, body.as_str());
+    test::succeeded(outer.finish());
+    check_encoded(&ROOTS[KINDS], &kinds, expected.as_str(), "a length");
+    const Kinds *again, Error e, size_t _ = Kinds::decode(expected.as_str(), arena);
+    test::succeeded(e);
+    test::check(again.leaf.text == leaf.text);
+    arena.reset(mark);
+}
+
+[[test]] void lengths_have_their_shortest_form() {
+    Arena arena = reserve();
+    defer arena.release();
+
+    for (size_t len = 0; len <= 300; len++) {
+        check_length(&arena, len);
+    }
+
+    for (size_t off = 0; off < 12; off++) {    // 12: around the lengths of a text and of the message around it
+        check_length(&arena, 16384 - 8 + off);
+        check_length(&arena, ((size_t)1 << 21) - 8 + off);
+    }
+}
+
+[[test]] void a_fixed_buffer_is_filled_to_its_last_byte() {
+    Slice<const Case> all = samples::samples();
+    Arena arena = reserve();
+    defer arena.release();
+
+    for (size_t i = 0; i < all.len; i++) {
+        const Root *root = &ROOTS[all[i].root];
+        void *message, Error e, size_t _ = decode(root, 0, all[i].text, &arena);
+        test::succeeded(e);
+
+        for (size_t room = 0; room <= all[i].text.len + 2; room++) {
+            for (size_t path = 0; path < PATHS; path++) {
+                char *block = malloc(room + 4);    // three bytes of text, the room and the terminator
+                defer free(block);
+                Builder out = Builder::over((Slice<char>){ block, room + 4 }, &mem::failing);
+                out.append("abc");
+                e = encode(root, path, message, &out);
+                bool fits = room >= all[i].text.len;
+
+                test::checkf(fits ? !e.failed() : e.is(OUT_OF_MEMORY, STD), "%s in %zu bytes: %s", all[i].what, room,
+                             e.message());
+
+                test::check(out.as_str()[:3] == "abc" && out.as_str()[3:] == (fits ? all[i].text : ""));
+            }
+        }
+    }
+}
+
+[[test]] void a_builder_that_has_failed_keeps_its_error() {
+    Order order = { .id = 1 };
+    Builder out = {};
+    defer out.free();
+    out.append("abc");
+    out.fail((Error){ UNKNOWN, STD });
+    test::check(order.encode(&out).is(UNKNOWN, STD) && out.error().is(UNKNOWN, STD));
+    test::equal_text(out.as_str(), "abc");
+}
+
+[[test]] void a_message_goes_between_the_calls_of_a_writer() {
+    Line line = { .name = "pears" };
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    w.begin_delimited();
+    test::succeeded(line.encode(&out));
+    w.end_message();
+    w.write_int32(1, 5);
+    test::succeeded(w.finish());
+    test::equal_text(out.as_str(), "\x07\x0A\x05pears\x08\x05");
+}
+
+[[test]] void a_text_in_the_builders_memory_is_caught() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    Builder out = {};
+    out.append("pears");
+    Line line = { .name = out.as_str() };
+    test::expect_abort("the message holds a text in the memory of the builder");
+    (void)line.encode(&out);    // the call aborts
+}
+
+[[test]] void a_group_and_a_closed_enum_are_read_by_their_names() {
+    Arena arena = reserve();
+    defer arena.release();
+    Old *old, Error e, size_t _ = Old::decode(samples::samples()[8].text, &arena);
+    test::succeeded(e);
+    test::check(old.choice() == old::Old_CRATE_CASE && old.crate().weight() == 11);
+    test::check(old.box.width() == 13 && old.box.lid.title() == "lid");
+    test::require(old.shelf.len == 2);
+    const Old_Shelf *shelf = &old.shelf[0];
+    test::check(shelf.title() == "s" && shelf.sizes.len == 2 && !old.shelf[1].has_title());
+    test::check(*message::get(old.code_of, "k") == TEN && (*message::get(old.part_of, 17)).title() == "r");
+    test::check(old.line.name == "pears" && old.lines[0].sizes[1] == 200 && old.inner.level_choice() == old::LOW);
+
+    old, e, _ = Old::decode(samples::samples()[7].text, &arena);
+    test::succeeded(e);
+    test::check(old.level() == HIGH && old.codes.len == 3 && old.codes[1] == old::CLOSE && old.words[1] == "b");
+
+    const Kinds *kinds, Error e2, size_t _ = Kinds::decode(samples::samples()[3].text, &arena);
+    test::succeeded(e2);
+    test::check(kinds.has_may_double() && kinds.may_double() == 0 && kinds.may_shade() == LIGHT);
+}

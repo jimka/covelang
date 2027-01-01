@@ -1,0 +1,2219 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// Generated code for kinds.proto, on the direct path. It is not edited by hand.
+/** The messages of kinds.proto. */
+import std::protobuf::message;
+import protobuf::old;
+import protobuf::shop;
+import std::libc::stddef { offsetof };
+import std::types { int32_t, int64_t, size_t, uint32_t, uint64_t };
+
+enum Shade : int32_t {
+    UNKNOWN_SHADE = 0,
+    LIGHT = 1,
+    DARK = 2,
+}
+
+enum Kinds_OneCase : uint32_t {
+    Kinds_ONE_NOT_SET = 0,
+    Kinds_ONE_DOUBLE_CASE = 81,
+    Kinds_ONE_FLOAT_CASE = 82,
+    Kinds_ONE_INT32_CASE = 83,
+    Kinds_ONE_INT64_CASE = 84,
+    Kinds_ONE_UINT32_CASE = 85,
+    Kinds_ONE_UINT64_CASE = 86,
+    Kinds_ONE_SINT32_CASE = 87,
+    Kinds_ONE_SINT64_CASE = 88,
+    Kinds_ONE_FIXED32_CASE = 89,
+    Kinds_ONE_FIXED64_CASE = 90,
+    Kinds_ONE_SFIXED32_CASE = 91,
+    Kinds_ONE_SFIXED64_CASE = 92,
+    Kinds_ONE_BOOL_CASE = 93,
+    Kinds_ONE_STRING_CASE = 94,
+    Kinds_ONE_BYTES_CASE = 95,
+    Kinds_ONE_SHADE_CASE = 96,
+    Kinds_ONE_LEAF_CASE = 97,
+    Kinds_ONE_OLD_CASE = 98,
+}
+
+struct Kinds {
+    message::Slice<message::Str> _unknown;      // the fields this schema does not have
+    uint32_t _has[1];                           // which fields are set
+    double a_double;                            // field 1
+    float a_float;                              // field 2
+    int32_t a_int32;                            // field 3
+    int64_t a_int64;                            // field 4
+    uint32_t a_uint32;                          // field 5
+    uint64_t a_uint64;                          // field 6
+    int32_t a_sint32;                           // field 7
+    int64_t a_sint64;                           // field 8
+    uint32_t a_fixed32;                         // field 9
+    uint64_t a_fixed64;                         // field 10
+    int32_t a_sfixed32;                         // field 11
+    int64_t a_sfixed64;                         // field 12
+    bool a_bool;                                // field 13
+    message::Str a_string;                      // field 14
+    message::Str a_bytes;                       // field 15
+    Shade a_shade;                              // field 16
+    double _may_double;                         // field 21
+    float _may_float;                           // field 22
+    int32_t _may_int32;                         // field 23
+    int64_t _may_int64;                         // field 24
+    uint32_t _may_uint32;                       // field 25
+    uint64_t _may_uint64;                       // field 26
+    int32_t _may_sint32;                        // field 27
+    int64_t _may_sint64;                        // field 28
+    uint32_t _may_fixed32;                      // field 29
+    uint64_t _may_fixed64;                      // field 30
+    int32_t _may_sfixed32;                      // field 31
+    int64_t _may_sfixed64;                      // field 32
+    bool _may_bool;                             // field 33
+    message::Str _may_string;                   // field 34
+    message::Str _may_bytes;                    // field 35
+    Shade _may_shade;                           // field 36
+    message::Slice<double> all_double;          // field 41
+    message::Slice<float> all_float;            // field 42
+    message::Slice<int32_t> all_int32;          // field 43
+    message::Slice<int64_t> all_int64;          // field 44
+    message::Slice<uint32_t> all_uint32;        // field 45
+    message::Slice<uint64_t> all_uint64;        // field 46
+    message::Slice<int32_t> all_sint32;         // field 47
+    message::Slice<int64_t> all_sint64;         // field 48
+    message::Slice<uint32_t> all_fixed32;       // field 49
+    message::Slice<uint64_t> all_fixed64;       // field 50
+    message::Slice<int32_t> all_sfixed32;       // field 51
+    message::Slice<int64_t> all_sfixed64;       // field 52
+    message::Slice<bool> all_bool;              // field 53
+    message::Slice<message::Str> all_string;    // field 54
+    message::Slice<message::Str> all_bytes;     // field 55
+    message::Slice<Shade> all_shade;            // field 56
+    message::Slice<double> each_double;         // field 61
+    message::Slice<float> each_float;           // field 62
+    message::Slice<int32_t> each_int32;         // field 63
+    message::Slice<int64_t> each_int64;         // field 64
+    message::Slice<uint32_t> each_uint32;       // field 65
+    message::Slice<uint64_t> each_uint64;       // field 66
+    message::Slice<int32_t> each_sint32;        // field 67
+    message::Slice<int64_t> each_sint64;        // field 68
+    message::Slice<uint32_t> each_fixed32;      // field 69
+    message::Slice<uint64_t> each_fixed64;      // field 70
+    message::Slice<int32_t> each_sfixed32;      // field 71
+    message::Slice<int64_t> each_sfixed64;      // field 72
+    message::Slice<bool> each_bool;             // field 73
+    message::Slice<Shade> each_shade;           // field 74
+    Kinds_OneCase _one;
+
+    union {
+        double _one_double;          // field 81
+        float _one_float;            // field 82
+        int32_t _one_int32;          // field 83
+        int64_t _one_int64;          // field 84
+        uint32_t _one_uint32;        // field 85
+        uint64_t _one_uint64;        // field 86
+        int32_t _one_sint32;         // field 87
+        int64_t _one_sint64;         // field 88
+        uint32_t _one_fixed32;       // field 89
+        uint64_t _one_fixed64;       // field 90
+        int32_t _one_sfixed32;       // field 91
+        int64_t _one_sfixed64;       // field 92
+        bool _one_bool;              // field 93
+        message::Str _one_string;    // field 94
+        message::Str _one_bytes;     // field 95
+        Shade _one_shade;            // field 96
+        Leaf *_one_leaf;             // field 97
+        old::Old *_one_old;          // field 98
+    };
+
+    message::Slice<Kinds_TextOfEntry> text_of;        // field 101
+    message::Slice<Kinds_NumberOfEntry> number_of;    // field 102
+    message::Slice<Kinds_LeafOfEntry> leaf_of;        // field 103
+    Kinds *inner;                                     // field 111
+    message::Slice<Kinds> inners;                     // field 112
+    old::Old *old;                                    // field 113
+    message::Slice<old::Old> olds;                    // field 114
+    Leaf *leaf;                                       // field 115
+    message::Slice<Leaf> leaves;                      // field 116
+    int32_t two_bytes;                                // field 2047
+    int32_t greatest;                                 // field 536870911
+}
+
+typedef message::Entry<int32_t, message::Str> Kinds_TextOfEntry;
+
+typedef message::Entry<message::Str, int32_t> Kinds_NumberOfEntry;
+
+typedef message::Entry<bool, Leaf *> Kinds_LeafOfEntry;
+
+struct Leaf {
+    message::Slice<message::Str> _unknown;    // the fields this schema does not have
+    int32_t value;                            // field 1
+    message::Str text;                        // field 2
+}
+
+struct Many {
+    message::Slice<message::Str> _unknown;    // the fields this schema does not have
+    uint32_t _has[2];                         // which fields are set
+    bool _bit_1;                              // field 1
+    bool _bit_2;                              // field 2
+    bool _bit_3;                              // field 3
+    bool _bit_4;                              // field 4
+    bool _bit_5;                              // field 5
+    bool _bit_6;                              // field 6
+    bool _bit_7;                              // field 7
+    bool _bit_8;                              // field 8
+    bool _bit_9;                              // field 9
+    bool _bit_10;                             // field 10
+    bool _bit_11;                             // field 11
+    bool _bit_12;                             // field 12
+    bool _bit_13;                             // field 13
+    bool _bit_14;                             // field 14
+    bool _bit_15;                             // field 15
+    bool _bit_16;                             // field 16
+    bool _bit_17;                             // field 17
+    bool _bit_18;                             // field 18
+    bool _bit_19;                             // field 19
+    bool _bit_20;                             // field 20
+    bool _bit_21;                             // field 21
+    bool _bit_22;                             // field 22
+    bool _bit_23;                             // field 23
+    bool _bit_24;                             // field 24
+    bool _bit_25;                             // field 25
+    bool _bit_26;                             // field 26
+    bool _bit_27;                             // field 27
+    bool _bit_28;                             // field 28
+    bool _bit_29;                             // field 29
+    bool _bit_30;                             // field 30
+    bool _bit_31;                             // field 31
+    bool _bit_32;                             // field 32
+    bool _bit_33;                             // field 33
+    bool _bit_34;                             // field 34
+}
+
+static const message::_Field _Kinds_fields[] = {
+    { 1 << 3 | 1, offsetof(Kinds, a_double), 0, message::_DOUBLE, 0, nullptr },
+    { 2 << 3 | 5, offsetof(Kinds, a_float), 0, message::_FLOAT, 0, nullptr },
+    { 3 << 3 | 0, offsetof(Kinds, a_int32), 0, message::_INT32, 0, nullptr },
+    { 4 << 3 | 0, offsetof(Kinds, a_int64), 0, message::_INT64, 0, nullptr },
+    { 5 << 3 | 0, offsetof(Kinds, a_uint32), 0, message::_UINT32, 0, nullptr },
+    { 6 << 3 | 0, offsetof(Kinds, a_uint64), 0, message::_UINT64, 0, nullptr },
+    { 7 << 3 | 0, offsetof(Kinds, a_sint32), 0, message::_SINT32, 0, nullptr },
+    { 8 << 3 | 0, offsetof(Kinds, a_sint64), 0, message::_SINT64, 0, nullptr },
+    { 9 << 3 | 5, offsetof(Kinds, a_fixed32), 0, message::_FIXED32, 0, nullptr },
+    { 10 << 3 | 1, offsetof(Kinds, a_fixed64), 0, message::_FIXED64, 0, nullptr },
+    { 11 << 3 | 5, offsetof(Kinds, a_sfixed32), 0, message::_SFIXED32, 0, nullptr },
+    { 12 << 3 | 1, offsetof(Kinds, a_sfixed64), 0, message::_SFIXED64, 0, nullptr },
+    { 13 << 3 | 0, offsetof(Kinds, a_bool), 0, message::_BOOL, 0, nullptr },
+    { 14 << 3 | 2, offsetof(Kinds, a_string), 0, message::_STRING, 0, nullptr },
+    { 15 << 3 | 2, offsetof(Kinds, a_bytes), 0, message::_BYTES, 0, nullptr },
+    { 16 << 3 | 0, offsetof(Kinds, a_shade), 0, message::_ENUM, 0, nullptr },
+    { 21 << 3 | 1, offsetof(Kinds, _may_double), 1, message::_DOUBLE, 0, nullptr },
+    { 22 << 3 | 5, offsetof(Kinds, _may_float), 2, message::_FLOAT, 0, nullptr },
+    { 23 << 3 | 0, offsetof(Kinds, _may_int32), 3, message::_INT32, 0, nullptr },
+    { 24 << 3 | 0, offsetof(Kinds, _may_int64), 4, message::_INT64, 0, nullptr },
+    { 25 << 3 | 0, offsetof(Kinds, _may_uint32), 5, message::_UINT32, 0, nullptr },
+    { 26 << 3 | 0, offsetof(Kinds, _may_uint64), 6, message::_UINT64, 0, nullptr },
+    { 27 << 3 | 0, offsetof(Kinds, _may_sint32), 7, message::_SINT32, 0, nullptr },
+    { 28 << 3 | 0, offsetof(Kinds, _may_sint64), 8, message::_SINT64, 0, nullptr },
+    { 29 << 3 | 5, offsetof(Kinds, _may_fixed32), 9, message::_FIXED32, 0, nullptr },
+    { 30 << 3 | 1, offsetof(Kinds, _may_fixed64), 10, message::_FIXED64, 0, nullptr },
+    { 31 << 3 | 5, offsetof(Kinds, _may_sfixed32), 11, message::_SFIXED32, 0, nullptr },
+    { 32 << 3 | 1, offsetof(Kinds, _may_sfixed64), 12, message::_SFIXED64, 0, nullptr },
+    { 33 << 3 | 0, offsetof(Kinds, _may_bool), 13, message::_BOOL, 0, nullptr },
+    { 34 << 3 | 2, offsetof(Kinds, _may_string), 14, message::_STRING, 0, nullptr },
+    { 35 << 3 | 2, offsetof(Kinds, _may_bytes), 15, message::_BYTES, 0, nullptr },
+    { 36 << 3 | 0, offsetof(Kinds, _may_shade), 16, message::_ENUM, 0, nullptr },
+    { 41 << 3 | 2, offsetof(Kinds, all_double), 0, message::_DOUBLE | message::_REPEATED, 0, nullptr },
+    { 42 << 3 | 2, offsetof(Kinds, all_float), 0, message::_FLOAT | message::_REPEATED, 0, nullptr },
+    { 43 << 3 | 2, offsetof(Kinds, all_int32), 0, message::_INT32 | message::_REPEATED, 0, nullptr },
+    { 44 << 3 | 2, offsetof(Kinds, all_int64), 0, message::_INT64 | message::_REPEATED, 0, nullptr },
+    { 45 << 3 | 2, offsetof(Kinds, all_uint32), 0, message::_UINT32 | message::_REPEATED, 0, nullptr },
+    { 46 << 3 | 2, offsetof(Kinds, all_uint64), 0, message::_UINT64 | message::_REPEATED, 0, nullptr },
+    { 47 << 3 | 2, offsetof(Kinds, all_sint32), 0, message::_SINT32 | message::_REPEATED, 0, nullptr },
+    { 48 << 3 | 2, offsetof(Kinds, all_sint64), 0, message::_SINT64 | message::_REPEATED, 0, nullptr },
+    { 49 << 3 | 2, offsetof(Kinds, all_fixed32), 0, message::_FIXED32 | message::_REPEATED, 0, nullptr },
+    { 50 << 3 | 2, offsetof(Kinds, all_fixed64), 0, message::_FIXED64 | message::_REPEATED, 0, nullptr },
+    { 51 << 3 | 2, offsetof(Kinds, all_sfixed32), 0, message::_SFIXED32 | message::_REPEATED, 0, nullptr },
+    { 52 << 3 | 2, offsetof(Kinds, all_sfixed64), 0, message::_SFIXED64 | message::_REPEATED, 0, nullptr },
+    { 53 << 3 | 2, offsetof(Kinds, all_bool), 0, message::_BOOL | message::_REPEATED, 0, nullptr },
+    { 54 << 3 | 2, offsetof(Kinds, all_string), 0, message::_STRING | message::_REPEATED, 0, nullptr },
+    { 55 << 3 | 2, offsetof(Kinds, all_bytes), 0, message::_BYTES | message::_REPEATED, 0, nullptr },
+    { 56 << 3 | 2, offsetof(Kinds, all_shade), 0, message::_ENUM | message::_REPEATED, 0, nullptr },
+    { 61 << 3 | 1, offsetof(Kinds, each_double), 0, message::_DOUBLE | message::_REPEATED, 0, nullptr },
+    { 62 << 3 | 5, offsetof(Kinds, each_float), 0, message::_FLOAT | message::_REPEATED, 0, nullptr },
+    { 63 << 3 | 0, offsetof(Kinds, each_int32), 0, message::_INT32 | message::_REPEATED, 0, nullptr },
+    { 64 << 3 | 0, offsetof(Kinds, each_int64), 0, message::_INT64 | message::_REPEATED, 0, nullptr },
+    { 65 << 3 | 0, offsetof(Kinds, each_uint32), 0, message::_UINT32 | message::_REPEATED, 0, nullptr },
+    { 66 << 3 | 0, offsetof(Kinds, each_uint64), 0, message::_UINT64 | message::_REPEATED, 0, nullptr },
+    { 67 << 3 | 0, offsetof(Kinds, each_sint32), 0, message::_SINT32 | message::_REPEATED, 0, nullptr },
+    { 68 << 3 | 0, offsetof(Kinds, each_sint64), 0, message::_SINT64 | message::_REPEATED, 0, nullptr },
+    { 69 << 3 | 5, offsetof(Kinds, each_fixed32), 0, message::_FIXED32 | message::_REPEATED, 0, nullptr },
+    { 70 << 3 | 1, offsetof(Kinds, each_fixed64), 0, message::_FIXED64 | message::_REPEATED, 0, nullptr },
+    { 71 << 3 | 5, offsetof(Kinds, each_sfixed32), 0, message::_SFIXED32 | message::_REPEATED, 0, nullptr },
+    { 72 << 3 | 1, offsetof(Kinds, each_sfixed64), 0, message::_SFIXED64 | message::_REPEATED, 0, nullptr },
+    { 73 << 3 | 0, offsetof(Kinds, each_bool), 0, message::_BOOL | message::_REPEATED, 0, nullptr },
+    { 74 << 3 | 0, offsetof(Kinds, each_shade), 0, message::_ENUM | message::_REPEATED, 0, nullptr },
+    { 81 << 3 | 1, offsetof(Kinds, _one_double), message::_ONEOF | offsetof(Kinds, _one), message::_DOUBLE, 0,
+      nullptr },
+    { 82 << 3 | 5, offsetof(Kinds, _one_float), message::_ONEOF | offsetof(Kinds, _one), message::_FLOAT, 0, nullptr },
+    { 83 << 3 | 0, offsetof(Kinds, _one_int32), message::_ONEOF | offsetof(Kinds, _one), message::_INT32, 0, nullptr },
+    { 84 << 3 | 0, offsetof(Kinds, _one_int64), message::_ONEOF | offsetof(Kinds, _one), message::_INT64, 0, nullptr },
+    { 85 << 3 | 0, offsetof(Kinds, _one_uint32), message::_ONEOF | offsetof(Kinds, _one), message::_UINT32, 0,
+      nullptr },
+    { 86 << 3 | 0, offsetof(Kinds, _one_uint64), message::_ONEOF | offsetof(Kinds, _one), message::_UINT64, 0,
+      nullptr },
+    { 87 << 3 | 0, offsetof(Kinds, _one_sint32), message::_ONEOF | offsetof(Kinds, _one), message::_SINT32, 0,
+      nullptr },
+    { 88 << 3 | 0, offsetof(Kinds, _one_sint64), message::_ONEOF | offsetof(Kinds, _one), message::_SINT64, 0,
+      nullptr },
+    { 89 << 3 | 5, offsetof(Kinds, _one_fixed32), message::_ONEOF | offsetof(Kinds, _one), message::_FIXED32, 0,
+      nullptr },
+    { 90 << 3 | 1, offsetof(Kinds, _one_fixed64), message::_ONEOF | offsetof(Kinds, _one), message::_FIXED64, 0,
+      nullptr },
+    { 91 << 3 | 5, offsetof(Kinds, _one_sfixed32), message::_ONEOF | offsetof(Kinds, _one), message::_SFIXED32, 0,
+      nullptr },
+    { 92 << 3 | 1, offsetof(Kinds, _one_sfixed64), message::_ONEOF | offsetof(Kinds, _one), message::_SFIXED64, 0,
+      nullptr },
+    { 93 << 3 | 0, offsetof(Kinds, _one_bool), message::_ONEOF | offsetof(Kinds, _one), message::_BOOL, 0, nullptr },
+    { 94 << 3 | 2, offsetof(Kinds, _one_string), message::_ONEOF | offsetof(Kinds, _one), message::_STRING, 0,
+      nullptr },
+    { 95 << 3 | 2, offsetof(Kinds, _one_bytes), message::_ONEOF | offsetof(Kinds, _one), message::_BYTES, 0, nullptr },
+    { 96 << 3 | 0, offsetof(Kinds, _one_shade), message::_ONEOF | offsetof(Kinds, _one), message::_ENUM, 0, nullptr },
+    { 97 << 3 | 2, offsetof(Kinds, _one_leaf), message::_ONEOF | offsetof(Kinds, _one), message::_MESSAGE, 0,
+      &_Leaf_table },
+    { 98 << 3 | 2, offsetof(Kinds, _one_old), message::_ONEOF | offsetof(Kinds, _one), message::_MESSAGE, 0,
+      &old::_Old_table },
+    { 101 << 3 | 2, offsetof(Kinds, text_of), 0, message::_MESSAGE | message::_REPEATED, message::_MAP,
+      &_Kinds_TextOfEntry_table },
+    { 102 << 3 | 2, offsetof(Kinds, number_of), 0, message::_MESSAGE | message::_REPEATED, message::_MAP,
+      &_Kinds_NumberOfEntry_table },
+    { 103 << 3 | 2, offsetof(Kinds, leaf_of), 0, message::_MESSAGE | message::_REPEATED, message::_MAP,
+      &_Kinds_LeafOfEntry_table },
+    { 111 << 3 | 2, offsetof(Kinds, inner), 0, message::_MESSAGE, 0, &_Kinds_table },
+    { 112 << 3 | 2, offsetof(Kinds, inners), 0, message::_MESSAGE | message::_REPEATED, 0, &_Kinds_table },
+    { 113 << 3 | 2, offsetof(Kinds, old), 0, message::_MESSAGE, 0, &old::_Old_table },
+    { 114 << 3 | 2, offsetof(Kinds, olds), 0, message::_MESSAGE | message::_REPEATED, 0, &old::_Old_table },
+    { 115 << 3 | 2, offsetof(Kinds, leaf), 0, message::_MESSAGE, 0, &_Leaf_table },
+    { 116 << 3 | 2, offsetof(Kinds, leaves), 0, message::_MESSAGE | message::_REPEATED, 0, &_Leaf_table },
+    { 2047 << 3 | 0, offsetof(Kinds, two_bytes), 0, message::_INT32, 0, nullptr },
+    { 536870911U << 3 | 0, offsetof(Kinds, greatest), 0, message::_INT32, 0, nullptr },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Kinds_table = { _Kinds_fields, 91, 16, sizeof(Kinds), false };
+
+const char *_Kinds_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Kinds *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 1:
+            p = message::_read_number(d, message::_DOUBLE, p, end, &m.a_double);
+            break;
+        case 2 << 3 | 5:
+            p = message::_read_number(d, message::_FLOAT, p, end, &m.a_float);
+            break;
+        case 3 << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m.a_int32);
+            break;
+        case 4 << 3 | 0:
+            p = message::_read_number(d, message::_INT64, p, end, &m.a_int64);
+            break;
+        case 5 << 3 | 0:
+            p = message::_read_number(d, message::_UINT32, p, end, &m.a_uint32);
+            break;
+        case 6 << 3 | 0:
+            p = message::_read_number(d, message::_UINT64, p, end, &m.a_uint64);
+            break;
+        case 7 << 3 | 0:
+            p = message::_read_number(d, message::_SINT32, p, end, &m.a_sint32);
+            break;
+        case 8 << 3 | 0:
+            p = message::_read_number(d, message::_SINT64, p, end, &m.a_sint64);
+            break;
+        case 9 << 3 | 5:
+            p = message::_read_number(d, message::_FIXED32, p, end, &m.a_fixed32);
+            break;
+        case 10 << 3 | 1:
+            p = message::_read_number(d, message::_FIXED64, p, end, &m.a_fixed64);
+            break;
+        case 11 << 3 | 5:
+            p = message::_read_number(d, message::_SFIXED32, p, end, &m.a_sfixed32);
+            break;
+        case 12 << 3 | 1:
+            p = message::_read_number(d, message::_SFIXED64, p, end, &m.a_sfixed64);
+            break;
+        case 13 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m.a_bool);
+            break;
+        case 14 << 3 | 2:
+            p = message::_read_text(d, message::_STRING, p, end, &m.a_string);
+            break;
+        case 15 << 3 | 2:
+            p = message::_read_text(d, message::_BYTES, p, end, &m.a_bytes);
+            break;
+        case 16 << 3 | 0:
+            p = message::_read_number(d, message::_ENUM, p, end, &m.a_shade);
+            break;
+        case 21 << 3 | 1:
+            p = message::_read_number(d, message::_DOUBLE, p, end, &m._may_double);
+            m._has[0] |= (uint32_t)1 << 0;
+            break;
+        case 22 << 3 | 5:
+            p = message::_read_number(d, message::_FLOAT, p, end, &m._may_float);
+            m._has[0] |= (uint32_t)1 << 1;
+            break;
+        case 23 << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m._may_int32);
+            m._has[0] |= (uint32_t)1 << 2;
+            break;
+        case 24 << 3 | 0:
+            p = message::_read_number(d, message::_INT64, p, end, &m._may_int64);
+            m._has[0] |= (uint32_t)1 << 3;
+            break;
+        case 25 << 3 | 0:
+            p = message::_read_number(d, message::_UINT32, p, end, &m._may_uint32);
+            m._has[0] |= (uint32_t)1 << 4;
+            break;
+        case 26 << 3 | 0:
+            p = message::_read_number(d, message::_UINT64, p, end, &m._may_uint64);
+            m._has[0] |= (uint32_t)1 << 5;
+            break;
+        case 27 << 3 | 0:
+            p = message::_read_number(d, message::_SINT32, p, end, &m._may_sint32);
+            m._has[0] |= (uint32_t)1 << 6;
+            break;
+        case 28 << 3 | 0:
+            p = message::_read_number(d, message::_SINT64, p, end, &m._may_sint64);
+            m._has[0] |= (uint32_t)1 << 7;
+            break;
+        case 29 << 3 | 5:
+            p = message::_read_number(d, message::_FIXED32, p, end, &m._may_fixed32);
+            m._has[0] |= (uint32_t)1 << 8;
+            break;
+        case 30 << 3 | 1:
+            p = message::_read_number(d, message::_FIXED64, p, end, &m._may_fixed64);
+            m._has[0] |= (uint32_t)1 << 9;
+            break;
+        case 31 << 3 | 5:
+            p = message::_read_number(d, message::_SFIXED32, p, end, &m._may_sfixed32);
+            m._has[0] |= (uint32_t)1 << 10;
+            break;
+        case 32 << 3 | 1:
+            p = message::_read_number(d, message::_SFIXED64, p, end, &m._may_sfixed64);
+            m._has[0] |= (uint32_t)1 << 11;
+            break;
+        case 33 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._may_bool);
+            m._has[0] |= (uint32_t)1 << 12;
+            break;
+        case 34 << 3 | 2:
+            p = message::_read_text(d, message::_STRING, p, end, &m._may_string);
+            m._has[0] |= (uint32_t)1 << 13;
+            break;
+        case 35 << 3 | 2:
+            p = message::_read_text(d, message::_BYTES, p, end, &m._may_bytes);
+            m._has[0] |= (uint32_t)1 << 14;
+            break;
+        case 36 << 3 | 0:
+            p = message::_read_number(d, message::_ENUM, p, end, &m._may_shade);
+            m._has[0] |= (uint32_t)1 << 15;
+            break;
+        case 41 << 3 | 2:
+            p = message::_read_repeated(d, &_Kinds_fields[32], m, p, end);
+            break;
+        case 42 << 3 | 2:
+            p = message::_read_repeated(d, &_Kinds_fields[33], m, p, end);
+            break;
+        case 43 << 3 | 2:
+            p = message::_read_repeated(d, &_Kinds_fields[34], m, p, end);
+            break;
+        case 44 << 3 | 2:
+            p = message::_read_repeated(d, &_Kinds_fields[35], m, p, end);
+            break;
+        case 45 << 3 | 2:
+            p = message::_read_repeated(d, &_Kinds_fields[36], m, p, end);
+            break;
+        case 46 << 3 | 2:
+            p = message::_read_repeated(d, &_Kinds_fields[37], m, p, end);
+            break;
+        case 47 << 3 | 2:
+            p = message::_read_repeated(d, &_Kinds_fields[38], m, p, end);
+            break;
+        case 48 << 3 | 2:
+            p = message::_read_repeated(d, &_Kinds_fields[39], m, p, end);
+            break;
+        case 49 << 3 | 2:
+            p = message::_read_repeated(d, &_Kinds_fields[40], m, p, end);
+            break;
+        case 50 << 3 | 2:
+            p = message::_read_repeated(d, &_Kinds_fields[41], m, p, end);
+            break;
+        case 51 << 3 | 2:
+            p = message::_read_repeated(d, &_Kinds_fields[42], m, p, end);
+            break;
+        case 52 << 3 | 2:
+            p = message::_read_repeated(d, &_Kinds_fields[43], m, p, end);
+            break;
+        case 53 << 3 | 2:
+            p = message::_read_repeated(d, &_Kinds_fields[44], m, p, end);
+            break;
+        case 54 << 3 | 2:
+            p = message::_read_repeated(d, &_Kinds_fields[45], m, p, end);
+            break;
+        case 55 << 3 | 2:
+            p = message::_read_repeated(d, &_Kinds_fields[46], m, p, end);
+            break;
+        case 56 << 3 | 2:
+            p = message::_read_repeated(d, &_Kinds_fields[47], m, p, end);
+            break;
+        case 61 << 3 | 1:
+            p = message::_read_repeated(d, &_Kinds_fields[48], m, p, end);
+            break;
+        case 62 << 3 | 5:
+            p = message::_read_repeated(d, &_Kinds_fields[49], m, p, end);
+            break;
+        case 63 << 3 | 0:
+            p = message::_read_repeated(d, &_Kinds_fields[50], m, p, end);
+            break;
+        case 64 << 3 | 0:
+            p = message::_read_repeated(d, &_Kinds_fields[51], m, p, end);
+            break;
+        case 65 << 3 | 0:
+            p = message::_read_repeated(d, &_Kinds_fields[52], m, p, end);
+            break;
+        case 66 << 3 | 0:
+            p = message::_read_repeated(d, &_Kinds_fields[53], m, p, end);
+            break;
+        case 67 << 3 | 0:
+            p = message::_read_repeated(d, &_Kinds_fields[54], m, p, end);
+            break;
+        case 68 << 3 | 0:
+            p = message::_read_repeated(d, &_Kinds_fields[55], m, p, end);
+            break;
+        case 69 << 3 | 5:
+            p = message::_read_repeated(d, &_Kinds_fields[56], m, p, end);
+            break;
+        case 70 << 3 | 1:
+            p = message::_read_repeated(d, &_Kinds_fields[57], m, p, end);
+            break;
+        case 71 << 3 | 5:
+            p = message::_read_repeated(d, &_Kinds_fields[58], m, p, end);
+            break;
+        case 72 << 3 | 1:
+            p = message::_read_repeated(d, &_Kinds_fields[59], m, p, end);
+            break;
+        case 73 << 3 | 0:
+            p = message::_read_repeated(d, &_Kinds_fields[60], m, p, end);
+            break;
+        case 74 << 3 | 0:
+            p = message::_read_repeated(d, &_Kinds_fields[61], m, p, end);
+            break;
+        case 81 << 3 | 1:
+            p = message::_read_number(d, message::_DOUBLE, p, end, &m._one_double);
+            m._one = Kinds_ONE_DOUBLE_CASE;
+            break;
+        case 82 << 3 | 5:
+            p = message::_read_number(d, message::_FLOAT, p, end, &m._one_float);
+            m._one = Kinds_ONE_FLOAT_CASE;
+            break;
+        case 83 << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m._one_int32);
+            m._one = Kinds_ONE_INT32_CASE;
+            break;
+        case 84 << 3 | 0:
+            p = message::_read_number(d, message::_INT64, p, end, &m._one_int64);
+            m._one = Kinds_ONE_INT64_CASE;
+            break;
+        case 85 << 3 | 0:
+            p = message::_read_number(d, message::_UINT32, p, end, &m._one_uint32);
+            m._one = Kinds_ONE_UINT32_CASE;
+            break;
+        case 86 << 3 | 0:
+            p = message::_read_number(d, message::_UINT64, p, end, &m._one_uint64);
+            m._one = Kinds_ONE_UINT64_CASE;
+            break;
+        case 87 << 3 | 0:
+            p = message::_read_number(d, message::_SINT32, p, end, &m._one_sint32);
+            m._one = Kinds_ONE_SINT32_CASE;
+            break;
+        case 88 << 3 | 0:
+            p = message::_read_number(d, message::_SINT64, p, end, &m._one_sint64);
+            m._one = Kinds_ONE_SINT64_CASE;
+            break;
+        case 89 << 3 | 5:
+            p = message::_read_number(d, message::_FIXED32, p, end, &m._one_fixed32);
+            m._one = Kinds_ONE_FIXED32_CASE;
+            break;
+        case 90 << 3 | 1:
+            p = message::_read_number(d, message::_FIXED64, p, end, &m._one_fixed64);
+            m._one = Kinds_ONE_FIXED64_CASE;
+            break;
+        case 91 << 3 | 5:
+            p = message::_read_number(d, message::_SFIXED32, p, end, &m._one_sfixed32);
+            m._one = Kinds_ONE_SFIXED32_CASE;
+            break;
+        case 92 << 3 | 1:
+            p = message::_read_number(d, message::_SFIXED64, p, end, &m._one_sfixed64);
+            m._one = Kinds_ONE_SFIXED64_CASE;
+            break;
+        case 93 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._one_bool);
+            m._one = Kinds_ONE_BOOL_CASE;
+            break;
+        case 94 << 3 | 2:
+            p = message::_read_text(d, message::_STRING, p, end, &m._one_string);
+            m._one = Kinds_ONE_STRING_CASE;
+            break;
+        case 95 << 3 | 2:
+            p = message::_read_text(d, message::_BYTES, p, end, &m._one_bytes);
+            m._one = Kinds_ONE_BYTES_CASE;
+            break;
+        case 96 << 3 | 0:
+            p = message::_read_number(d, message::_ENUM, p, end, &m._one_shade);
+            m._one = Kinds_ONE_SHADE_CASE;
+            break;
+        case 97 << 3 | 2:
+            m._one_leaf = m._one == Kinds_ONE_LEAF_CASE ? m._one_leaf : nullptr;
+            p = message::_read_message(d, &_Leaf_table, _Leaf_read, at, p, end, &m._one_leaf);
+            m._one = Kinds_ONE_LEAF_CASE;
+            break;
+        case 98 << 3 | 2:
+            m._one_old = m._one == Kinds_ONE_OLD_CASE ? m._one_old : nullptr;
+            p = message::_read_message(d, &old::_Old_table, old::_Old_read, at, p, end, &m._one_old);
+            m._one = Kinds_ONE_OLD_CASE;
+            break;
+        case 101 << 3 | 2:
+            p = message::_read_messages(d, &_Kinds_TextOfEntry_table, _Kinds_TextOfEntry_read, tag, at, p, end,
+                                        &m.text_of);
+
+            break;
+        case 102 << 3 | 2:
+            p = message::_read_messages(d, &_Kinds_NumberOfEntry_table, _Kinds_NumberOfEntry_read, tag, at, p, end,
+                                        &m.number_of);
+
+            break;
+        case 103 << 3 | 2:
+            p = message::_read_messages(d, &_Kinds_LeafOfEntry_table, _Kinds_LeafOfEntry_read, tag, at, p, end,
+                                        &m.leaf_of);
+
+            break;
+        case 111 << 3 | 2:
+            p = message::_read_message(d, &_Kinds_table, _Kinds_read, at, p, end, &m.inner);
+            break;
+        case 112 << 3 | 2:
+            p = message::_read_messages(d, &_Kinds_table, _Kinds_read, tag, at, p, end, &m.inners);
+            break;
+        case 113 << 3 | 2:
+            p = message::_read_message(d, &old::_Old_table, old::_Old_read, at, p, end, &m.old);
+            break;
+        case 114 << 3 | 2:
+            p = message::_read_messages(d, &old::_Old_table, old::_Old_read, tag, at, p, end, &m.olds);
+            break;
+        case 115 << 3 | 2:
+            p = message::_read_message(d, &_Leaf_table, _Leaf_read, at, p, end, &m.leaf);
+            break;
+        case 116 << 3 | 2:
+            p = message::_read_messages(d, &_Leaf_table, _Leaf_read, tag, at, p, end, &m.leaves);
+            break;
+        case 2047 << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m.two_bytes);
+            break;
+        case 536870911U << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m.greatest);
+            break;
+        default:
+            p = message::_read_other(d, &_Kinds_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Kinds_write(message::_Encoder *e, char *p, const void *from) {
+    const Kinds *m = from;
+    p = message::_write_plain(e, p, 536870911U << 3 | 0, message::_INT32, &m.greatest);
+    p = message::_write_plain(e, p, 2047 << 3 | 0, message::_INT32, &m.two_bytes);
+    p = message::_write_messages(e, p, 116 << 3 | 2, &_Leaf_table, _Leaf_write, &m.leaves);
+    p = message::_write_message(e, p, 115 << 3 | 2, &_Leaf_table, _Leaf_write, m.leaf);
+    p = message::_write_messages(e, p, 114 << 3 | 2, &old::_Old_table, old::_Old_write, &m.olds);
+    p = message::_write_message(e, p, 113 << 3 | 2, &old::_Old_table, old::_Old_write, m.old);
+    p = message::_write_messages(e, p, 112 << 3 | 2, &_Kinds_table, _Kinds_write, &m.inners);
+    p = message::_write_message(e, p, 111 << 3 | 2, &_Kinds_table, _Kinds_write, m.inner);
+    p = message::_write_messages(e, p, 103 << 3 | 2, &_Kinds_LeafOfEntry_table, _Kinds_LeafOfEntry_write, &m.leaf_of);
+
+    p = message::_write_messages(e, p, 102 << 3 | 2, &_Kinds_NumberOfEntry_table, _Kinds_NumberOfEntry_write,
+                                 &m.number_of);
+
+    p = message::_write_messages(e, p, 101 << 3 | 2, &_Kinds_TextOfEntry_table, _Kinds_TextOfEntry_write, &m.text_of);
+    const old::Old *one_old = m._one == Kinds_ONE_OLD_CASE ? m._one_old : nullptr;
+    p = message::_write_message(e, p, 98 << 3 | 2, &old::_Old_table, old::_Old_write, one_old);
+    const Leaf *one_leaf = m._one == Kinds_ONE_LEAF_CASE ? m._one_leaf : nullptr;
+    p = message::_write_message(e, p, 97 << 3 | 2, &_Leaf_table, _Leaf_write, one_leaf);
+    p = message::_write_number(e, p, 96 << 3 | 0, message::_ENUM, m._one == Kinds_ONE_SHADE_CASE, &m._one_shade);
+    p = message::_write_text(e, p, 95 << 3 | 2, message::_BYTES, m._one == Kinds_ONE_BYTES_CASE, &m._one_bytes);
+    p = message::_write_text(e, p, 94 << 3 | 2, message::_STRING, m._one == Kinds_ONE_STRING_CASE, &m._one_string);
+    p = message::_write_number(e, p, 93 << 3 | 0, message::_BOOL, m._one == Kinds_ONE_BOOL_CASE, &m._one_bool);
+
+    p = message::_write_number(e, p, 92 << 3 | 1, message::_SFIXED64, m._one == Kinds_ONE_SFIXED64_CASE,
+                               &m._one_sfixed64);
+
+    p = message::_write_number(e, p, 91 << 3 | 5, message::_SFIXED32, m._one == Kinds_ONE_SFIXED32_CASE,
+                               &m._one_sfixed32);
+
+    p = message::_write_number(e, p, 90 << 3 | 1, message::_FIXED64, m._one == Kinds_ONE_FIXED64_CASE, &m._one_fixed64);
+    p = message::_write_number(e, p, 89 << 3 | 5, message::_FIXED32, m._one == Kinds_ONE_FIXED32_CASE, &m._one_fixed32);
+    p = message::_write_number(e, p, 88 << 3 | 0, message::_SINT64, m._one == Kinds_ONE_SINT64_CASE, &m._one_sint64);
+    p = message::_write_number(e, p, 87 << 3 | 0, message::_SINT32, m._one == Kinds_ONE_SINT32_CASE, &m._one_sint32);
+    p = message::_write_number(e, p, 86 << 3 | 0, message::_UINT64, m._one == Kinds_ONE_UINT64_CASE, &m._one_uint64);
+    p = message::_write_number(e, p, 85 << 3 | 0, message::_UINT32, m._one == Kinds_ONE_UINT32_CASE, &m._one_uint32);
+    p = message::_write_number(e, p, 84 << 3 | 0, message::_INT64, m._one == Kinds_ONE_INT64_CASE, &m._one_int64);
+    p = message::_write_number(e, p, 83 << 3 | 0, message::_INT32, m._one == Kinds_ONE_INT32_CASE, &m._one_int32);
+    p = message::_write_number(e, p, 82 << 3 | 5, message::_FLOAT, m._one == Kinds_ONE_FLOAT_CASE, &m._one_float);
+    p = message::_write_number(e, p, 81 << 3 | 1, message::_DOUBLE, m._one == Kinds_ONE_DOUBLE_CASE, &m._one_double);
+    p = message::_write_repeated(e, p, &_Kinds_fields[61], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[60], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[59], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[58], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[57], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[56], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[55], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[54], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[53], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[52], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[51], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[50], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[49], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[48], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[47], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[46], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[45], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[44], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[43], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[42], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[41], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[40], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[39], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[38], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[37], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[36], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[35], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[34], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[33], m);
+    p = message::_write_repeated(e, p, &_Kinds_fields[32], m);
+    p = message::_write_number(e, p, 36 << 3 | 0, message::_ENUM, m.has_may_shade(), &m._may_shade);
+    p = message::_write_text(e, p, 35 << 3 | 2, message::_BYTES, m.has_may_bytes(), &m._may_bytes);
+    p = message::_write_text(e, p, 34 << 3 | 2, message::_STRING, m.has_may_string(), &m._may_string);
+    p = message::_write_number(e, p, 33 << 3 | 0, message::_BOOL, m.has_may_bool(), &m._may_bool);
+    p = message::_write_number(e, p, 32 << 3 | 1, message::_SFIXED64, m.has_may_sfixed64(), &m._may_sfixed64);
+    p = message::_write_number(e, p, 31 << 3 | 5, message::_SFIXED32, m.has_may_sfixed32(), &m._may_sfixed32);
+    p = message::_write_number(e, p, 30 << 3 | 1, message::_FIXED64, m.has_may_fixed64(), &m._may_fixed64);
+    p = message::_write_number(e, p, 29 << 3 | 5, message::_FIXED32, m.has_may_fixed32(), &m._may_fixed32);
+    p = message::_write_number(e, p, 28 << 3 | 0, message::_SINT64, m.has_may_sint64(), &m._may_sint64);
+    p = message::_write_number(e, p, 27 << 3 | 0, message::_SINT32, m.has_may_sint32(), &m._may_sint32);
+    p = message::_write_number(e, p, 26 << 3 | 0, message::_UINT64, m.has_may_uint64(), &m._may_uint64);
+    p = message::_write_number(e, p, 25 << 3 | 0, message::_UINT32, m.has_may_uint32(), &m._may_uint32);
+    p = message::_write_number(e, p, 24 << 3 | 0, message::_INT64, m.has_may_int64(), &m._may_int64);
+    p = message::_write_number(e, p, 23 << 3 | 0, message::_INT32, m.has_may_int32(), &m._may_int32);
+    p = message::_write_number(e, p, 22 << 3 | 5, message::_FLOAT, m.has_may_float(), &m._may_float);
+    p = message::_write_number(e, p, 21 << 3 | 1, message::_DOUBLE, m.has_may_double(), &m._may_double);
+    p = message::_write_plain(e, p, 16 << 3 | 0, message::_ENUM, &m.a_shade);
+    p = message::_write_text(e, p, 15 << 3 | 2, message::_BYTES, m.a_bytes.len != 0, &m.a_bytes);
+    p = message::_write_text(e, p, 14 << 3 | 2, message::_STRING, m.a_string.len != 0, &m.a_string);
+    p = message::_write_plain(e, p, 13 << 3 | 0, message::_BOOL, &m.a_bool);
+    p = message::_write_plain(e, p, 12 << 3 | 1, message::_SFIXED64, &m.a_sfixed64);
+    p = message::_write_plain(e, p, 11 << 3 | 5, message::_SFIXED32, &m.a_sfixed32);
+    p = message::_write_plain(e, p, 10 << 3 | 1, message::_FIXED64, &m.a_fixed64);
+    p = message::_write_plain(e, p, 9 << 3 | 5, message::_FIXED32, &m.a_fixed32);
+    p = message::_write_plain(e, p, 8 << 3 | 0, message::_SINT64, &m.a_sint64);
+    p = message::_write_plain(e, p, 7 << 3 | 0, message::_SINT32, &m.a_sint32);
+    p = message::_write_plain(e, p, 6 << 3 | 0, message::_UINT64, &m.a_uint64);
+    p = message::_write_plain(e, p, 5 << 3 | 0, message::_UINT32, &m.a_uint32);
+    p = message::_write_plain(e, p, 4 << 3 | 0, message::_INT64, &m.a_int64);
+    p = message::_write_plain(e, p, 3 << 3 | 0, message::_INT32, &m.a_int32);
+    p = message::_write_plain(e, p, 2 << 3 | 5, message::_FLOAT, &m.a_float);
+    p = message::_write_plain(e, p, 1 << 3 | 1, message::_DOUBLE, &m.a_double);
+
+    return p;
+}
+
+impl Kinds {
+    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {
+        void *made, message::Error e, size_t at = message::_decode(&_Kinds_table, bytes, arena, copy, _Kinds_read);
+
+        return made, e, at;
+    }
+
+    message::Error encode(message::Builder *out) const {
+        return message::_encode(&_Kinds_table, self, out, _Kinds_write);
+    }
+
+    inline bool has_may_double() const {
+        return (self._has[0] >> 0 & 1) != 0;
+    }
+
+    inline double may_double() const {
+        return self.has_may_double() ? self._may_double : 0;
+    }
+
+    inline void set_may_double(double value) {
+        self._may_double = value;
+        self._has[0] |= (uint32_t)1 << 0;
+    }
+
+    inline void clear_may_double() {
+        self._has[0] &= ~((uint32_t)1 << 0);
+    }
+
+    inline bool has_may_float() const {
+        return (self._has[0] >> 1 & 1) != 0;
+    }
+
+    inline float may_float() const {
+        return self.has_may_float() ? self._may_float : 0;
+    }
+
+    inline void set_may_float(float value) {
+        self._may_float = value;
+        self._has[0] |= (uint32_t)1 << 1;
+    }
+
+    inline void clear_may_float() {
+        self._has[0] &= ~((uint32_t)1 << 1);
+    }
+
+    inline bool has_may_int32() const {
+        return (self._has[0] >> 2 & 1) != 0;
+    }
+
+    inline int32_t may_int32() const {
+        return self.has_may_int32() ? self._may_int32 : 0;
+    }
+
+    inline void set_may_int32(int32_t value) {
+        self._may_int32 = value;
+        self._has[0] |= (uint32_t)1 << 2;
+    }
+
+    inline void clear_may_int32() {
+        self._has[0] &= ~((uint32_t)1 << 2);
+    }
+
+    inline bool has_may_int64() const {
+        return (self._has[0] >> 3 & 1) != 0;
+    }
+
+    inline int64_t may_int64() const {
+        return self.has_may_int64() ? self._may_int64 : 0;
+    }
+
+    inline void set_may_int64(int64_t value) {
+        self._may_int64 = value;
+        self._has[0] |= (uint32_t)1 << 3;
+    }
+
+    inline void clear_may_int64() {
+        self._has[0] &= ~((uint32_t)1 << 3);
+    }
+
+    inline bool has_may_uint32() const {
+        return (self._has[0] >> 4 & 1) != 0;
+    }
+
+    inline uint32_t may_uint32() const {
+        return self.has_may_uint32() ? self._may_uint32 : 0;
+    }
+
+    inline void set_may_uint32(uint32_t value) {
+        self._may_uint32 = value;
+        self._has[0] |= (uint32_t)1 << 4;
+    }
+
+    inline void clear_may_uint32() {
+        self._has[0] &= ~((uint32_t)1 << 4);
+    }
+
+    inline bool has_may_uint64() const {
+        return (self._has[0] >> 5 & 1) != 0;
+    }
+
+    inline uint64_t may_uint64() const {
+        return self.has_may_uint64() ? self._may_uint64 : 0;
+    }
+
+    inline void set_may_uint64(uint64_t value) {
+        self._may_uint64 = value;
+        self._has[0] |= (uint32_t)1 << 5;
+    }
+
+    inline void clear_may_uint64() {
+        self._has[0] &= ~((uint32_t)1 << 5);
+    }
+
+    inline bool has_may_sint32() const {
+        return (self._has[0] >> 6 & 1) != 0;
+    }
+
+    inline int32_t may_sint32() const {
+        return self.has_may_sint32() ? self._may_sint32 : 0;
+    }
+
+    inline void set_may_sint32(int32_t value) {
+        self._may_sint32 = value;
+        self._has[0] |= (uint32_t)1 << 6;
+    }
+
+    inline void clear_may_sint32() {
+        self._has[0] &= ~((uint32_t)1 << 6);
+    }
+
+    inline bool has_may_sint64() const {
+        return (self._has[0] >> 7 & 1) != 0;
+    }
+
+    inline int64_t may_sint64() const {
+        return self.has_may_sint64() ? self._may_sint64 : 0;
+    }
+
+    inline void set_may_sint64(int64_t value) {
+        self._may_sint64 = value;
+        self._has[0] |= (uint32_t)1 << 7;
+    }
+
+    inline void clear_may_sint64() {
+        self._has[0] &= ~((uint32_t)1 << 7);
+    }
+
+    inline bool has_may_fixed32() const {
+        return (self._has[0] >> 8 & 1) != 0;
+    }
+
+    inline uint32_t may_fixed32() const {
+        return self.has_may_fixed32() ? self._may_fixed32 : 0;
+    }
+
+    inline void set_may_fixed32(uint32_t value) {
+        self._may_fixed32 = value;
+        self._has[0] |= (uint32_t)1 << 8;
+    }
+
+    inline void clear_may_fixed32() {
+        self._has[0] &= ~((uint32_t)1 << 8);
+    }
+
+    inline bool has_may_fixed64() const {
+        return (self._has[0] >> 9 & 1) != 0;
+    }
+
+    inline uint64_t may_fixed64() const {
+        return self.has_may_fixed64() ? self._may_fixed64 : 0;
+    }
+
+    inline void set_may_fixed64(uint64_t value) {
+        self._may_fixed64 = value;
+        self._has[0] |= (uint32_t)1 << 9;
+    }
+
+    inline void clear_may_fixed64() {
+        self._has[0] &= ~((uint32_t)1 << 9);
+    }
+
+    inline bool has_may_sfixed32() const {
+        return (self._has[0] >> 10 & 1) != 0;
+    }
+
+    inline int32_t may_sfixed32() const {
+        return self.has_may_sfixed32() ? self._may_sfixed32 : 0;
+    }
+
+    inline void set_may_sfixed32(int32_t value) {
+        self._may_sfixed32 = value;
+        self._has[0] |= (uint32_t)1 << 10;
+    }
+
+    inline void clear_may_sfixed32() {
+        self._has[0] &= ~((uint32_t)1 << 10);
+    }
+
+    inline bool has_may_sfixed64() const {
+        return (self._has[0] >> 11 & 1) != 0;
+    }
+
+    inline int64_t may_sfixed64() const {
+        return self.has_may_sfixed64() ? self._may_sfixed64 : 0;
+    }
+
+    inline void set_may_sfixed64(int64_t value) {
+        self._may_sfixed64 = value;
+        self._has[0] |= (uint32_t)1 << 11;
+    }
+
+    inline void clear_may_sfixed64() {
+        self._has[0] &= ~((uint32_t)1 << 11);
+    }
+
+    inline bool has_may_bool() const {
+        return (self._has[0] >> 12 & 1) != 0;
+    }
+
+    inline bool may_bool() const {
+        return self.has_may_bool() ? self._may_bool : false;
+    }
+
+    inline void set_may_bool(bool value) {
+        self._may_bool = value;
+        self._has[0] |= (uint32_t)1 << 12;
+    }
+
+    inline void clear_may_bool() {
+        self._has[0] &= ~((uint32_t)1 << 12);
+    }
+
+    inline bool has_may_string() const {
+        return (self._has[0] >> 13 & 1) != 0;
+    }
+
+    inline message::Str may_string() const {
+        return self.has_may_string() ? self._may_string : "";
+    }
+
+    inline void set_may_string(message::Str value) {
+        self._may_string = value;
+        self._has[0] |= (uint32_t)1 << 13;
+    }
+
+    inline void clear_may_string() {
+        self._has[0] &= ~((uint32_t)1 << 13);
+    }
+
+    inline bool has_may_bytes() const {
+        return (self._has[0] >> 14 & 1) != 0;
+    }
+
+    inline message::Str may_bytes() const {
+        return self.has_may_bytes() ? self._may_bytes : "";
+    }
+
+    inline void set_may_bytes(message::Str value) {
+        self._may_bytes = value;
+        self._has[0] |= (uint32_t)1 << 14;
+    }
+
+    inline void clear_may_bytes() {
+        self._has[0] &= ~((uint32_t)1 << 14);
+    }
+
+    inline bool has_may_shade() const {
+        return (self._has[0] >> 15 & 1) != 0;
+    }
+
+    inline Shade may_shade() const {
+        return self.has_may_shade() ? self._may_shade : UNKNOWN_SHADE;
+    }
+
+    inline void set_may_shade(Shade value) {
+        self._may_shade = value;
+        self._has[0] |= (uint32_t)1 << 15;
+    }
+
+    inline void clear_may_shade() {
+        self._has[0] &= ~((uint32_t)1 << 15);
+    }
+
+    inline Kinds_OneCase one() const {
+        return self._one;
+    }
+
+    inline void clear_one() {
+        self._one = Kinds_ONE_NOT_SET;
+    }
+
+    inline double one_double() const {
+        return self._one == Kinds_ONE_DOUBLE_CASE ? self._one_double : 0;
+    }
+
+    inline void set_one_double(double value) {
+        self._one_double = value;
+        self._one = Kinds_ONE_DOUBLE_CASE;
+    }
+
+    inline float one_float() const {
+        return self._one == Kinds_ONE_FLOAT_CASE ? self._one_float : 0;
+    }
+
+    inline void set_one_float(float value) {
+        self._one_float = value;
+        self._one = Kinds_ONE_FLOAT_CASE;
+    }
+
+    inline int32_t one_int32() const {
+        return self._one == Kinds_ONE_INT32_CASE ? self._one_int32 : 0;
+    }
+
+    inline void set_one_int32(int32_t value) {
+        self._one_int32 = value;
+        self._one = Kinds_ONE_INT32_CASE;
+    }
+
+    inline int64_t one_int64() const {
+        return self._one == Kinds_ONE_INT64_CASE ? self._one_int64 : 0;
+    }
+
+    inline void set_one_int64(int64_t value) {
+        self._one_int64 = value;
+        self._one = Kinds_ONE_INT64_CASE;
+    }
+
+    inline uint32_t one_uint32() const {
+        return self._one == Kinds_ONE_UINT32_CASE ? self._one_uint32 : 0;
+    }
+
+    inline void set_one_uint32(uint32_t value) {
+        self._one_uint32 = value;
+        self._one = Kinds_ONE_UINT32_CASE;
+    }
+
+    inline uint64_t one_uint64() const {
+        return self._one == Kinds_ONE_UINT64_CASE ? self._one_uint64 : 0;
+    }
+
+    inline void set_one_uint64(uint64_t value) {
+        self._one_uint64 = value;
+        self._one = Kinds_ONE_UINT64_CASE;
+    }
+
+    inline int32_t one_sint32() const {
+        return self._one == Kinds_ONE_SINT32_CASE ? self._one_sint32 : 0;
+    }
+
+    inline void set_one_sint32(int32_t value) {
+        self._one_sint32 = value;
+        self._one = Kinds_ONE_SINT32_CASE;
+    }
+
+    inline int64_t one_sint64() const {
+        return self._one == Kinds_ONE_SINT64_CASE ? self._one_sint64 : 0;
+    }
+
+    inline void set_one_sint64(int64_t value) {
+        self._one_sint64 = value;
+        self._one = Kinds_ONE_SINT64_CASE;
+    }
+
+    inline uint32_t one_fixed32() const {
+        return self._one == Kinds_ONE_FIXED32_CASE ? self._one_fixed32 : 0;
+    }
+
+    inline void set_one_fixed32(uint32_t value) {
+        self._one_fixed32 = value;
+        self._one = Kinds_ONE_FIXED32_CASE;
+    }
+
+    inline uint64_t one_fixed64() const {
+        return self._one == Kinds_ONE_FIXED64_CASE ? self._one_fixed64 : 0;
+    }
+
+    inline void set_one_fixed64(uint64_t value) {
+        self._one_fixed64 = value;
+        self._one = Kinds_ONE_FIXED64_CASE;
+    }
+
+    inline int32_t one_sfixed32() const {
+        return self._one == Kinds_ONE_SFIXED32_CASE ? self._one_sfixed32 : 0;
+    }
+
+    inline void set_one_sfixed32(int32_t value) {
+        self._one_sfixed32 = value;
+        self._one = Kinds_ONE_SFIXED32_CASE;
+    }
+
+    inline int64_t one_sfixed64() const {
+        return self._one == Kinds_ONE_SFIXED64_CASE ? self._one_sfixed64 : 0;
+    }
+
+    inline void set_one_sfixed64(int64_t value) {
+        self._one_sfixed64 = value;
+        self._one = Kinds_ONE_SFIXED64_CASE;
+    }
+
+    inline bool one_bool() const {
+        return self._one == Kinds_ONE_BOOL_CASE ? self._one_bool : false;
+    }
+
+    inline void set_one_bool(bool value) {
+        self._one_bool = value;
+        self._one = Kinds_ONE_BOOL_CASE;
+    }
+
+    inline message::Str one_string() const {
+        return self._one == Kinds_ONE_STRING_CASE ? self._one_string : "";
+    }
+
+    inline void set_one_string(message::Str value) {
+        self._one_string = value;
+        self._one = Kinds_ONE_STRING_CASE;
+    }
+
+    inline message::Str one_bytes() const {
+        return self._one == Kinds_ONE_BYTES_CASE ? self._one_bytes : "";
+    }
+
+    inline void set_one_bytes(message::Str value) {
+        self._one_bytes = value;
+        self._one = Kinds_ONE_BYTES_CASE;
+    }
+
+    inline Shade one_shade() const {
+        return self._one == Kinds_ONE_SHADE_CASE ? self._one_shade : UNKNOWN_SHADE;
+    }
+
+    inline void set_one_shade(Shade value) {
+        self._one_shade = value;
+        self._one = Kinds_ONE_SHADE_CASE;
+    }
+
+    inline Leaf *one_leaf() const {
+        return self._one == Kinds_ONE_LEAF_CASE ? self._one_leaf : nullptr;
+    }
+
+    inline void set_one_leaf(Leaf *value) {
+        self._one_leaf = value;
+        self._one = Kinds_ONE_LEAF_CASE;
+    }
+
+    inline old::Old *one_old() const {
+        return self._one == Kinds_ONE_OLD_CASE ? self._one_old : nullptr;
+    }
+
+    inline void set_one_old(old::Old *value) {
+        self._one_old = value;
+        self._one = Kinds_ONE_OLD_CASE;
+    }
+}
+
+static const message::_Field _Kinds_TextOfEntry_fields[] = {
+    { 1 << 3 | 0, offsetof(Kinds_TextOfEntry, key), 0, message::_INT32, 0, nullptr },
+    { 2 << 3 | 2, offsetof(Kinds_TextOfEntry, value), 0, message::_STRING, 0, nullptr },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Kinds_TextOfEntry_table = { _Kinds_TextOfEntry_fields, 2, 2, sizeof(Kinds_TextOfEntry), false };
+
+const char *_Kinds_TextOfEntry_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Kinds_TextOfEntry *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m.key);
+            break;
+        case 2 << 3 | 2:
+            p = message::_read_text(d, message::_STRING, p, end, &m.value);
+            break;
+        default:
+            p = message::_read_other(d, &_Kinds_TextOfEntry_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Kinds_TextOfEntry_write(message::_Encoder *e, char *p, const void *from) {
+    const Kinds_TextOfEntry *m = from;
+    p = message::_write_text(e, p, 2 << 3 | 2, message::_STRING, m.value.len != 0, &m.value);
+    p = message::_write_plain(e, p, 1 << 3 | 0, message::_INT32, &m.key);
+
+    return p;
+}
+
+static const message::_Field _Kinds_NumberOfEntry_fields[] = {
+    { 1 << 3 | 2, offsetof(Kinds_NumberOfEntry, key), 0, message::_STRING, 0, nullptr },
+    { 2 << 3 | 0, offsetof(Kinds_NumberOfEntry, value), 0, message::_INT32, 0, nullptr },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Kinds_NumberOfEntry_table = {
+    _Kinds_NumberOfEntry_fields, 2, 2, sizeof(Kinds_NumberOfEntry), false
+};
+
+const char *_Kinds_NumberOfEntry_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Kinds_NumberOfEntry *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 2:
+            p = message::_read_text(d, message::_STRING, p, end, &m.key);
+            break;
+        case 2 << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m.value);
+            break;
+        default:
+            p = message::_read_other(d, &_Kinds_NumberOfEntry_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Kinds_NumberOfEntry_write(message::_Encoder *e, char *p, const void *from) {
+    const Kinds_NumberOfEntry *m = from;
+    p = message::_write_plain(e, p, 2 << 3 | 0, message::_INT32, &m.value);
+    p = message::_write_text(e, p, 1 << 3 | 2, message::_STRING, m.key.len != 0, &m.key);
+
+    return p;
+}
+
+static const message::_Field _Kinds_LeafOfEntry_fields[] = {
+    { 1 << 3 | 0, offsetof(Kinds_LeafOfEntry, key), 0, message::_BOOL, 0, nullptr },
+    { 2 << 3 | 2, offsetof(Kinds_LeafOfEntry, value), 0, message::_MESSAGE, 0, &_Leaf_table },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Kinds_LeafOfEntry_table = { _Kinds_LeafOfEntry_fields, 2, 2, sizeof(Kinds_LeafOfEntry), false };
+
+const char *_Kinds_LeafOfEntry_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Kinds_LeafOfEntry *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m.key);
+            break;
+        case 2 << 3 | 2:
+            p = message::_read_message(d, &_Leaf_table, _Leaf_read, at, p, end, &m.value);
+            break;
+        default:
+            p = message::_read_other(d, &_Kinds_LeafOfEntry_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Kinds_LeafOfEntry_write(message::_Encoder *e, char *p, const void *from) {
+    const Kinds_LeafOfEntry *m = from;
+    p = message::_write_message(e, p, 2 << 3 | 2, &_Leaf_table, _Leaf_write, m.value);
+    p = message::_write_plain(e, p, 1 << 3 | 0, message::_BOOL, &m.key);
+
+    return p;
+}
+
+static const message::_Field _Leaf_fields[] = {
+    { 1 << 3 | 0, offsetof(Leaf, value), 0, message::_INT32, 0, nullptr },
+    { 2 << 3 | 2, offsetof(Leaf, text), 0, message::_STRING, 0, nullptr },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Leaf_table = { _Leaf_fields, 2, 2, sizeof(Leaf), false };
+
+const char *_Leaf_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Leaf *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m.value);
+            break;
+        case 2 << 3 | 2:
+            p = message::_read_text(d, message::_STRING, p, end, &m.text);
+            break;
+        default:
+            p = message::_read_other(d, &_Leaf_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Leaf_write(message::_Encoder *e, char *p, const void *from) {
+    const Leaf *m = from;
+    p = message::_write_text(e, p, 2 << 3 | 2, message::_STRING, m.text.len != 0, &m.text);
+    p = message::_write_plain(e, p, 1 << 3 | 0, message::_INT32, &m.value);
+
+    return p;
+}
+
+impl Leaf {
+    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {
+        void *made, message::Error e, size_t at = message::_decode(&_Leaf_table, bytes, arena, copy, _Leaf_read);
+
+        return made, e, at;
+    }
+
+    message::Error encode(message::Builder *out) const {
+        return message::_encode(&_Leaf_table, self, out, _Leaf_write);
+    }
+}
+
+static const message::_Field _Many_fields[] = {
+    { 1 << 3 | 0, offsetof(Many, _bit_1), 1, message::_BOOL, 0, nullptr },
+    { 2 << 3 | 0, offsetof(Many, _bit_2), 2, message::_BOOL, 0, nullptr },
+    { 3 << 3 | 0, offsetof(Many, _bit_3), 3, message::_BOOL, 0, nullptr },
+    { 4 << 3 | 0, offsetof(Many, _bit_4), 4, message::_BOOL, 0, nullptr },
+    { 5 << 3 | 0, offsetof(Many, _bit_5), 5, message::_BOOL, 0, nullptr },
+    { 6 << 3 | 0, offsetof(Many, _bit_6), 6, message::_BOOL, 0, nullptr },
+    { 7 << 3 | 0, offsetof(Many, _bit_7), 7, message::_BOOL, 0, nullptr },
+    { 8 << 3 | 0, offsetof(Many, _bit_8), 8, message::_BOOL, 0, nullptr },
+    { 9 << 3 | 0, offsetof(Many, _bit_9), 9, message::_BOOL, 0, nullptr },
+    { 10 << 3 | 0, offsetof(Many, _bit_10), 10, message::_BOOL, 0, nullptr },
+    { 11 << 3 | 0, offsetof(Many, _bit_11), 11, message::_BOOL, 0, nullptr },
+    { 12 << 3 | 0, offsetof(Many, _bit_12), 12, message::_BOOL, 0, nullptr },
+    { 13 << 3 | 0, offsetof(Many, _bit_13), 13, message::_BOOL, 0, nullptr },
+    { 14 << 3 | 0, offsetof(Many, _bit_14), 14, message::_BOOL, 0, nullptr },
+    { 15 << 3 | 0, offsetof(Many, _bit_15), 15, message::_BOOL, 0, nullptr },
+    { 16 << 3 | 0, offsetof(Many, _bit_16), 16, message::_BOOL, 0, nullptr },
+    { 17 << 3 | 0, offsetof(Many, _bit_17), 17, message::_BOOL, 0, nullptr },
+    { 18 << 3 | 0, offsetof(Many, _bit_18), 18, message::_BOOL, 0, nullptr },
+    { 19 << 3 | 0, offsetof(Many, _bit_19), 19, message::_BOOL, 0, nullptr },
+    { 20 << 3 | 0, offsetof(Many, _bit_20), 20, message::_BOOL, 0, nullptr },
+    { 21 << 3 | 0, offsetof(Many, _bit_21), 21, message::_BOOL, 0, nullptr },
+    { 22 << 3 | 0, offsetof(Many, _bit_22), 22, message::_BOOL, 0, nullptr },
+    { 23 << 3 | 0, offsetof(Many, _bit_23), 23, message::_BOOL, 0, nullptr },
+    { 24 << 3 | 0, offsetof(Many, _bit_24), 24, message::_BOOL, 0, nullptr },
+    { 25 << 3 | 0, offsetof(Many, _bit_25), 25, message::_BOOL, 0, nullptr },
+    { 26 << 3 | 0, offsetof(Many, _bit_26), 26, message::_BOOL, 0, nullptr },
+    { 27 << 3 | 0, offsetof(Many, _bit_27), 27, message::_BOOL, 0, nullptr },
+    { 28 << 3 | 0, offsetof(Many, _bit_28), 28, message::_BOOL, 0, nullptr },
+    { 29 << 3 | 0, offsetof(Many, _bit_29), 29, message::_BOOL, 0, nullptr },
+    { 30 << 3 | 0, offsetof(Many, _bit_30), 30, message::_BOOL, 0, nullptr },
+    { 31 << 3 | 0, offsetof(Many, _bit_31), 31, message::_BOOL, 0, nullptr },
+    { 32 << 3 | 0, offsetof(Many, _bit_32), 32, message::_BOOL, 0, nullptr },
+    { 33 << 3 | 0, offsetof(Many, _bit_33), 33, message::_BOOL, 0, nullptr },
+    { 34 << 3 | 0, offsetof(Many, _bit_34), 34, message::_BOOL, 0, nullptr },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Many_table = { _Many_fields, 34, 34, sizeof(Many), false };
+
+const char *_Many_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Many *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_1);
+            m._has[0] |= (uint32_t)1 << 0;
+            break;
+        case 2 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_2);
+            m._has[0] |= (uint32_t)1 << 1;
+            break;
+        case 3 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_3);
+            m._has[0] |= (uint32_t)1 << 2;
+            break;
+        case 4 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_4);
+            m._has[0] |= (uint32_t)1 << 3;
+            break;
+        case 5 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_5);
+            m._has[0] |= (uint32_t)1 << 4;
+            break;
+        case 6 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_6);
+            m._has[0] |= (uint32_t)1 << 5;
+            break;
+        case 7 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_7);
+            m._has[0] |= (uint32_t)1 << 6;
+            break;
+        case 8 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_8);
+            m._has[0] |= (uint32_t)1 << 7;
+            break;
+        case 9 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_9);
+            m._has[0] |= (uint32_t)1 << 8;
+            break;
+        case 10 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_10);
+            m._has[0] |= (uint32_t)1 << 9;
+            break;
+        case 11 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_11);
+            m._has[0] |= (uint32_t)1 << 10;
+            break;
+        case 12 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_12);
+            m._has[0] |= (uint32_t)1 << 11;
+            break;
+        case 13 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_13);
+            m._has[0] |= (uint32_t)1 << 12;
+            break;
+        case 14 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_14);
+            m._has[0] |= (uint32_t)1 << 13;
+            break;
+        case 15 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_15);
+            m._has[0] |= (uint32_t)1 << 14;
+            break;
+        case 16 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_16);
+            m._has[0] |= (uint32_t)1 << 15;
+            break;
+        case 17 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_17);
+            m._has[0] |= (uint32_t)1 << 16;
+            break;
+        case 18 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_18);
+            m._has[0] |= (uint32_t)1 << 17;
+            break;
+        case 19 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_19);
+            m._has[0] |= (uint32_t)1 << 18;
+            break;
+        case 20 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_20);
+            m._has[0] |= (uint32_t)1 << 19;
+            break;
+        case 21 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_21);
+            m._has[0] |= (uint32_t)1 << 20;
+            break;
+        case 22 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_22);
+            m._has[0] |= (uint32_t)1 << 21;
+            break;
+        case 23 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_23);
+            m._has[0] |= (uint32_t)1 << 22;
+            break;
+        case 24 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_24);
+            m._has[0] |= (uint32_t)1 << 23;
+            break;
+        case 25 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_25);
+            m._has[0] |= (uint32_t)1 << 24;
+            break;
+        case 26 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_26);
+            m._has[0] |= (uint32_t)1 << 25;
+            break;
+        case 27 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_27);
+            m._has[0] |= (uint32_t)1 << 26;
+            break;
+        case 28 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_28);
+            m._has[0] |= (uint32_t)1 << 27;
+            break;
+        case 29 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_29);
+            m._has[0] |= (uint32_t)1 << 28;
+            break;
+        case 30 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_30);
+            m._has[0] |= (uint32_t)1 << 29;
+            break;
+        case 31 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_31);
+            m._has[0] |= (uint32_t)1 << 30;
+            break;
+        case 32 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_32);
+            m._has[0] |= (uint32_t)1 << 31;
+            break;
+        case 33 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_33);
+            m._has[1] |= (uint32_t)1 << 0;
+            break;
+        case 34 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bit_34);
+            m._has[1] |= (uint32_t)1 << 1;
+            break;
+        default:
+            p = message::_read_other(d, &_Many_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Many_write(message::_Encoder *e, char *p, const void *from) {
+    const Many *m = from;
+    p = message::_write_number(e, p, 34 << 3 | 0, message::_BOOL, m.has_bit_34(), &m._bit_34);
+    p = message::_write_number(e, p, 33 << 3 | 0, message::_BOOL, m.has_bit_33(), &m._bit_33);
+    p = message::_write_number(e, p, 32 << 3 | 0, message::_BOOL, m.has_bit_32(), &m._bit_32);
+    p = message::_write_number(e, p, 31 << 3 | 0, message::_BOOL, m.has_bit_31(), &m._bit_31);
+    p = message::_write_number(e, p, 30 << 3 | 0, message::_BOOL, m.has_bit_30(), &m._bit_30);
+    p = message::_write_number(e, p, 29 << 3 | 0, message::_BOOL, m.has_bit_29(), &m._bit_29);
+    p = message::_write_number(e, p, 28 << 3 | 0, message::_BOOL, m.has_bit_28(), &m._bit_28);
+    p = message::_write_number(e, p, 27 << 3 | 0, message::_BOOL, m.has_bit_27(), &m._bit_27);
+    p = message::_write_number(e, p, 26 << 3 | 0, message::_BOOL, m.has_bit_26(), &m._bit_26);
+    p = message::_write_number(e, p, 25 << 3 | 0, message::_BOOL, m.has_bit_25(), &m._bit_25);
+    p = message::_write_number(e, p, 24 << 3 | 0, message::_BOOL, m.has_bit_24(), &m._bit_24);
+    p = message::_write_number(e, p, 23 << 3 | 0, message::_BOOL, m.has_bit_23(), &m._bit_23);
+    p = message::_write_number(e, p, 22 << 3 | 0, message::_BOOL, m.has_bit_22(), &m._bit_22);
+    p = message::_write_number(e, p, 21 << 3 | 0, message::_BOOL, m.has_bit_21(), &m._bit_21);
+    p = message::_write_number(e, p, 20 << 3 | 0, message::_BOOL, m.has_bit_20(), &m._bit_20);
+    p = message::_write_number(e, p, 19 << 3 | 0, message::_BOOL, m.has_bit_19(), &m._bit_19);
+    p = message::_write_number(e, p, 18 << 3 | 0, message::_BOOL, m.has_bit_18(), &m._bit_18);
+    p = message::_write_number(e, p, 17 << 3 | 0, message::_BOOL, m.has_bit_17(), &m._bit_17);
+    p = message::_write_number(e, p, 16 << 3 | 0, message::_BOOL, m.has_bit_16(), &m._bit_16);
+    p = message::_write_number(e, p, 15 << 3 | 0, message::_BOOL, m.has_bit_15(), &m._bit_15);
+    p = message::_write_number(e, p, 14 << 3 | 0, message::_BOOL, m.has_bit_14(), &m._bit_14);
+    p = message::_write_number(e, p, 13 << 3 | 0, message::_BOOL, m.has_bit_13(), &m._bit_13);
+    p = message::_write_number(e, p, 12 << 3 | 0, message::_BOOL, m.has_bit_12(), &m._bit_12);
+    p = message::_write_number(e, p, 11 << 3 | 0, message::_BOOL, m.has_bit_11(), &m._bit_11);
+    p = message::_write_number(e, p, 10 << 3 | 0, message::_BOOL, m.has_bit_10(), &m._bit_10);
+    p = message::_write_number(e, p, 9 << 3 | 0, message::_BOOL, m.has_bit_9(), &m._bit_9);
+    p = message::_write_number(e, p, 8 << 3 | 0, message::_BOOL, m.has_bit_8(), &m._bit_8);
+    p = message::_write_number(e, p, 7 << 3 | 0, message::_BOOL, m.has_bit_7(), &m._bit_7);
+    p = message::_write_number(e, p, 6 << 3 | 0, message::_BOOL, m.has_bit_6(), &m._bit_6);
+    p = message::_write_number(e, p, 5 << 3 | 0, message::_BOOL, m.has_bit_5(), &m._bit_5);
+    p = message::_write_number(e, p, 4 << 3 | 0, message::_BOOL, m.has_bit_4(), &m._bit_4);
+    p = message::_write_number(e, p, 3 << 3 | 0, message::_BOOL, m.has_bit_3(), &m._bit_3);
+    p = message::_write_number(e, p, 2 << 3 | 0, message::_BOOL, m.has_bit_2(), &m._bit_2);
+    p = message::_write_number(e, p, 1 << 3 | 0, message::_BOOL, m.has_bit_1(), &m._bit_1);
+
+    return p;
+}
+
+impl Many {
+    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {
+        void *made, message::Error e, size_t at = message::_decode(&_Many_table, bytes, arena, copy, _Many_read);
+
+        return made, e, at;
+    }
+
+    message::Error encode(message::Builder *out) const {
+        return message::_encode(&_Many_table, self, out, _Many_write);
+    }
+
+    inline bool has_bit_1() const {
+        return (self._has[0] >> 0 & 1) != 0;
+    }
+
+    inline bool bit_1() const {
+        return self.has_bit_1() ? self._bit_1 : false;
+    }
+
+    inline void set_bit_1(bool value) {
+        self._bit_1 = value;
+        self._has[0] |= (uint32_t)1 << 0;
+    }
+
+    inline void clear_bit_1() {
+        self._has[0] &= ~((uint32_t)1 << 0);
+    }
+
+    inline bool has_bit_2() const {
+        return (self._has[0] >> 1 & 1) != 0;
+    }
+
+    inline bool bit_2() const {
+        return self.has_bit_2() ? self._bit_2 : false;
+    }
+
+    inline void set_bit_2(bool value) {
+        self._bit_2 = value;
+        self._has[0] |= (uint32_t)1 << 1;
+    }
+
+    inline void clear_bit_2() {
+        self._has[0] &= ~((uint32_t)1 << 1);
+    }
+
+    inline bool has_bit_3() const {
+        return (self._has[0] >> 2 & 1) != 0;
+    }
+
+    inline bool bit_3() const {
+        return self.has_bit_3() ? self._bit_3 : false;
+    }
+
+    inline void set_bit_3(bool value) {
+        self._bit_3 = value;
+        self._has[0] |= (uint32_t)1 << 2;
+    }
+
+    inline void clear_bit_3() {
+        self._has[0] &= ~((uint32_t)1 << 2);
+    }
+
+    inline bool has_bit_4() const {
+        return (self._has[0] >> 3 & 1) != 0;
+    }
+
+    inline bool bit_4() const {
+        return self.has_bit_4() ? self._bit_4 : false;
+    }
+
+    inline void set_bit_4(bool value) {
+        self._bit_4 = value;
+        self._has[0] |= (uint32_t)1 << 3;
+    }
+
+    inline void clear_bit_4() {
+        self._has[0] &= ~((uint32_t)1 << 3);
+    }
+
+    inline bool has_bit_5() const {
+        return (self._has[0] >> 4 & 1) != 0;
+    }
+
+    inline bool bit_5() const {
+        return self.has_bit_5() ? self._bit_5 : false;
+    }
+
+    inline void set_bit_5(bool value) {
+        self._bit_5 = value;
+        self._has[0] |= (uint32_t)1 << 4;
+    }
+
+    inline void clear_bit_5() {
+        self._has[0] &= ~((uint32_t)1 << 4);
+    }
+
+    inline bool has_bit_6() const {
+        return (self._has[0] >> 5 & 1) != 0;
+    }
+
+    inline bool bit_6() const {
+        return self.has_bit_6() ? self._bit_6 : false;
+    }
+
+    inline void set_bit_6(bool value) {
+        self._bit_6 = value;
+        self._has[0] |= (uint32_t)1 << 5;
+    }
+
+    inline void clear_bit_6() {
+        self._has[0] &= ~((uint32_t)1 << 5);
+    }
+
+    inline bool has_bit_7() const {
+        return (self._has[0] >> 6 & 1) != 0;
+    }
+
+    inline bool bit_7() const {
+        return self.has_bit_7() ? self._bit_7 : false;
+    }
+
+    inline void set_bit_7(bool value) {
+        self._bit_7 = value;
+        self._has[0] |= (uint32_t)1 << 6;
+    }
+
+    inline void clear_bit_7() {
+        self._has[0] &= ~((uint32_t)1 << 6);
+    }
+
+    inline bool has_bit_8() const {
+        return (self._has[0] >> 7 & 1) != 0;
+    }
+
+    inline bool bit_8() const {
+        return self.has_bit_8() ? self._bit_8 : false;
+    }
+
+    inline void set_bit_8(bool value) {
+        self._bit_8 = value;
+        self._has[0] |= (uint32_t)1 << 7;
+    }
+
+    inline void clear_bit_8() {
+        self._has[0] &= ~((uint32_t)1 << 7);
+    }
+
+    inline bool has_bit_9() const {
+        return (self._has[0] >> 8 & 1) != 0;
+    }
+
+    inline bool bit_9() const {
+        return self.has_bit_9() ? self._bit_9 : false;
+    }
+
+    inline void set_bit_9(bool value) {
+        self._bit_9 = value;
+        self._has[0] |= (uint32_t)1 << 8;
+    }
+
+    inline void clear_bit_9() {
+        self._has[0] &= ~((uint32_t)1 << 8);
+    }
+
+    inline bool has_bit_10() const {
+        return (self._has[0] >> 9 & 1) != 0;
+    }
+
+    inline bool bit_10() const {
+        return self.has_bit_10() ? self._bit_10 : false;
+    }
+
+    inline void set_bit_10(bool value) {
+        self._bit_10 = value;
+        self._has[0] |= (uint32_t)1 << 9;
+    }
+
+    inline void clear_bit_10() {
+        self._has[0] &= ~((uint32_t)1 << 9);
+    }
+
+    inline bool has_bit_11() const {
+        return (self._has[0] >> 10 & 1) != 0;
+    }
+
+    inline bool bit_11() const {
+        return self.has_bit_11() ? self._bit_11 : false;
+    }
+
+    inline void set_bit_11(bool value) {
+        self._bit_11 = value;
+        self._has[0] |= (uint32_t)1 << 10;
+    }
+
+    inline void clear_bit_11() {
+        self._has[0] &= ~((uint32_t)1 << 10);
+    }
+
+    inline bool has_bit_12() const {
+        return (self._has[0] >> 11 & 1) != 0;
+    }
+
+    inline bool bit_12() const {
+        return self.has_bit_12() ? self._bit_12 : false;
+    }
+
+    inline void set_bit_12(bool value) {
+        self._bit_12 = value;
+        self._has[0] |= (uint32_t)1 << 11;
+    }
+
+    inline void clear_bit_12() {
+        self._has[0] &= ~((uint32_t)1 << 11);
+    }
+
+    inline bool has_bit_13() const {
+        return (self._has[0] >> 12 & 1) != 0;
+    }
+
+    inline bool bit_13() const {
+        return self.has_bit_13() ? self._bit_13 : false;
+    }
+
+    inline void set_bit_13(bool value) {
+        self._bit_13 = value;
+        self._has[0] |= (uint32_t)1 << 12;
+    }
+
+    inline void clear_bit_13() {
+        self._has[0] &= ~((uint32_t)1 << 12);
+    }
+
+    inline bool has_bit_14() const {
+        return (self._has[0] >> 13 & 1) != 0;
+    }
+
+    inline bool bit_14() const {
+        return self.has_bit_14() ? self._bit_14 : false;
+    }
+
+    inline void set_bit_14(bool value) {
+        self._bit_14 = value;
+        self._has[0] |= (uint32_t)1 << 13;
+    }
+
+    inline void clear_bit_14() {
+        self._has[0] &= ~((uint32_t)1 << 13);
+    }
+
+    inline bool has_bit_15() const {
+        return (self._has[0] >> 14 & 1) != 0;
+    }
+
+    inline bool bit_15() const {
+        return self.has_bit_15() ? self._bit_15 : false;
+    }
+
+    inline void set_bit_15(bool value) {
+        self._bit_15 = value;
+        self._has[0] |= (uint32_t)1 << 14;
+    }
+
+    inline void clear_bit_15() {
+        self._has[0] &= ~((uint32_t)1 << 14);
+    }
+
+    inline bool has_bit_16() const {
+        return (self._has[0] >> 15 & 1) != 0;
+    }
+
+    inline bool bit_16() const {
+        return self.has_bit_16() ? self._bit_16 : false;
+    }
+
+    inline void set_bit_16(bool value) {
+        self._bit_16 = value;
+        self._has[0] |= (uint32_t)1 << 15;
+    }
+
+    inline void clear_bit_16() {
+        self._has[0] &= ~((uint32_t)1 << 15);
+    }
+
+    inline bool has_bit_17() const {
+        return (self._has[0] >> 16 & 1) != 0;
+    }
+
+    inline bool bit_17() const {
+        return self.has_bit_17() ? self._bit_17 : false;
+    }
+
+    inline void set_bit_17(bool value) {
+        self._bit_17 = value;
+        self._has[0] |= (uint32_t)1 << 16;
+    }
+
+    inline void clear_bit_17() {
+        self._has[0] &= ~((uint32_t)1 << 16);
+    }
+
+    inline bool has_bit_18() const {
+        return (self._has[0] >> 17 & 1) != 0;
+    }
+
+    inline bool bit_18() const {
+        return self.has_bit_18() ? self._bit_18 : false;
+    }
+
+    inline void set_bit_18(bool value) {
+        self._bit_18 = value;
+        self._has[0] |= (uint32_t)1 << 17;
+    }
+
+    inline void clear_bit_18() {
+        self._has[0] &= ~((uint32_t)1 << 17);
+    }
+
+    inline bool has_bit_19() const {
+        return (self._has[0] >> 18 & 1) != 0;
+    }
+
+    inline bool bit_19() const {
+        return self.has_bit_19() ? self._bit_19 : false;
+    }
+
+    inline void set_bit_19(bool value) {
+        self._bit_19 = value;
+        self._has[0] |= (uint32_t)1 << 18;
+    }
+
+    inline void clear_bit_19() {
+        self._has[0] &= ~((uint32_t)1 << 18);
+    }
+
+    inline bool has_bit_20() const {
+        return (self._has[0] >> 19 & 1) != 0;
+    }
+
+    inline bool bit_20() const {
+        return self.has_bit_20() ? self._bit_20 : false;
+    }
+
+    inline void set_bit_20(bool value) {
+        self._bit_20 = value;
+        self._has[0] |= (uint32_t)1 << 19;
+    }
+
+    inline void clear_bit_20() {
+        self._has[0] &= ~((uint32_t)1 << 19);
+    }
+
+    inline bool has_bit_21() const {
+        return (self._has[0] >> 20 & 1) != 0;
+    }
+
+    inline bool bit_21() const {
+        return self.has_bit_21() ? self._bit_21 : false;
+    }
+
+    inline void set_bit_21(bool value) {
+        self._bit_21 = value;
+        self._has[0] |= (uint32_t)1 << 20;
+    }
+
+    inline void clear_bit_21() {
+        self._has[0] &= ~((uint32_t)1 << 20);
+    }
+
+    inline bool has_bit_22() const {
+        return (self._has[0] >> 21 & 1) != 0;
+    }
+
+    inline bool bit_22() const {
+        return self.has_bit_22() ? self._bit_22 : false;
+    }
+
+    inline void set_bit_22(bool value) {
+        self._bit_22 = value;
+        self._has[0] |= (uint32_t)1 << 21;
+    }
+
+    inline void clear_bit_22() {
+        self._has[0] &= ~((uint32_t)1 << 21);
+    }
+
+    inline bool has_bit_23() const {
+        return (self._has[0] >> 22 & 1) != 0;
+    }
+
+    inline bool bit_23() const {
+        return self.has_bit_23() ? self._bit_23 : false;
+    }
+
+    inline void set_bit_23(bool value) {
+        self._bit_23 = value;
+        self._has[0] |= (uint32_t)1 << 22;
+    }
+
+    inline void clear_bit_23() {
+        self._has[0] &= ~((uint32_t)1 << 22);
+    }
+
+    inline bool has_bit_24() const {
+        return (self._has[0] >> 23 & 1) != 0;
+    }
+
+    inline bool bit_24() const {
+        return self.has_bit_24() ? self._bit_24 : false;
+    }
+
+    inline void set_bit_24(bool value) {
+        self._bit_24 = value;
+        self._has[0] |= (uint32_t)1 << 23;
+    }
+
+    inline void clear_bit_24() {
+        self._has[0] &= ~((uint32_t)1 << 23);
+    }
+
+    inline bool has_bit_25() const {
+        return (self._has[0] >> 24 & 1) != 0;
+    }
+
+    inline bool bit_25() const {
+        return self.has_bit_25() ? self._bit_25 : false;
+    }
+
+    inline void set_bit_25(bool value) {
+        self._bit_25 = value;
+        self._has[0] |= (uint32_t)1 << 24;
+    }
+
+    inline void clear_bit_25() {
+        self._has[0] &= ~((uint32_t)1 << 24);
+    }
+
+    inline bool has_bit_26() const {
+        return (self._has[0] >> 25 & 1) != 0;
+    }
+
+    inline bool bit_26() const {
+        return self.has_bit_26() ? self._bit_26 : false;
+    }
+
+    inline void set_bit_26(bool value) {
+        self._bit_26 = value;
+        self._has[0] |= (uint32_t)1 << 25;
+    }
+
+    inline void clear_bit_26() {
+        self._has[0] &= ~((uint32_t)1 << 25);
+    }
+
+    inline bool has_bit_27() const {
+        return (self._has[0] >> 26 & 1) != 0;
+    }
+
+    inline bool bit_27() const {
+        return self.has_bit_27() ? self._bit_27 : false;
+    }
+
+    inline void set_bit_27(bool value) {
+        self._bit_27 = value;
+        self._has[0] |= (uint32_t)1 << 26;
+    }
+
+    inline void clear_bit_27() {
+        self._has[0] &= ~((uint32_t)1 << 26);
+    }
+
+    inline bool has_bit_28() const {
+        return (self._has[0] >> 27 & 1) != 0;
+    }
+
+    inline bool bit_28() const {
+        return self.has_bit_28() ? self._bit_28 : false;
+    }
+
+    inline void set_bit_28(bool value) {
+        self._bit_28 = value;
+        self._has[0] |= (uint32_t)1 << 27;
+    }
+
+    inline void clear_bit_28() {
+        self._has[0] &= ~((uint32_t)1 << 27);
+    }
+
+    inline bool has_bit_29() const {
+        return (self._has[0] >> 28 & 1) != 0;
+    }
+
+    inline bool bit_29() const {
+        return self.has_bit_29() ? self._bit_29 : false;
+    }
+
+    inline void set_bit_29(bool value) {
+        self._bit_29 = value;
+        self._has[0] |= (uint32_t)1 << 28;
+    }
+
+    inline void clear_bit_29() {
+        self._has[0] &= ~((uint32_t)1 << 28);
+    }
+
+    inline bool has_bit_30() const {
+        return (self._has[0] >> 29 & 1) != 0;
+    }
+
+    inline bool bit_30() const {
+        return self.has_bit_30() ? self._bit_30 : false;
+    }
+
+    inline void set_bit_30(bool value) {
+        self._bit_30 = value;
+        self._has[0] |= (uint32_t)1 << 29;
+    }
+
+    inline void clear_bit_30() {
+        self._has[0] &= ~((uint32_t)1 << 29);
+    }
+
+    inline bool has_bit_31() const {
+        return (self._has[0] >> 30 & 1) != 0;
+    }
+
+    inline bool bit_31() const {
+        return self.has_bit_31() ? self._bit_31 : false;
+    }
+
+    inline void set_bit_31(bool value) {
+        self._bit_31 = value;
+        self._has[0] |= (uint32_t)1 << 30;
+    }
+
+    inline void clear_bit_31() {
+        self._has[0] &= ~((uint32_t)1 << 30);
+    }
+
+    inline bool has_bit_32() const {
+        return (self._has[0] >> 31 & 1) != 0;
+    }
+
+    inline bool bit_32() const {
+        return self.has_bit_32() ? self._bit_32 : false;
+    }
+
+    inline void set_bit_32(bool value) {
+        self._bit_32 = value;
+        self._has[0] |= (uint32_t)1 << 31;
+    }
+
+    inline void clear_bit_32() {
+        self._has[0] &= ~((uint32_t)1 << 31);
+    }
+
+    inline bool has_bit_33() const {
+        return (self._has[1] >> 0 & 1) != 0;
+    }
+
+    inline bool bit_33() const {
+        return self.has_bit_33() ? self._bit_33 : false;
+    }
+
+    inline void set_bit_33(bool value) {
+        self._bit_33 = value;
+        self._has[1] |= (uint32_t)1 << 0;
+    }
+
+    inline void clear_bit_33() {
+        self._has[1] &= ~((uint32_t)1 << 0);
+    }
+
+    inline bool has_bit_34() const {
+        return (self._has[1] >> 1 & 1) != 0;
+    }
+
+    inline bool bit_34() const {
+        return self.has_bit_34() ? self._bit_34 : false;
+    }
+
+    inline void set_bit_34(bool value) {
+        self._bit_34 = value;
+        self._has[1] |= (uint32_t)1 << 1;
+    }
+
+    inline void clear_bit_34() {
+        self._has[1] &= ~((uint32_t)1 << 1);
+    }
+}

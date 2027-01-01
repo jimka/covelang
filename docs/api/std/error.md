@@ -347,7 +347,7 @@ more or fewer values than there must be, such as fields of a row; std::csv gives
 MISSING_KEY = 23
 ```
 
-a key or name that is not there, such as a column's; std::csv gives it
+a key or field that is missing; std::csv and std::protobuf::message give it
 
 [lib/std/error.cove:100](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L100)
 
