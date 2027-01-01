@@ -1,0 +1,5 @@
+// Passes on `one`'s impls, as `one` comes before `two` by name.
+import one { tag };
+import two { tag };
+
+export { tag };

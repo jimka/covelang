@@ -492,11 +492,15 @@ void attach_entry(ImportSection &section, ExportedName &entry) {
             return;
         }
     } else {
-        auto lists = [&](const Import &each) {
-            return each.kind == ImportKind::Module &&
-                   std::ranges::count(each.names, entry.name, &ImportedName::binding) > 0;
-        };
-        import = find_import(section, lists);
+        // Two lists may hold one C name; the first by place passes it on, as the lines' order means nothing (spec 2.4).
+        for (Import &each : section.imports) {
+            bool lists = each.kind == ImportKind::Module &&
+                         std::ranges::count(each.names, entry.name, &ImportedName::binding) > 0;
+
+            if (lists && (!import || module_place(each.module_name()) < module_place(import->module_name()))) {
+                import = &each;
+            }
+        }
 
         if (import == nullptr) {
             return;
@@ -535,6 +539,25 @@ void attach_exports(ImportSection &section) {
 }
 
 } // namespace
+
+std::string name_order(const std::string &name) {
+    std::string key;
+
+    for (size_t i = 0; i < name.size();) {
+        size_t end = std::min(name.find_first_not_of("0123456789", i), name.size());
+        size_t start = std::min(name.find_first_not_of('0', i), end);
+
+        // A 9 for each digit, then a 0, puts a longer number after a shorter one.
+        key += end > i ? std::string(end - start, '9') + "0" + name.substr(start, end - start) : name.substr(i, 1);
+        i = std::max(end, i + 1);
+    }
+
+    return key + '\0' + name;
+}
+
+std::pair<int, std::string> module_place(const std::string &name) {
+    return {name.starts_with("std::") ? 0 : name.starts_with("ext::") ? 1 : 2, name_order(name)};
+}
 
 std::string Import::module_name() const {
     return join_path(path, "::");

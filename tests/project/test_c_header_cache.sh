@@ -509,9 +509,9 @@ done
 mkdir forms
 printf '#define WIDE 1\nstruct S { int v; };\n' >forms/first.h
 printf '#ifdef WIDE\ntypedef long *W;\n#else\ntypedef int *W;\n#endif\nstruct S;\nextern struct S *forms_s;\n' >forms/forms.h
-printf 'import c "first.h";\nimport c "forms.h";\nint wide(W w) { return forms_s.v + w.x; }\n' >forms/wide.cove
+printf 'import c "first.h";\nimport c "forms.h";\nint broad(W w) { return forms_s.v + w.x; }\n' >forms/broad.cove
 printf 'import c "forms.h";\nint narrow(W w) { return w.y + forms_s.v; }\n' >forms/narrow.cove
-printf 'import wide;\nimport narrow;\nint main() { return 0; }\n' >forms/main.cove
+printf 'import broad;\nimport narrow;\nint main() { return 0; }\n' >forms/main.cove
 rm -rf "$(header_cache)"
 
 for run in read cached; do

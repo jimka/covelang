@@ -1,6 +1,6 @@
 // The private header's definition is the later one.
 import diff::b;
-import diff::a;
+import diff::late;
 import c "diff/one.h";
 
 int diff(void) {

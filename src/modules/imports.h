@@ -170,6 +170,18 @@ struct ImportSection {
  */
 bool scan_import_section(const SourceFile &file, ImportSection &out);
 
+/**
+ * A text that compares as `name` does among sorted names: by bytes, so uppercase, `_`, lowercase, but a run of digits
+ * by its value, as int8_t before int16_t; names that differ only in leading zeros by bytes.
+ */
+std::string name_order(const std::string &name);
+
+/**
+ * Where the module `name` stands among others, in sorted imports and in the order their C headers are read: std's
+ * modules (0), ext's (1), others (2), each by name_order.
+ */
+std::pair<int, std::string> module_place(const std::string &name);
+
 /** Join module path segments with `separator`. */
 std::string join_path(const std::vector<std::string> &segments, const std::string &separator);
 

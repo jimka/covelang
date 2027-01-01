@@ -1,0 +1,9 @@
+import base;
+
+export base;
+
+impl base::Show for int {
+    int show(void) const {
+        return 1;
+    }
+}

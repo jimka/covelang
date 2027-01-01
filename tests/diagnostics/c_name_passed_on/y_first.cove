@@ -1,6 +1,7 @@
+import early;
 import y;
 import net;
 
 int y_first(void) {
-    return y::MAX + net::MAX + MAX;
+    return y::MAX + net::MAX + MAX + early::early_value();
 }

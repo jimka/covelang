@@ -1,6 +1,6 @@
 // Names good.h gives, which C reads as evil.h's macros (spec 2.4).
 import good;
-import a;
+import late;
 
 long replaced(void) {
     long sum = limit + good::limit;

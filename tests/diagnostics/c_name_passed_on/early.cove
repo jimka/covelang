@@ -1,0 +1,6 @@
+// Has the C read `y` before `net`, which comes first by name.
+import y;
+
+int early_value(void) {
+    return y::MAX;
+}

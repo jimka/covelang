@@ -1,0 +1,7 @@
+// `cells` comes before `wide` by name, so cell.h is read without WIDTH.
+import wide;
+import cells;
+
+int cell_size(void) {
+    return (int)sizeof(cells::cell) * wide::wide_value();
+}

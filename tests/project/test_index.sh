@@ -209,10 +209,10 @@ rm source/gen.cove source/infer.cove
 printf '#define WIDE\n' >source/wide.h
 printf '#ifdef WIDE\ntypedef long W;\n#else\ntypedef int W;\n#endif\n' >source/w.h
 printf 'import c "wide.h";\n' >source/wide.cove
-printf 'import c "w.h";\nexport c "w.h";\n' >source/w.cove
-printf 'import wide;\nimport w;\n\nW width;\n' >source/widths.cove
+printf 'import c "w.h";\nexport c "w.h";\n' >source/word.cove
+printf 'import wide;\nimport word;\n\nW width;\n' >source/widths.cove
 index source/widths.cove | grep -qE '^use\|source/widths\.cove\|4\|1\|1\|type\|[^|]*w\.h\|2\|14\|'
-rm source/wide.h source/w.h source/wide.cove source/w.cove source/widths.cove
+rm source/wide.h source/w.h source/wide.cove source/word.cove source/widths.cove
 
 # A type error: status 1, and the index is still printed.
 sed -i 's/    return total - 36;/    return total - 36 + p.nosuch;/' source/main.cove

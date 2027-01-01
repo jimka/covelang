@@ -1,4 +1,5 @@
-// The typedef is found whichever import comes first.
+// The typedef is found whichever header is read first.
+import early;
 import type_s;
 import macro_s;
 

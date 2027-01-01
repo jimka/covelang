@@ -2,7 +2,7 @@
 import std::io;
 import show;
 import good;
-import a;
+import late;
 import width;
 import guarded::use as guarded;
 import c "own.h";
@@ -22,5 +22,5 @@ int main(void) {
     lim *p = &v;
     good::lim *q = &v;
     io::printf("%d %d\n", *p, *q);
-    return a::a_value() - 1;
+    return late::late_value() - 1;
 }

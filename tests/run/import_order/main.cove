@@ -1,0 +1,14 @@
+// The order of a file's module imports changes neither what its C headers mean (spec 2.4) nor the impls that a bare
+// export entry passes on (spec 2.2); each pair of modules imports the same two modules in opposite orders.
+import std::io;
+import wide_first;
+import cells_first;
+import one_shown;
+import two_shown;
+import m10;
+
+int main(void) {
+    io::printf("%d %d\n", wide_first::cell_size(), cells_first::cell_size());
+    io::printf("%d %d\n", one_shown::shown(), two_shown::shown());
+    io::printf("%d\n", m10::cell_size());
+}

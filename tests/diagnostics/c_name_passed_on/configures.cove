@@ -1,5 +1,5 @@
 import c "config.h";
 
-int z_value(void) {
+int configures_value(void) {
     return CFG;
 }

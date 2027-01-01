@@ -496,6 +496,21 @@ private:
     bool _ok = true;
 };
 
+/** The modules `module` imports, by module_place, so that the order of its import lines means nothing (spec 2.4). */
+std::vector<Module *> imported_modules(const Module &module) {
+    std::vector<Module *> found;
+
+    for (const Import &import : module.imports.imports) {
+        if (import.target != nullptr) {
+            found.push_back(import.target);
+        }
+    }
+
+    std::ranges::sort(found, {}, [](const Module *each) { return module_place(each->name); });
+
+    return found;
+}
+
 /**
  * Tarjan's strongly connected components over the import graph.
  *
@@ -529,13 +544,7 @@ private:
         state.on_stack = true;
         _stack.push_back(module);
 
-        for (const Import &import : module->imports.imports) {
-            Module *dep = import.target;
-
-            if (dep == nullptr) {
-                continue;
-            }
-
+        for (Module *dep : imported_modules(*module)) {
             NodeState &dep_state = _state[static_cast<size_t>(dep->index)];
 
             if (dep_state.index < 0) {
@@ -562,7 +571,7 @@ private:
             component.push_back(member);
         } while (member != root);
 
-        std::sort(component.begin(), component.end(), [](Module *a, Module *b) { return a->name < b->name; });
+        std::ranges::sort(component, {}, [](const Module *each) { return module_place(each->name); });
         _components.push_back(std::move(component));
     }
 
@@ -607,11 +616,31 @@ std::vector<fs::path> search_dirs(const std::string &root, const std::vector<std
     return {program.search_dirs.begin(), program.search_dirs.end()};
 }
 
+/** Program::dependencies of `component`, whose modules and those they import have their components. */
+std::vector<size_t> dependencies_of(const Program &program, size_t component) {
+    std::vector<size_t> found;
+
+    for (const Module *module : program.build_order[component]) {
+        for (const Module *target : imported_modules(*module)) {
+            if (target->component != component && std::ranges::find(found, target->component) == found.end()) {
+                found.push_back(target->component);
+            }
+        }
+    }
+
+    std::ranges::sort(found, {}, [&](size_t k) { return module_place(program.build_order[k].front()->name); });
+
+    return found;
+}
+
 /**
- * Compute the build order of the loaded modules, each module's component in it, what each component reaches
- * (Program::reached_components) and each module's re-exports (spec 2.2, 2.3).
+ * Put the module directories in search order. Compute the build order, each module's component in it, what each one
+ * imports and reaches (Program::dependencies, reached_components) and each module's re-exports (spec 2.2, 2.3).
  */
 void finish_graph(Program &program) {
+    std::ranges::sort(program.module_dirs, {},
+                      [&](const std::string &dir) { return std::ranges::find(program.search_dirs, dir); });
+
     program.build_order = BuildOrder(program).compute(program);
 
     for (size_t k = 0; k < program.build_order.size(); k++) {
@@ -620,10 +649,11 @@ void finish_graph(Program &program) {
         }
 
         // A component's dependencies come before it, so their components and what each reaches are known.
+        program.dependencies.push_back(dependencies_of(program, k));
         std::vector<bool> &reached = program.reached_components.emplace_back(program.build_order.size());
         reached[k] = true;
 
-        for (size_t dependency : program.dependencies(k)) {
+        for (size_t dependency : program.dependencies[k]) {
             for (size_t i = 0; i <= dependency; i++) {
                 reached[i] = reached[i] || program.reached_components[dependency][i];
             }
@@ -636,22 +666,6 @@ void finish_graph(Program &program) {
 }
 
 } // namespace
-
-std::vector<size_t> Program::dependencies(size_t component) const {
-    std::vector<size_t> found;
-
-    for (const Module *module : build_order[component]) {
-        for (const Import &import : module->imports.imports) {
-            size_t target = import.target != nullptr ? import.target->component : component;
-
-            if (target != component && std::ranges::find(found, target) == found.end()) {
-                found.push_back(target);
-            }
-        }
-    }
-
-    return found;
-}
 
 bool Program::includes_types_of(size_t component, size_t other) const {
     return reached_components[component][other];
@@ -682,7 +696,7 @@ std::vector<CHeaderLine> Program::c_headers(size_t component) const {
     auto walk = [&](auto &self, size_t k) -> void {
         walked[k] = true;
 
-        for (size_t dependency : dependencies(k)) {
+        for (size_t dependency : dependencies[k]) {
             if (!walked[dependency]) {
                 self(self, dependency);
             }
