@@ -465,7 +465,8 @@ impl Reader {
      * - `text`: the text, which must outlive the reader and the fields that it gives.
      * - `fields`: the array for a row's fields, which must outlive the reader. A row with more fields than it holds
      *   fails with `NO_ROOM`, and `columns` then says how many there are.
-     * - `delimiter`: the byte between fields: an ASCII byte but a quote, a line end or null, which debug builds assert.
+     * - `delimiter`: the byte between fields: an ASCII byte but a quote, a line end or null. Debug builds assert it;
+     *   without asserts, the reader keeps `INVALID_SYNTAX` for another byte and gives no row.
      * - `quotes`: whether a field may stand in quotes. False makes `"` an ordinary byte, as in most files with tabs.
      * - `uneven`: whether rows may have different lengths. By default such a row fails with `WRONG_COUNT`.
      * - `stray_quotes`: whether a `"` inside an unquoted field is data. By default it fails with `INVALID_SYNTAX`,
@@ -477,7 +478,8 @@ impl Reader {
      * - `Self`: a reader before the first row.
      *
      * Cost:
-     * Stores of the reader's fields, 152 bytes, and a search of the text's first 64 bytes.
+     * Stores of the reader's fields, 152 bytes, five compares for the delimiter, and a search of the text's first 64
+     * bytes.
      *
      * Example:
      * ```cove
@@ -500,6 +502,10 @@ impl Reader {
 
         Self r = { .columns = columns, ._fields = fields, ._at = start, ._end = start + text.len, ._text = start,
                    ._delimiter = delimiter, ._quotes = quotes, ._uneven = uneven, ._stray = stray_quotes };
+
+        if (__builtin_expect(!_is_delimiter(delimiter), 0)) {
+            r._fail(error::INVALID_SYNTAX, start);
+        }
 
         r._begin();
 
@@ -573,6 +579,10 @@ impl Reader {
 
         Self r = Self::over((Str){ buffer.data, 0 }, fields, .delimiter = delimiter, .quotes = quotes, .uneven = uneven,
                             .stray_quotes = stray_quotes, .columns = columns);
+
+        if (r._error.failed()) {
+            return r;    // for its delimiter, and a read would give it bytes again
+        }
 
         r._source = source;
         r._buffer = buffer;
@@ -1270,7 +1280,7 @@ impl Reader {
      * Returns:
      * - `Error`: the first error, or success. Its codes are std's: `INVALID_SYNTAX`, `UNEXPECTED_END`,
      *   `INVALID_ENCODING`, `WRONG_COUNT` and `NO_ROOM` for the text, `MISSING_KEY` and `DUPLICATE_KEY` for a column's
-     *   name, and `INVALID_NUMBER` and `OUT_OF_RANGE` for a number.
+     *   name, and `INVALID_NUMBER` and `OUT_OF_RANGE` for a number. `INVALID_SYNTAX` is also for a wrong delimiter.
      *
      * Cost:
      * What `next_row()` costs for each row that is left.
@@ -1467,7 +1477,8 @@ impl Writer {
      * Parameters:
      * - `out`: the builder, whose text the writer appends to; it must outlive the writer.
      * - `delimiter`: the byte between fields: an ASCII byte but a quote, a line end or null, and none that a number may
-     *   hold, which are letters, digits, `+`, `-` and `.`. Debug builds assert it.
+     *   hold, which are letters, digits, `+`, `-` and `.`. Debug builds assert it; without asserts, another byte
+     *   fails the builder with `INVALID_SYNTAX`.
      * - `crlf`: whether a row ends in a carriage return and a line feed, as RFC 4180 has it. By default it ends in a
      *   line feed, which programs read as well.
      *
@@ -1475,7 +1486,7 @@ impl Writer {
      * - `Self`: a writer before the first row.
      *
      * Cost:
-     * Stores of the writer's fields, 16 bytes.
+     * Stores of the writer's fields, 16 bytes; the check of a delimiter that is not a constant takes a few compares.
      *
      * Example:
      * ```cove
@@ -1494,8 +1505,14 @@ impl Writer {
      * ```
      */
     static inline Self over(Builder *out, char delimiter = ',', bool crlf = false) {
-        assert(_is_delimiter(delimiter) && !ascii::is_alnum(delimiter) && delimiter != '+' &&
-               delimiter != '-' && delimiter != '.' && "a writer's delimiter is no part of a number");
+        bool right = _is_delimiter(delimiter) && !ascii::is_alnum(delimiter) && delimiter != '+' && delimiter != '-' &&
+                     delimiter != '.';
+
+        assert(right && "a writer's delimiter is no part of a number");
+
+        if (__builtin_expect(!right, 0)) {
+            out.fail(error::from_std(error::INVALID_SYNTAX));
+        }
 
         return (Self){ ._out = out, ._delimiter = delimiter, ._crlf = crlf };
     }
@@ -1793,8 +1810,8 @@ impl Writer {
      * the builder.
      *
      * Returns:
-     * - `Error`: `INVALID_SYNTAX` for a call in a wrong order, `OUT_OF_MEMORY` when the builder could not grow, with
-     *   the text up to there, any failure that the builder kept before, or success.
+     * - `Error`: `INVALID_SYNTAX` for a call in a wrong order or a wrong delimiter, `OUT_OF_MEMORY` when the builder
+     *   could not grow, with the text up to there, any failure that the builder kept before, or success.
      *
      * Cost:
      * A test and a load, and an `assert`.

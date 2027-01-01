@@ -405,7 +405,8 @@ Parameters:
 - `text`: the text, which must outlive the reader and the fields that it gives.
 - `fields`: the array for a row's fields, which must outlive the reader. A row with more fields than it holds
 fails with `NO_ROOM`, and `columns` then says how many there are.
-- `delimiter`: the byte between fields: an ASCII byte but a quote, a line end or null, which debug builds assert.
+- `delimiter`: the byte between fields: an ASCII byte but a quote, a line end or null. Debug builds assert it;
+without asserts, the reader keeps `INVALID_SYNTAX` for another byte and gives no row.
 - `quotes`: whether a field may stand in quotes. False makes `"` an ordinary byte, as in most files with tabs.
 - `uneven`: whether rows may have different lengths. By default such a row fails with `WRONG_COUNT`.
 - `stray_quotes`: whether a `"` inside an unquoted field is data. By default it fails with `INVALID_SYNTAX`,
@@ -418,7 +419,8 @@ Returns:
 - `Self`: a reader before the first row.
 
 Cost:  
-Stores of the reader's fields, 152 bytes, and a search of the text's first 64 bytes.
+Stores of the reader's fields, 152 bytes, five compares for the delimiter, and a search of the text's first 64
+bytes.
 
 Example:
 
@@ -434,7 +436,7 @@ r.next_row();
 assert(r.row[1].raw == "5' 5\"");
 ```
 
-[lib/std/csv.cove:495](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L495)
+[lib/std/csv.cove:497](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L497)
 
 ### <a id="Reader.from"></a>`Reader::from`
 
@@ -506,7 +508,7 @@ csv::Error e = r.finish();
 assert(!e.failed() && sum == 12);
 ```
 
-[lib/std/csv.cove:570](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L570)
+[lib/std/csv.cove:576](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L576)
 
 ### <a id="Reader.next_row"></a>`Reader::next_row`
 
@@ -543,7 +545,7 @@ bool third = r.next_row();
 assert(!third);
 ```
 
-[lib/std/csv.cove:867](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L867)
+[lib/std/csv.cove:877](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L877)
 
 ### <a id="Reader.find_column"></a>`Reader::find_column`
 
@@ -580,7 +582,7 @@ assert(r.find_column("name") == 1);
 assert(r.find_column("email") == NOT_FOUND);
 ```
 
-[lib/std/csv.cove:904](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L904)
+[lib/std/csv.cove:914](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L914)
 
 ### <a id="Reader.column"></a>`Reader::column`
 
@@ -621,7 +623,7 @@ csv::Error e = r.finish();
 assert(email == 0 && e.is(error::MISSING_KEY, error::STD));
 ```
 
-[lib/std/csv.cove:945](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L945)
+[lib/std/csv.cove:955](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L955)
 
 ### <a id="Reader.int_at"></a>`Reader::int_at`
 
@@ -662,7 +664,7 @@ csv::Error e = r.finish();
 assert(none == 0 && e.is(error::INVALID_NUMBER, error::STD));
 ```
 
-[lib/std/csv.cove:1035](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1035)
+[lib/std/csv.cove:1045](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1045)
 
 ### <a id="Reader.uint_at"></a>`Reader::uint_at`
 
@@ -702,7 +704,7 @@ csv::Error e = r.finish();
 assert(port == 0 && e.is(error::INVALID_NUMBER, error::STD));    // no unsigned number has a sign
 ```
 
-[lib/std/csv.cove:1072](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1072)
+[lib/std/csv.cove:1082](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1082)
 
 ### <a id="Reader.double_at"></a>`Reader::double_at`
 
@@ -739,7 +741,7 @@ csv::Error e = r.finish();
 assert(!e.failed() && sum == 3.75);
 ```
 
-[lib/std/csv.cove:1106](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1106)
+[lib/std/csv.cove:1116](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1116)
 
 ### <a id="Reader.text_at"></a>`Reader::text_at`
 
@@ -779,7 +781,7 @@ r.next_row();
 assert(r.text_at(1, &arena) == "a \"b\"");
 ```
 
-[lib/std/csv.cove:1143](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1143)
+[lib/std/csv.cove:1153](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1153)
 
 ### <a id="Reader.error"></a>`Reader::error`
 
@@ -811,7 +813,7 @@ r.next_row();
 assert(r.error().failed());    // the second row is longer
 ```
 
-[lib/std/csv.cove:1170](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1170)
+[lib/std/csv.cove:1180](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1180)
 
 ### <a id="Reader.offset"></a>`Reader::offset`
 
@@ -842,7 +844,7 @@ csv::Error e = r.finish();
 assert(e.failed() && r.offset() == 7);    // the d, since only a delimiter or a line end can follow the quote
 ```
 
-[lib/std/csv.cove:1209](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1209)
+[lib/std/csv.cove:1219](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1219)
 
 ### <a id="Reader.line_and_column"></a>`Reader::line_and_column`
 
@@ -879,7 +881,7 @@ assert(e.failed() && count == 0);
 assert(line == 2 && column == 5);
 ```
 
-[lib/std/csv.cove:1261](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1261)
+[lib/std/csv.cove:1271](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1271)
 
 ### <a id="Reader.finish"></a>`Reader::finish`
 
@@ -893,7 +895,7 @@ Returns:
 
 - [`Error`](error.md#Error): the first error, or success. Its codes are std's: `INVALID_SYNTAX`, `UNEXPECTED_END`,
 `INVALID_ENCODING`, `WRONG_COUNT` and `NO_ROOM` for the text, `MISSING_KEY` and `DUPLICATE_KEY` for a column's
-name, and `INVALID_NUMBER` and `OUT_OF_RANGE` for a number.
+name, and `INVALID_NUMBER` and `OUT_OF_RANGE` for a number. `INVALID_SYNTAX` is also for a wrong delimiter.
 
 Cost:  
 What [`next_row()`](#Reader.next_row) costs for each row that is left.
@@ -913,7 +915,7 @@ assert(e.is(error::UNEXPECTED_END, error::STD));
 assert(r.offset() == 6);    // the quote that nothing closes
 ```
 
-[lib/std/csv.cove:1292](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1292)
+[lib/std/csv.cove:1302](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1302)
 
 ## <a id="Writer"></a>`Writer`
 
@@ -957,11 +959,11 @@ assert(text.as_str() == "\"5\"\" pipe\",3,2.5\n");
 
 Impls: [`impl Writer`](#impl-Writer).
 
-[lib/std/csv.cove:1455](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1455)
+[lib/std/csv.cove:1465](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1465)
 
 ## <a id="impl-Writer"></a>`impl Writer`
 
-[lib/std/csv.cove:1463](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1463)
+[lib/std/csv.cove:1473](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1473)
 
 ### <a id="Writer.over"></a>`Writer::over`
 
@@ -975,7 +977,8 @@ Parameters:
 
 - `out`: the builder, whose text the writer appends to; it must outlive the writer.
 - `delimiter`: the byte between fields: an ASCII byte but a quote, a line end or null, and none that a number may
-hold, which are letters, digits, `+`, `-` and `.`. Debug builds assert it.
+hold, which are letters, digits, `+`, `-` and `.`. Debug builds assert it; without asserts, another byte
+fails the builder with `INVALID_SYNTAX`.
 - `crlf`: whether a row ends in a carriage return and a line feed, as RFC 4180 has it. By default it ends in a
 line feed, which programs read as well.
 
@@ -984,7 +987,7 @@ Returns:
 - `Self`: a writer before the first row.
 
 Cost:  
-Stores of the writer's fields, 16 bytes.
+Stores of the writer's fields, 16 bytes; the check of a delimiter that is not a constant takes a few compares.
 
 Example:
 
@@ -1003,7 +1006,7 @@ w.end_row();
 assert(text.as_str() == "1,5;\"a;b\"\r\n");
 ```
 
-[lib/std/csv.cove:1496](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1496)
+[lib/std/csv.cove:1507](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1507)
 
 ### <a id="Writer.write_str"></a>`Writer::write_str`
 
@@ -1039,7 +1042,7 @@ w.end_row();
 assert(text.as_str() == "plain text,\"red, green\"\n");
 ```
 
-[lib/std/csv.cove:1601](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1601)
+[lib/std/csv.cove:1618](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1618)
 
 ### <a id="Writer.write_int"></a>`Writer::write_int`
 
@@ -1075,7 +1078,7 @@ w.end_row();
 assert(text.as_str() == "-1,0,1\n");
 ```
 
-[lib/std/csv.cove:1655](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1655)
+[lib/std/csv.cove:1672](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1672)
 
 ### <a id="Writer.write_uint"></a>`Writer::write_uint`
 
@@ -1109,7 +1112,7 @@ w.end_row();
 assert(text.as_str() == "18446744073709551615\n");
 ```
 
-[lib/std/csv.cove:1685](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1685)
+[lib/std/csv.cove:1702](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1702)
 
 ### <a id="Writer.write_double"></a>`Writer::write_double`
 
@@ -1145,7 +1148,7 @@ w.end_row();
 assert(text.as_str() == "0.1,1e+100\n");
 ```
 
-[lib/std/csv.cove:1717](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1717)
+[lib/std/csv.cove:1734](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1734)
 
 ### <a id="Writer.end_row"></a>`Writer::end_row`
 
@@ -1177,7 +1180,7 @@ w.end_row();
 assert(text.as_str() == "\"\"\n2\n");    // without the quotes, the first line would be no row
 ```
 
-[lib/std/csv.cove:1746](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1746)
+[lib/std/csv.cove:1763](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1763)
 
 ### <a id="Writer.write_row"></a>`Writer::write_row`
 
@@ -1210,7 +1213,7 @@ w.write_row(header);
 assert(text.as_str() == "id,name\n");
 ```
 
-[lib/std/csv.cove:1782](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1782)
+[lib/std/csv.cove:1799](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1799)
 
 ### <a id="Writer.finish"></a>`Writer::finish`
 
@@ -1224,8 +1227,8 @@ the builder.
 
 Returns:
 
-- [`Error`](error.md#Error): `INVALID_SYNTAX` for a call in a wrong order, `OUT_OF_MEMORY` when the builder could not grow, with
-the text up to there, any failure that the builder kept before, or success.
+- [`Error`](error.md#Error): `INVALID_SYNTAX` for a call in a wrong order or a wrong delimiter, `OUT_OF_MEMORY` when the builder
+could not grow, with the text up to there, any failure that the builder kept before, or success.
 
 Cost:  
 A test and a load, and an `assert`.
@@ -1248,4 +1251,4 @@ csv::Error e = w.finish();
 assert(e.failed());
 ```
 
-[lib/std/csv.cove:1819](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1819)
+[lib/std/csv.cove:1836](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1836)
