@@ -322,6 +322,23 @@ static const size_t COPY_LENGTHS[] = { 1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 64 };
     a.release();
 }
 
+[[test]] void try_alloc_gives_null_past_the_end_and_changes_nothing() {
+    Arena a = fresh();
+    char *base = a.mark();
+    test::check(a.try_alloc(3) == base);
+    test::check(a.mark() == base + 8);
+    test::check(a.try_alloc(GUARD_SIZE - 7) == nullptr);
+    test::check(a.try_alloc(SIZE_MAX) == nullptr);    // whose rounding up would wrap
+    test::check(a.mark() == base + 8);
+    test::check(a.try_alloc(GUARD_SIZE - 8) == base + 8);
+    test::check(a.mark() == a._end);
+    test::check(a.try_alloc(1) == nullptr);
+    a.release();
+
+    Arena z = {};
+    test::check(z.try_alloc(1) == nullptr);
+}
+
 [[test]] void an_allocation_past_the_end_aborts() {
     Arena a = fresh();
     (void)a.alloc(GUARD_SIZE - 8);

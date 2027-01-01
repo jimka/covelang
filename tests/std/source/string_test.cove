@@ -4,7 +4,7 @@
 
 // std::string's API (docs/std/string.md): Str views, bytes_of, room_of, String, which owns its bytes, on the heap, from
 // an arena and from a counting allocator told to fail; Builder, which keeps its first failure, and Writer.
-import std::error { Error, OUT_OF_MEMORY, STD };
+import std::error { Error, OUT_OF_MEMORY, OUT_OF_RANGE, STD };
 import std::list { List, Slice };
 import std::mem { Allocator };
 import std::mem::arena { Arena, GUARD_SIZE };
@@ -1577,6 +1577,47 @@ static void fill_and_empty(Counter *counter, String *s, Str text, size_t capacit
     Builder failed = Builder::make(&mem::failing);
     failed.append("x");
     test::check(failed.spare(1) == nullptr);
+}
+
+[[test]] void a_builder_gives_up_the_text_after_a_length() {
+    char local[8];
+    Builder owner = {};
+    defer owner.free();
+    Builder fixed = Builder::over(local, &mem::failing);
+    Builder *both[] = { &owner, &fixed };
+
+    for (size_t i = 0; i < 2; i++) {
+        Builder *b = both[i];
+        b.append("abcdef");
+        size_t room = b.capacity();
+        b.truncate(6);
+        test::equal_text(b.as_str(), "abcdef");
+        b.truncate(2);
+        test::equal_text(b.as_str(), "ab");
+        b.append("x");
+        test::equal_text(b.as_str(), "abx");
+        b.truncate(0);
+        test::equal<size_t>(b.len(), 0);
+        test::equal(b.capacity(), room);
+    }
+
+    fixed.append("more than it holds");
+    fixed.truncate(0);
+    test::check(fixed.error().is(OUT_OF_MEMORY, STD));    // a failure stays
+}
+
+[[test]] void giving_up_the_text_after_more_than_there_is_is_an_error() {
+    Builder b = {};
+    defer b.free();
+    b.append("abcdef");
+
+    if (test::debug_checks()) {
+        test::expect_abort("n <= self._len");
+    }
+
+    b.truncate(7);    // without asserts, the builder fails
+    test::check(b.error().is(OUT_OF_RANGE, STD));
+    test::equal_text(b.as_str(), "abcdef");
 }
 
 [[test]] void a_builders_as_slice_mut_is_its_text() {

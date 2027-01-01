@@ -76,7 +76,7 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   in the dialect that its arguments say.
 - [`std::xml`](xml.md), XML 1.0: `Reader`, which steps through a text without memory, and `Writer`.
 - [`std::protobuf`](protobuf.md), the binary format of Protocol Buffers: `Reader`, which steps through a message without
-  a schema or memory, and `Writer`.
+  a schema or memory, `Writer`, and `std::protobuf::message`, the runtime for generated messages.
 - [`std::test`](test.md), what unit tests call: checks that `cove test` reports with their file, line and text.
 - [`std::bench`](bench.md), measuring for `[[bench]]` functions, which `cove test --bench` runs: calibration, the median
   of 21 samples and its spread, two variants compared sample by sample, and `keep`.
@@ -114,6 +114,8 @@ public declaration of each module, with its signature, its doc comment and its c
   defaulting to `nullptr`; null or left out means `mem::heap`
   ([spec 7.15](../spec/7-15-default-arguments.md)). `sort_stable_with` takes it before its comparator and defaults it
   too, left out by naming the comparator: `.compare = by_name` ([spec 7.16](../spec/7-16-named-arguments.md)).
+  The `decode` of a [generated message](protobuf.md#memory-and-lifetime) takes an `Arena *` instead, since a message is
+  many allocations that end together.
 - Threads: std's types lock nothing. A value that one thread changes while another reads or changes it needs a
   [`thread::Mutex`](thread.md) or atomic operations; a value only read may be shared. `mem::heap` may be called from
   any thread, as `malloc` may; an `Arena`, a container, a `String` and a `Builder` belong to one thread at a time.

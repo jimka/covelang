@@ -2493,6 +2493,163 @@ pub unsafe extern "C" fn rust_xml_sums(inp: *mut Inputs, _n: usize) {
     }
 }
 
+/// The items' message, as prost-build would write it for messages_test.cove's schema.
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct Catalog {
+    #[prost(message, repeated, tag = "1")]
+    items: Vec<Item>,
+}
+
+/// An item, foreign.h's ProtobufItem.
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct Item {
+    #[prost(int32, tag = "1")]
+    id: i32,
+    #[prost(string, tag = "2")]
+    name: String,
+    #[prost(double, tag = "3")]
+    price: f64,
+    #[prost(int32, repeated, tag = "4")]
+    tags: Vec<i32>,
+    #[prost(bool, tag = "5")]
+    in_stock: bool,
+    #[prost(int64, tag = "6")]
+    updated: i64,
+}
+
+/// A map tile.
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct Tile {
+    #[prost(message, repeated, tag = "3")]
+    layers: Vec<Layer>,
+}
+
+/// A layer of a map tile.
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct Layer {
+    #[prost(uint32, required, tag = "15")]
+    version: u32,
+    #[prost(string, required, tag = "1")]
+    name: String,
+    #[prost(message, repeated, tag = "2")]
+    features: Vec<Feature>,
+    #[prost(string, repeated, tag = "3")]
+    keys: Vec<String>,
+    #[prost(message, repeated, tag = "4")]
+    values: Vec<Value>,
+    #[prost(uint32, optional, tag = "5")]
+    extent: Option<u32>,
+}
+
+/// A feature of a map tile, whose type is an enum's number.
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct Feature {
+    #[prost(uint64, optional, tag = "1")]
+    id: Option<u64>,
+    #[prost(uint32, repeated, tag = "2")]
+    tags: Vec<u32>,
+    #[prost(int32, optional, tag = "3")]
+    r#type: Option<i32>,
+    #[prost(uint32, repeated, tag = "4")]
+    geometry: Vec<u32>,
+}
+
+/// A value of a map tile, one field of several types.
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct Value {
+    #[prost(string, optional, tag = "1")]
+    string_value: Option<String>,
+    #[prost(float, optional, tag = "2")]
+    float_value: Option<f32>,
+    #[prost(double, optional, tag = "3")]
+    double_value: Option<f64>,
+    #[prost(int64, optional, tag = "4")]
+    int_value: Option<i64>,
+    #[prost(uint64, optional, tag = "5")]
+    uint_value: Option<u64>,
+    #[prost(sint64, optional, tag = "6")]
+    sint_value: Option<i64>,
+    #[prost(bool, optional, tag = "7")]
+    bool_value: Option<bool>,
+}
+
+/// What the encode loops write, of which one is in use, and where.
+#[derive(Default)]
+pub struct Messages {
+    items: Catalog,
+    tile: Tile,
+    written: Vec<u8>,
+}
+
+/// The message at in.text, which must be right.
+unsafe fn decode_message<M: prost::Message + Default>(inp: &Inputs) -> M {
+    M::decode(slice::from_raw_parts(inp.text as *const u8, inp.text_len)).unwrap()
+}
+
+/// The map of the encode loops, with the message at in.text.
+#[no_mangle]
+pub unsafe extern "C" fn rust_messages_new(inp: *const Inputs, is_tile: bool) -> *mut Messages {
+    let mut messages = Messages::default();
+
+    if is_tile {
+        messages.tile = decode_message(&*inp);
+    } else {
+        messages.items = decode_message(&*inp);
+    }
+
+    Box::into_raw(Box::new(messages))
+}
+
+/// Frees what rust_messages_new gave.
+#[no_mangle]
+pub unsafe extern "C" fn rust_messages_free(messages: *mut Messages) { drop(Box::from_raw(messages)); }
+
+/// Decodes the message at in.text and drops it, n times.
+unsafe fn decode_times<M: prost::Message + Default>(inp: &mut Inputs, n: usize) {
+    for _ in 0..n {
+        keep(&decode_message::<M>(inp));
+    }
+
+    inp.result = 1;
+}
+
+/// Encodes a message into a cleared Vec, which keeps its memory, n times; the bytes of the last text.
+fn encode_times<M: prost::Message>(written: &mut Vec<u8>, message: &M, n: usize) -> u64 {
+    for _ in 0..n {
+        written.clear();
+        message.encode(written).unwrap();
+        keep(written.as_ptr());
+    }
+
+    written.len() as u64
+}
+
+/// prost's decoding of the items.
+#[no_mangle]
+pub unsafe extern "C" fn rust_items_decode(inp: *mut Inputs, n: usize) { decode_times::<Catalog>(&mut *inp, n); }
+
+/// prost's decoding of the map tile.
+#[no_mangle]
+pub unsafe extern "C" fn rust_tile_decode(inp: *mut Inputs, n: usize) { decode_times::<Tile>(&mut *inp, n); }
+
+/// prost's encoding of the items.
+#[no_mangle]
+pub unsafe extern "C" fn rust_items_encode(inp: *mut Inputs, n: usize) {
+    let messages = &mut *((*inp).map as *mut Messages);
+    (*inp).result = encode_times(&mut messages.written, &messages.items, n);
+}
+
+/// prost's encoding of the map tile.
+#[no_mangle]
+pub unsafe extern "C" fn rust_tile_encode(inp: *mut Inputs, n: usize) {
+    let messages = &mut *((*inp).map as *mut Messages);
+    (*inp).result = encode_times(&mut messages.written, &messages.tile, n);
+}
+
+/// The last text that an encode loop wrote.
+#[no_mangle]
+pub unsafe extern "C" fn rust_messages_written(messages: *const Messages) -> *const u8 { (*messages).written.as_ptr() }
+
 /// The size of Inputs, which must be foreign.h's.
 #[no_mangle]
 pub extern "C" fn rust_inputs_size() -> usize { std::mem::size_of::<Inputs>() }

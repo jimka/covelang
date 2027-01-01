@@ -393,7 +393,7 @@ assert(name.len == 6);             // bytes
 assert(utf8::count(name) == 5);    // code points
 ```
 
-[lib/std/text/utf8.cove:324](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L324)
+[lib/std/text/utf8.cove:335](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L335)
 
 ## <a id="encode"></a>`encode`
 
@@ -432,4 +432,4 @@ assert(character == "€");
 assert(character.len == 3);
 ```
 
-[lib/std/text/utf8.cove:357](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L357)
+[lib/std/text/utf8.cove:368](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L368)

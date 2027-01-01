@@ -113,6 +113,11 @@ Where they differ:
 | Places | `offset()`, a byte of the outermost message |
 | Deepest nesting | 100 levels, 4 bytes each |
 
+`std::protobuf::message`, the runtime for generated messages (plan `std-protobuf-messages`, 2027-01-01), is its tree. It departs from what trees share in two points:
+
+- It allocates from an `Arena` only, and takes no `const Allocator *` (user decision, 2027-01-01). A full arena is an error.
+- The place of an error is a result of `decode`, as there is no reader that could keep it.
+
 A tree:
 
 - It is the only interface when only a tree can say whether a document is valid, as for TOML. It is an extra module when it only needs memory to be convenient, as for JSON. XML has none yet.

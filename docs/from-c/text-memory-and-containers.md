@@ -31,6 +31,7 @@ Each table shows how C handles text, memory and collections, beside the Cove for
 | inih's `ini_parse` with a handler, or `GetPrivateProfileString` | `while (r.next() != ini::END)` over an `ini::Reader`, whose `r.section`, `r.name` and `r.value` are the entry, with `import std::ini;` | [INI](../rationale/ini.md) |
 | expat's handlers, or libxml2's `xmlTextReaderRead` and `xmlTextReaderConstName` | `while (r.child(1))` over an `xml::Reader`, whose `r.name` is the element's name; `r.next()` gives every step, with `import std::xml;` | [XML](../rationale/xml.md) |
 | nanopb's `pb_decode_tag` and `pb_decode_varint`, or a hand-written loop over the bytes | `while (r.field(0))` over a `protobuf::Reader`, whose `r.number` is the field and `r.take_int32()` its value, with `import std::protobuf;` | [Protocol Buffers](../rationale/protobuf.md) |
+| The structs that nanopb or protobuf-c generate, with `pb_decode(&stream, Order_fields, &order)` or `order__unpack` and `order__free_unpacked` | `Order::decode(bytes, &arena)` and `order.encode(&out)`, with texts, lists and maps as plain fields, and one arena to release; the generator is still to come | [Generated messages](../rationale/protobuf.md#generated-messages) |
 | A pointer and `strlen("…")`, or a macro using `sizeof("…") - 1` | `"…"` where a `Str` is wanted, with `import std::string;` | [String literals as Str](../rationale/string-literals-as-str.md) |
 
 ## Errors and memory

@@ -234,6 +234,44 @@ impl Arena {
     }
 
     /**
+     * `alloc`, but for a size that does not fit it gives null, so that the caller can report a full arena.
+     *
+     * Parameters:
+     * - `size`: the bytes to allocate.
+     *
+     * Returns:
+     * - `void *`: the top before the move, 8-aligned; null when the bytes do not fit, with the arena unchanged.
+     *
+     * Cost:
+     * As much as `alloc`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::mem::arena { Arena };
+     * import std::types { size_t };
+     *
+     * Arena arena, arena::Error e = Arena::reserve(1 << 20);
+     * assert(!e.failed());
+     * defer arena.release();
+     *
+     * size_t asked = (size_t)1 << 40;    // a length that came from outside
+     * void *frame = arena.try_alloc(asked);
+     * assert(frame == nullptr);    // where `alloc` ends the program
+     *
+     * frame = arena.try_alloc(512);
+     * assert(frame != nullptr);
+     * ```
+     */
+    inline void *try_alloc(size_t size) {
+        if (__builtin_expect(size > (size_t)(self._end - self._top), 0)) {
+            return nullptr;
+        }
+
+        return self.alloc(size);
+    }
+
+    /**
      * `alloc(size)` after moving the top to a multiple of `align`, when `align` is above `ALIGNMENT`. When the skip and
      * the size together do not fit, it prints the request and the room left, then aborts.
      *

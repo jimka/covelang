@@ -29,10 +29,10 @@ static char names[PROTOBUF_ITEMS][NAME_MOST];
 static int32_t tags[PROTOBUF_ITEMS][TAGS_MOST];
 
 /** The messages that the read works read: the items, one item, the packed numbers and the map tile. */
-static Builder items_message;
-static Str one_item;
+Builder items_message;
+Str one_item;
 static Builder packed_message;
-static String tile;
+String tile;
 
 /** Where the write works write. It keeps its memory from one pass to the next. */
 static Builder out;
@@ -104,7 +104,7 @@ static void write_items(Builder *to) {
 }
 
 /** Makes the messages and reads the map tile, once per process. */
-static void make_messages() {
+void make_messages() {
     if (items_message.len() != 0) {
         return;
     }
@@ -143,7 +143,7 @@ static void make_messages() {
 }
 
 /** Points inputs' text at a message. */
-static void use_message(Str message) {
+void use_message(Str message) {
     harness::inputs.text = message.data;
     harness::inputs.text_len = message.len;
 }

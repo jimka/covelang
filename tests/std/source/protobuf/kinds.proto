@@ -1,0 +1,156 @@
+// Every type of field in every form that proto3 has. Its module is on the direct path.
+syntax = "proto3";
+
+import "old.proto";
+
+enum Shade {
+  UNKNOWN_SHADE = 0;
+  LIGHT = 1;
+  DARK = 2;
+}
+
+message Kinds {
+  double a_double = 1;
+  float a_float = 2;
+  int32 a_int32 = 3;
+  int64 a_int64 = 4;
+  uint32 a_uint32 = 5;
+  uint64 a_uint64 = 6;
+  sint32 a_sint32 = 7;
+  sint64 a_sint64 = 8;
+  fixed32 a_fixed32 = 9;
+  fixed64 a_fixed64 = 10;
+  sfixed32 a_sfixed32 = 11;
+  sfixed64 a_sfixed64 = 12;
+  bool a_bool = 13;
+  string a_string = 14;
+  bytes a_bytes = 15;
+  Shade a_shade = 16;
+
+  optional double may_double = 21;
+  optional float may_float = 22;
+  optional int32 may_int32 = 23;
+  optional int64 may_int64 = 24;
+  optional uint32 may_uint32 = 25;
+  optional uint64 may_uint64 = 26;
+  optional sint32 may_sint32 = 27;
+  optional sint64 may_sint64 = 28;
+  optional fixed32 may_fixed32 = 29;
+  optional fixed64 may_fixed64 = 30;
+  optional sfixed32 may_sfixed32 = 31;
+  optional sfixed64 may_sfixed64 = 32;
+  optional bool may_bool = 33;
+  optional string may_string = 34;
+  optional bytes may_bytes = 35;
+  optional Shade may_shade = 36;
+
+  repeated double all_double = 41;
+  repeated float all_float = 42;
+  repeated int32 all_int32 = 43;
+  repeated int64 all_int64 = 44;
+  repeated uint32 all_uint32 = 45;
+  repeated uint64 all_uint64 = 46;
+  repeated sint32 all_sint32 = 47;
+  repeated sint64 all_sint64 = 48;
+  repeated fixed32 all_fixed32 = 49;
+  repeated fixed64 all_fixed64 = 50;
+  repeated sfixed32 all_sfixed32 = 51;
+  repeated sfixed64 all_sfixed64 = 52;
+  repeated bool all_bool = 53;
+  repeated string all_string = 54;
+  repeated bytes all_bytes = 55;
+  repeated Shade all_shade = 56;
+
+  repeated double each_double = 61 [packed = false];
+  repeated float each_float = 62 [packed = false];
+  repeated int32 each_int32 = 63 [packed = false];
+  repeated int64 each_int64 = 64 [packed = false];
+  repeated uint32 each_uint32 = 65 [packed = false];
+  repeated uint64 each_uint64 = 66 [packed = false];
+  repeated sint32 each_sint32 = 67 [packed = false];
+  repeated sint64 each_sint64 = 68 [packed = false];
+  repeated fixed32 each_fixed32 = 69 [packed = false];
+  repeated fixed64 each_fixed64 = 70 [packed = false];
+  repeated sfixed32 each_sfixed32 = 71 [packed = false];
+  repeated sfixed64 each_sfixed64 = 72 [packed = false];
+  repeated bool each_bool = 73 [packed = false];
+  repeated Shade each_shade = 74 [packed = false];
+
+  oneof one {
+    double one_double = 81;
+    float one_float = 82;
+    int32 one_int32 = 83;
+    int64 one_int64 = 84;
+    uint32 one_uint32 = 85;
+    uint64 one_uint64 = 86;
+    sint32 one_sint32 = 87;
+    sint64 one_sint64 = 88;
+    fixed32 one_fixed32 = 89;
+    fixed64 one_fixed64 = 90;
+    sfixed32 one_sfixed32 = 91;
+    sfixed64 one_sfixed64 = 92;
+    bool one_bool = 93;
+    string one_string = 94;
+    bytes one_bytes = 95;
+    Shade one_shade = 96;
+    Leaf one_leaf = 97;
+    Old one_old = 98;
+  }
+
+  map<int32, string> text_of = 101;
+  map<string, int32> number_of = 102;
+  map<bool, Leaf> leaf_of = 103;
+
+  Kinds inner = 111;
+  repeated Kinds inners = 112;
+  Old old = 113;
+  repeated Old olds = 114;
+  Leaf leaf = 115;
+  repeated Leaf leaves = 116;
+
+  int32 two_bytes = 2047;
+  int32 greatest = 536870911;
+}
+
+message Leaf {
+  int32 value = 1;
+  string text = 2;
+}
+
+// More fields with presence than one word of bits has.
+message Many {
+  optional bool bit_1 = 1;
+  optional bool bit_2 = 2;
+  optional bool bit_3 = 3;
+  optional bool bit_4 = 4;
+  optional bool bit_5 = 5;
+  optional bool bit_6 = 6;
+  optional bool bit_7 = 7;
+  optional bool bit_8 = 8;
+  optional bool bit_9 = 9;
+  optional bool bit_10 = 10;
+  optional bool bit_11 = 11;
+  optional bool bit_12 = 12;
+  optional bool bit_13 = 13;
+  optional bool bit_14 = 14;
+  optional bool bit_15 = 15;
+  optional bool bit_16 = 16;
+  optional bool bit_17 = 17;
+  optional bool bit_18 = 18;
+  optional bool bit_19 = 19;
+  optional bool bit_20 = 20;
+  optional bool bit_21 = 21;
+  optional bool bit_22 = 22;
+  optional bool bit_23 = 23;
+  optional bool bit_24 = 24;
+  optional bool bit_25 = 25;
+  optional bool bit_26 = 26;
+  optional bool bit_27 = 27;
+  optional bool bit_28 = 28;
+  optional bool bit_29 = 29;
+  optional bool bit_30 = 30;
+  optional bool bit_31 = 31;
+  optional bool bit_32 = 32;
+  optional bool bit_33 = 33;
+  optional bool bit_34 = 34;
+}

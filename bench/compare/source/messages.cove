@@ -1,0 +1,698 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// Generated code for the two schemas of messages_test.cove, on the direct path. It is not edited by hand. Each message
+// has its rows too, by which the works of the table path run.
+/** The items and the map tile of the works of generated Protocol Buffers code. */
+import std::protobuf::message;
+import std::libc::stddef { offsetof };
+import std::types { int32_t, int64_t, size_t, uint32_t, uint64_t };
+
+struct Item {
+    message::Slice<message::Str> _unknown;    // the fields this schema does not have
+    int32_t id;                               // field 1
+    message::Str name;                        // field 2
+    double price;                             // field 3
+    message::Slice<int32_t> tags;             // field 4
+    bool in_stock;                            // field 5
+    int64_t updated;                          // field 6
+}
+
+struct Catalog {
+    message::Slice<message::Str> _unknown;    // the fields this schema does not have
+    message::Slice<Item> items;               // field 1
+}
+
+static const message::_Field _Item_fields[] = {
+    { 1 << 3 | 0, offsetof(Item, id), 0, message::_INT32, 0, nullptr },
+    { 2 << 3 | 2, offsetof(Item, name), 0, message::_STRING, 0, nullptr },
+    { 3 << 3 | 1, offsetof(Item, price), 0, message::_DOUBLE, 0, nullptr },
+    { 4 << 3 | 2, offsetof(Item, tags), 0, message::_INT32 | message::_REPEATED, 0, nullptr },
+    { 5 << 3 | 0, offsetof(Item, in_stock), 0, message::_BOOL, 0, nullptr },
+    { 6 << 3 | 0, offsetof(Item, updated), 0, message::_INT64, 0, nullptr },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Item_table = { _Item_fields, 6, 6, sizeof(Item), false };
+
+const char *_Item_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Item *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 0:
+            p = message::_read_number(d, message::_INT32, p, end, &m.id);
+            break;
+        case 2 << 3 | 2:
+            p = message::_read_text(d, message::_STRING, p, end, &m.name);
+            break;
+        case 3 << 3 | 1:
+            p = message::_read_number(d, message::_DOUBLE, p, end, &m.price);
+            break;
+        case 4 << 3 | 2:
+            p = message::_read_repeated(d, &_Item_fields[3], m, p, end);
+            break;
+        case 5 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m.in_stock);
+            break;
+        case 6 << 3 | 0:
+            p = message::_read_number(d, message::_INT64, p, end, &m.updated);
+            break;
+        default:
+            p = message::_read_other(d, &_Item_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Item_write(message::_Encoder *e, char *p, const void *from) {
+    const Item *m = from;
+    p = message::_write_plain(e, p, 6 << 3 | 0, message::_INT64, &m.updated);
+    p = message::_write_plain(e, p, 5 << 3 | 0, message::_BOOL, &m.in_stock);
+    p = message::_write_repeated(e, p, &_Item_fields[3], m);
+    p = message::_write_plain(e, p, 3 << 3 | 1, message::_DOUBLE, &m.price);
+    p = message::_write_text(e, p, 2 << 3 | 2, message::_STRING, m.name.len != 0, &m.name);
+    p = message::_write_plain(e, p, 1 << 3 | 0, message::_INT32, &m.id);
+
+    return p;
+}
+
+impl Item {
+    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {
+        void *made, message::Error e, size_t at = message::_decode(&_Item_table, bytes, arena, copy, _Item_read);
+
+        return made, e, at;
+    }
+
+    message::Error encode(message::Builder *out) const {
+        return message::_encode(&_Item_table, self, out, _Item_write);
+    }
+}
+
+static const message::_Field _Catalog_fields[] = {
+    { 1 << 3 | 2, offsetof(Catalog, items), 0, message::_MESSAGE | message::_REPEATED, 0, &_Item_table },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Catalog_table = { _Catalog_fields, 1, 1, sizeof(Catalog), false };
+
+const char *_Catalog_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Catalog *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 2:
+            p = message::_read_messages(d, &_Item_table, _Item_read, tag, at, p, end, &m.items);
+            break;
+        default:
+            p = message::_read_other(d, &_Catalog_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Catalog_write(message::_Encoder *e, char *p, const void *from) {
+    const Catalog *m = from;
+    p = message::_write_messages(e, p, 1 << 3 | 2, &_Item_table, _Item_write, &m.items);
+
+    return p;
+}
+
+impl Catalog {
+    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {
+        void *made, message::Error e, size_t at = message::_decode(&_Catalog_table, bytes, arena, copy, _Catalog_read);
+
+        return made, e, at;
+    }
+
+    message::Error encode(message::Builder *out) const {
+        return message::_encode(&_Catalog_table, self, out, _Catalog_write);
+    }
+}
+
+enum Tile_GeomType : int32_t {
+    Tile_UNKNOWN = 0,
+    Tile_POINT = 1,
+    Tile_LINESTRING = 2,
+    Tile_POLYGON = 3,
+}
+
+static const int32_t _Tile_GeomType_numbers[] = { 0, 1, 2, 3 };
+const message::_Values _Tile_GeomType_values = { _Tile_GeomType_numbers, 4, 4 };
+
+struct Tile {
+    message::Slice<message::Str> _unknown;    // the fields this schema does not have
+    message::Slice<Tile_Layer> layers;        // field 3
+}
+
+struct Tile_Value {
+    message::Slice<message::Str> _unknown;    // the fields this schema does not have
+    uint32_t _has[1];                         // which fields are set
+    message::Str _string_value;               // field 1
+    float _float_value;                       // field 2
+    double _double_value;                     // field 3
+    int64_t _int_value;                       // field 4
+    uint64_t _uint_value;                     // field 5
+    int64_t _sint_value;                      // field 6
+    bool _bool_value;                         // field 7
+}
+
+struct Tile_Feature {
+    message::Slice<message::Str> _unknown;    // the fields this schema does not have
+    uint32_t _has[1];                         // which fields are set
+    uint64_t _id;                             // field 1
+    message::Slice<uint32_t> tags;            // field 2
+    Tile_GeomType _type;                      // field 3
+    message::Slice<uint32_t> geometry;        // field 4
+}
+
+struct Tile_Layer {
+    message::Slice<message::Str> _unknown;    // the fields this schema does not have
+    uint32_t _has[1];                         // which fields are set
+    message::Str _name;                       // field 1
+    message::Slice<Tile_Feature> features;    // field 2
+    message::Slice<message::Str> keys;        // field 3
+    message::Slice<Tile_Value> values;        // field 4
+    uint32_t _extent;                         // field 5
+    uint32_t _version;                        // field 15
+}
+
+static const message::_Field _Tile_fields[] = {
+    { 3 << 3 | 2, offsetof(Tile, layers), 0, message::_MESSAGE | message::_REPEATED, 0, &_Tile_Layer_table },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Tile_table = { _Tile_fields, 1, 0, sizeof(Tile), false };
+
+const char *_Tile_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Tile *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 3 << 3 | 2:
+            p = message::_read_messages(d, &_Tile_Layer_table, _Tile_Layer_read, tag, at, p, end, &m.layers);
+            break;
+        default:
+            p = message::_read_other(d, &_Tile_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Tile_write(message::_Encoder *e, char *p, const void *from) {
+    const Tile *m = from;
+    p = message::_write_messages(e, p, 3 << 3 | 2, &_Tile_Layer_table, _Tile_Layer_write, &m.layers);
+
+    return p;
+}
+
+impl Tile {
+    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {
+        void *made, message::Error e, size_t at = message::_decode(&_Tile_table, bytes, arena, copy, _Tile_read);
+
+        return made, e, at;
+    }
+
+    message::Error encode(message::Builder *out) const {
+        return message::_encode(&_Tile_table, self, out, _Tile_write);
+    }
+}
+
+static const message::_Field _Tile_Value_fields[] = {
+    { 1 << 3 | 2, offsetof(Tile_Value, _string_value), 1, message::_BYTES, 0, nullptr },
+    { 2 << 3 | 5, offsetof(Tile_Value, _float_value), 2, message::_FLOAT, 0, nullptr },
+    { 3 << 3 | 1, offsetof(Tile_Value, _double_value), 3, message::_DOUBLE, 0, nullptr },
+    { 4 << 3 | 0, offsetof(Tile_Value, _int_value), 4, message::_INT64, 0, nullptr },
+    { 5 << 3 | 0, offsetof(Tile_Value, _uint_value), 5, message::_UINT64, 0, nullptr },
+    { 6 << 3 | 0, offsetof(Tile_Value, _sint_value), 6, message::_SINT64, 0, nullptr },
+    { 7 << 3 | 0, offsetof(Tile_Value, _bool_value), 7, message::_BOOL, 0, nullptr },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Tile_Value_table = { _Tile_Value_fields, 7, 7, sizeof(Tile_Value), false };
+
+const char *_Tile_Value_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Tile_Value *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 2:
+            p = message::_read_text(d, message::_BYTES, p, end, &m._string_value);
+            m._has[0] |= (uint32_t)1 << 0;
+            break;
+        case 2 << 3 | 5:
+            p = message::_read_number(d, message::_FLOAT, p, end, &m._float_value);
+            m._has[0] |= (uint32_t)1 << 1;
+            break;
+        case 3 << 3 | 1:
+            p = message::_read_number(d, message::_DOUBLE, p, end, &m._double_value);
+            m._has[0] |= (uint32_t)1 << 2;
+            break;
+        case 4 << 3 | 0:
+            p = message::_read_number(d, message::_INT64, p, end, &m._int_value);
+            m._has[0] |= (uint32_t)1 << 3;
+            break;
+        case 5 << 3 | 0:
+            p = message::_read_number(d, message::_UINT64, p, end, &m._uint_value);
+            m._has[0] |= (uint32_t)1 << 4;
+            break;
+        case 6 << 3 | 0:
+            p = message::_read_number(d, message::_SINT64, p, end, &m._sint_value);
+            m._has[0] |= (uint32_t)1 << 5;
+            break;
+        case 7 << 3 | 0:
+            p = message::_read_number(d, message::_BOOL, p, end, &m._bool_value);
+            m._has[0] |= (uint32_t)1 << 6;
+            break;
+        default:
+            p = message::_read_other(d, &_Tile_Value_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Tile_Value_write(message::_Encoder *e, char *p, const void *from) {
+    const Tile_Value *m = from;
+    p = message::_write_number(e, p, 7 << 3 | 0, message::_BOOL, m.has_bool_value(), &m._bool_value);
+    p = message::_write_number(e, p, 6 << 3 | 0, message::_SINT64, m.has_sint_value(), &m._sint_value);
+    p = message::_write_number(e, p, 5 << 3 | 0, message::_UINT64, m.has_uint_value(), &m._uint_value);
+    p = message::_write_number(e, p, 4 << 3 | 0, message::_INT64, m.has_int_value(), &m._int_value);
+    p = message::_write_number(e, p, 3 << 3 | 1, message::_DOUBLE, m.has_double_value(), &m._double_value);
+    p = message::_write_number(e, p, 2 << 3 | 5, message::_FLOAT, m.has_float_value(), &m._float_value);
+    p = message::_write_text(e, p, 1 << 3 | 2, message::_BYTES, m.has_string_value(), &m._string_value);
+
+    return p;
+}
+
+impl Tile_Value {
+    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {
+        void *made, message::Error e, size_t at = message::_decode(&_Tile_Value_table, bytes, arena, copy,
+                                                                   _Tile_Value_read);
+
+        return made, e, at;
+    }
+
+    message::Error encode(message::Builder *out) const {
+        return message::_encode(&_Tile_Value_table, self, out, _Tile_Value_write);
+    }
+
+    inline bool has_string_value() const {
+        return (self._has[0] >> 0 & 1) != 0;
+    }
+
+    inline message::Str string_value() const {
+        return self.has_string_value() ? self._string_value : "";
+    }
+
+    inline void set_string_value(message::Str value) {
+        self._string_value = value;
+        self._has[0] |= (uint32_t)1 << 0;
+    }
+
+    inline void clear_string_value() {
+        self._has[0] &= ~((uint32_t)1 << 0);
+    }
+
+    inline bool has_float_value() const {
+        return (self._has[0] >> 1 & 1) != 0;
+    }
+
+    inline float float_value() const {
+        return self.has_float_value() ? self._float_value : 0;
+    }
+
+    inline void set_float_value(float value) {
+        self._float_value = value;
+        self._has[0] |= (uint32_t)1 << 1;
+    }
+
+    inline void clear_float_value() {
+        self._has[0] &= ~((uint32_t)1 << 1);
+    }
+
+    inline bool has_double_value() const {
+        return (self._has[0] >> 2 & 1) != 0;
+    }
+
+    inline double double_value() const {
+        return self.has_double_value() ? self._double_value : 0;
+    }
+
+    inline void set_double_value(double value) {
+        self._double_value = value;
+        self._has[0] |= (uint32_t)1 << 2;
+    }
+
+    inline void clear_double_value() {
+        self._has[0] &= ~((uint32_t)1 << 2);
+    }
+
+    inline bool has_int_value() const {
+        return (self._has[0] >> 3 & 1) != 0;
+    }
+
+    inline int64_t int_value() const {
+        return self.has_int_value() ? self._int_value : 0;
+    }
+
+    inline void set_int_value(int64_t value) {
+        self._int_value = value;
+        self._has[0] |= (uint32_t)1 << 3;
+    }
+
+    inline void clear_int_value() {
+        self._has[0] &= ~((uint32_t)1 << 3);
+    }
+
+    inline bool has_uint_value() const {
+        return (self._has[0] >> 4 & 1) != 0;
+    }
+
+    inline uint64_t uint_value() const {
+        return self.has_uint_value() ? self._uint_value : 0;
+    }
+
+    inline void set_uint_value(uint64_t value) {
+        self._uint_value = value;
+        self._has[0] |= (uint32_t)1 << 4;
+    }
+
+    inline void clear_uint_value() {
+        self._has[0] &= ~((uint32_t)1 << 4);
+    }
+
+    inline bool has_sint_value() const {
+        return (self._has[0] >> 5 & 1) != 0;
+    }
+
+    inline int64_t sint_value() const {
+        return self.has_sint_value() ? self._sint_value : 0;
+    }
+
+    inline void set_sint_value(int64_t value) {
+        self._sint_value = value;
+        self._has[0] |= (uint32_t)1 << 5;
+    }
+
+    inline void clear_sint_value() {
+        self._has[0] &= ~((uint32_t)1 << 5);
+    }
+
+    inline bool has_bool_value() const {
+        return (self._has[0] >> 6 & 1) != 0;
+    }
+
+    inline bool bool_value() const {
+        return self.has_bool_value() ? self._bool_value : false;
+    }
+
+    inline void set_bool_value(bool value) {
+        self._bool_value = value;
+        self._has[0] |= (uint32_t)1 << 6;
+    }
+
+    inline void clear_bool_value() {
+        self._has[0] &= ~((uint32_t)1 << 6);
+    }
+}
+
+static const message::_Field _Tile_Feature_fields[] = {
+    { 1 << 3 | 0, offsetof(Tile_Feature, _id), 1, message::_UINT64, 0, nullptr },
+    { 2 << 3 | 2, offsetof(Tile_Feature, tags), 0, message::_UINT32 | message::_REPEATED, 0, nullptr },
+    { 3 << 3 | 0, offsetof(Tile_Feature, _type), 2, message::_CLOSED_ENUM, 0, &_Tile_GeomType_values },
+    { 4 << 3 | 2, offsetof(Tile_Feature, geometry), 0, message::_UINT32 | message::_REPEATED, 0, nullptr },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Tile_Feature_table = { _Tile_Feature_fields, 4, 4, sizeof(Tile_Feature), false };
+
+const char *_Tile_Feature_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Tile_Feature *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 0:
+            p = message::_read_number(d, message::_UINT64, p, end, &m._id);
+            m._has[0] |= (uint32_t)1 << 0;
+            break;
+        case 2 << 3 | 2:
+            p = message::_read_repeated(d, &_Tile_Feature_fields[1], m, p, end);
+            break;
+        case 3 << 3 | 0: {
+            bool named;
+            p, named = message::_read_closed(d, &_Tile_GeomType_values, m, at, p, end, &m._type);
+
+            if (named) {
+                m._has[0] |= (uint32_t)1 << 1;
+            }
+
+            break;
+        }
+        case 4 << 3 | 2:
+            p = message::_read_repeated(d, &_Tile_Feature_fields[3], m, p, end);
+            break;
+        default:
+            p = message::_read_other(d, &_Tile_Feature_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Tile_Feature_write(message::_Encoder *e, char *p, const void *from) {
+    const Tile_Feature *m = from;
+    p = message::_write_repeated(e, p, &_Tile_Feature_fields[3], m);
+    p = message::_write_number(e, p, 3 << 3 | 0, message::_CLOSED_ENUM, m.has_type(), &m._type);
+    p = message::_write_repeated(e, p, &_Tile_Feature_fields[1], m);
+    p = message::_write_number(e, p, 1 << 3 | 0, message::_UINT64, m.has_id(), &m._id);
+
+    return p;
+}
+
+impl Tile_Feature {
+    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {
+        void *made, message::Error e, size_t at = message::_decode(&_Tile_Feature_table, bytes, arena, copy,
+                                                                   _Tile_Feature_read);
+
+        return made, e, at;
+    }
+
+    message::Error encode(message::Builder *out) const {
+        return message::_encode(&_Tile_Feature_table, self, out, _Tile_Feature_write);
+    }
+
+    inline bool has_id() const {
+        return (self._has[0] >> 0 & 1) != 0;
+    }
+
+    inline uint64_t id() const {
+        return self.has_id() ? self._id : 0;
+    }
+
+    inline void set_id(uint64_t value) {
+        self._id = value;
+        self._has[0] |= (uint32_t)1 << 0;
+    }
+
+    inline void clear_id() {
+        self._has[0] &= ~((uint32_t)1 << 0);
+    }
+
+    inline bool has_type() const {
+        return (self._has[0] >> 1 & 1) != 0;
+    }
+
+    inline Tile_GeomType type() const {
+        return self.has_type() ? self._type : Tile_UNKNOWN;
+    }
+
+    inline void set_type(Tile_GeomType value) {
+        self._type = value;
+        self._has[0] |= (uint32_t)1 << 1;
+    }
+
+    inline void clear_type() {
+        self._has[0] &= ~((uint32_t)1 << 1);
+    }
+}
+
+static const message::_Field _Tile_Layer_fields[] = {
+    { 1 << 3 | 2, offsetof(Tile_Layer, _name), 2, message::_BYTES, message::_REQUIRED, nullptr },
+    { 2 << 3 | 2, offsetof(Tile_Layer, features), 0, message::_MESSAGE | message::_REPEATED, 0, &_Tile_Feature_table },
+    { 3 << 3 | 2, offsetof(Tile_Layer, keys), 0, message::_BYTES | message::_REPEATED, 0, nullptr },
+    { 4 << 3 | 2, offsetof(Tile_Layer, values), 0, message::_MESSAGE | message::_REPEATED, 0, &_Tile_Value_table },
+    { 5 << 3 | 0, offsetof(Tile_Layer, _extent), 3, message::_UINT32, 0, nullptr },
+    { 15 << 3 | 0, offsetof(Tile_Layer, _version), 1, message::_UINT32, message::_REQUIRED, nullptr },
+    { message::_NO_TAG, 0, 0, 0, 0, nullptr },
+};
+
+const message::_Table _Tile_Layer_table = { _Tile_Layer_fields, 6, 5, sizeof(Tile_Layer), true };
+
+const char *_Tile_Layer_read(message::_Decoder *d, void *to, const char *p, const char *end) {
+    Tile_Layer *m = to;
+
+    while (p < end) {
+        const char *at = p;
+        uint32_t tag;
+        p, tag = message::_read_tag(d, p, end);
+
+        switch (tag) {
+        case 1 << 3 | 2:
+            p = message::_read_text(d, message::_BYTES, p, end, &m._name);
+            m._has[0] |= (uint32_t)1 << 1;
+            break;
+        case 2 << 3 | 2:
+            p = message::_read_messages(d, &_Tile_Feature_table, _Tile_Feature_read, tag, at, p, end, &m.features);
+            break;
+        case 3 << 3 | 2:
+            p = message::_read_repeated(d, &_Tile_Layer_fields[2], m, p, end);
+            break;
+        case 4 << 3 | 2:
+            p = message::_read_messages(d, &_Tile_Value_table, _Tile_Value_read, tag, at, p, end, &m.values);
+            break;
+        case 5 << 3 | 0:
+            p = message::_read_number(d, message::_UINT32, p, end, &m._extent);
+            m._has[0] |= (uint32_t)1 << 2;
+            break;
+        case 15 << 3 | 0:
+            p = message::_read_number(d, message::_UINT32, p, end, &m._version);
+            m._has[0] |= (uint32_t)1 << 0;
+            break;
+        default:
+            p = message::_read_other(d, &_Tile_Layer_table, m, at, end);
+            break;
+        }
+
+        if (p == nullptr) {
+            return nullptr;
+        }
+    }
+
+    return p;
+}
+
+char *_Tile_Layer_write(message::_Encoder *e, char *p, const void *from) {
+    const Tile_Layer *m = from;
+    p = message::_write_number(e, p, 15 << 3 | 0, message::_UINT32, m.has_version(), &m._version);
+    p = message::_write_number(e, p, 5 << 3 | 0, message::_UINT32, m.has_extent(), &m._extent);
+    p = message::_write_messages(e, p, 4 << 3 | 2, &_Tile_Value_table, _Tile_Value_write, &m.values);
+    p = message::_write_repeated(e, p, &_Tile_Layer_fields[2], m);
+    p = message::_write_messages(e, p, 2 << 3 | 2, &_Tile_Feature_table, _Tile_Feature_write, &m.features);
+    p = message::_write_text(e, p, 1 << 3 | 2, message::_BYTES, m.has_name(), &m._name);
+
+    return p;
+}
+
+impl Tile_Layer {
+    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {
+        void *made, message::Error e, size_t at = message::_decode(&_Tile_Layer_table, bytes, arena, copy,
+                                                                   _Tile_Layer_read);
+
+        return made, e, at;
+    }
+
+    message::Error encode(message::Builder *out) const {
+        return message::_encode(&_Tile_Layer_table, self, out, _Tile_Layer_write);
+    }
+
+    inline bool has_name() const {
+        return (self._has[0] >> 1 & 1) != 0;
+    }
+
+    inline message::Str name() const {
+        return self.has_name() ? self._name : "";
+    }
+
+    inline void set_name(message::Str value) {
+        self._name = value;
+        self._has[0] |= (uint32_t)1 << 1;
+    }
+
+    inline void clear_name() {
+        self._has[0] &= ~((uint32_t)1 << 1);
+    }
+
+    inline bool has_extent() const {
+        return (self._has[0] >> 2 & 1) != 0;
+    }
+
+    inline uint32_t extent() const {
+        return self.has_extent() ? self._extent : 4096;
+    }
+
+    inline void set_extent(uint32_t value) {
+        self._extent = value;
+        self._has[0] |= (uint32_t)1 << 2;
+    }
+
+    inline void clear_extent() {
+        self._has[0] &= ~((uint32_t)1 << 2);
+    }
+
+    inline bool has_version() const {
+        return (self._has[0] >> 0 & 1) != 0;
+    }
+
+    inline uint32_t version() const {
+        return self.has_version() ? self._version : 1;
+    }
+
+    inline void set_version(uint32_t value) {
+        self._version = value;
+        self._has[0] |= (uint32_t)1 << 0;
+    }
+
+    inline void clear_version() {
+        self._has[0] &= ~((uint32_t)1 << 0);
+    }
+}

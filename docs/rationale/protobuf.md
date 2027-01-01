@@ -2,8 +2,8 @@
 
 **Why.** Services, logs, map tiles and machine learning models all come as Protocol Buffers. Their binary format is
 small enough to write in Cove, so a program needs no C library. This module reads and writes that format without a
-schema. Messages generated from a `.proto` file will be built on it. [The guide](../std/protobuf.md) shows both the
-reader and the writer.
+schema, and holds the runtime for messages [generated from a `.proto` file](#generated-messages). [The
+guide](../std/protobuf.md) shows all three.
 
 **A field is read whole.** `field(level)` reads the tag and the value, and a `take_` function then only looks at what
 was read. So a field that the program does not know needs no call, and a program cannot forget to skip one. A reader
@@ -55,7 +55,7 @@ also reads and writes without a schema.
   throws exceptions.
 - `Reader` takes about 470 bytes and `Writer` about 820, for their 100 levels. So pass a pointer to one.
 - Code that knows the schema can be faster. A `switch` over whole tags, written by hand over `std::protobuf::wire`, read
-  the items in half the time. Generated messages will use that.
+  the items in half the time. [Generated messages](#generated-messages) do that.
 
 **Not chosen.**
 
@@ -65,3 +65,74 @@ also reads and writes without a schema.
 - Treating a wrong wire type as an unknown field. A mistake in a program would then look like a missing field.
 - Reserving 5 bytes for each length and not moving anything. That is allowed, but makes small messages larger, and their
   bytes differ from what other writers produce.
+
+## Generated messages
+
+`std::protobuf::message` is what generated code stands on. The generator is the next step. [The
+guide](../std/protobuf.md#generated-messages) shows a schema and the program that uses it.
+
+**Why two paths.** A function that names the fields of its message is the fastest way to read one. It is also large. A
+walk over a table is small, and every message shares it. Neither suits every program, so each `.proto` file chooses.
+Speed is the usual reason to take Protocol Buffers, so direct code is the default. A program with hundreds of messages
+that it rarely reads takes tables.
+
+**A direct message has its table too.** The direct functions hold no code for what is rare: an unknown field, a group, a
+map to a closed enum, a repeated number in the form that its schema does not name. They give such a field to the walk
+over the table. The search for a missing required field uses the table as well. So every rule stands in std once, and the
+two paths cannot drift apart. Both give the same values, bytes, errors and places.
+
+**Accessors only where they are needed.** A field with presence needs a bit beside its value. If both were plain fields,
+a program could set the value and forget the bit, and `encode` would leave the field out without a word. `set_x` does
+both. A field without presence has no such trap, so it is plain.
+
+**An arena holds the message.** With an allocator, each message would need a generated function that frees it. A program
+that replaced a decoded text by one of its own would have to say who frees which. In the prototype, `malloc` and `free`
+took 1.5 to 1.9 times as long as an arena.
+
+**Texts are views.** Copying each one costs time and room that most programs do not need. `.copy = true` copies the whole
+input at once instead, so there is one decoder and not two.
+
+**Maps are slices.** That is what the bytes hold: a repeated message of a key and a value. Decoding hashes nothing, and
+the same message always gives the same bytes. A program that wants a hash table builds it from the entries.
+
+**The encoder writes backwards.** The length of a nested message stands before it, and is known once it is written. So
+the encoder starts with the last field, at the far end of the builder's free room, and moves the result into place once.
+No pass computes sizes, and no message stores its own.
+
+**Cost.** These times are from `bench/compare` on 2027-01-01, on a Ryzen 9 7900, with clang 20 and no target flags. The
+items and the tile are those of the table above. upb is Google's C runtime, which walks tables. prost is the common Rust
+library, which generates code. Both are set to what suits them best: upb has its fast decoder and, as std, texts that are
+views.
+
+| | Direct | Tables | upb | prost |
+| --- | --- | --- | --- | --- |
+| decode the items | 63 µs | 78 µs | 116 µs | 286 µs |
+| decode the tile | 1.04 ms | 1.28 ms | 2.56 ms | 3.88 ms |
+| decode one item | 15.6 ns | 22.4 ns | 36.4 ns | 50.4 ns |
+| encode the items | 31 µs | 79 µs | 102 µs | 65 µs |
+| encode the tile | 0.88 ms | 1.21 ms | 1.64 ms | 2.72 ms |
+| encode one item | 12.6 ns | 25.1 ns | 37.7 ns | 13.2 ns |
+
+Direct code is 1.8 to 2.5 times as fast as the faster of the two, but for one work: it encodes one small item in about
+0.95 of prost's time. Tables are faster than upb on every work. prost encodes the items, and one alone, faster than
+tables do.
+
+Direct code takes more room. These are the sizes of the object files with their tables, compiled at `-O2`:
+
+| | Direct | Tables |
+| --- | --- | --- |
+| `descriptor.proto`, 35 messages | 113 KB | 34 KB |
+| the map tile's schema, 4 messages | 11 KB | 4 KB |
+
+The runtime takes 26 KB once.
+
+**Not chosen.**
+
+- Functions that direct code calls instead of holding a copy. Each one that was tried made the code 6 to 19% smaller, and
+  some work 4 to 27% slower.
+- Direct code without tables. It would need its own code for groups, unknown enums and required fields, and a second
+  description of each message for JSON.
+- Pointers to the direct functions in the tables, so that a walk could use them. Each nested message would cost a test
+  more on the table path.
+- An array of pointers for repeated messages, as other libraries have. Messages that lie in one array by value were up to
+  5% faster and took less memory.

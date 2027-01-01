@@ -5,6 +5,7 @@
 // The inputs every contender reads, and the C++, Rust and Zig contenders, which cxx/compare.cpp, rust/src/lib.rs and
 // zig/compare.zig define (docs/performance.md). Rust's and Zig's `Inputs` repeat this struct by hand, field by field.
 #pragma once                          // cove's generated headers include it more than once
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -650,6 +651,25 @@ void pz_write_items(Inputs *in, size_t n);
 void pz_copy_tile(Inputs *in, size_t n);
 const char *pz_written(void);
 bool pz_accepts(const char *text, size_t len);
+
+// The works of generated Protocol Buffers code. The decode loops decode the message at in's text n times into what each
+// side has for it, and write in result 1 when it is right. The encode loops write in's map, n times, and give in result
+// the bytes written; the written functions give the last ones, valid until the next write. The new functions make that
+// map from the message at in's text. upb's takes its schema, a FileDescriptorSet of one file, and the message's name
+// there, and gives null when either is wrong. upb_messages_accept says whether upb finds a message right.
+void *upb_messages_new(const Inputs *in, const char *schema, size_t schema_len, const char *name);
+void upb_messages_free(void *messages);
+void upb_messages_decode(Inputs *in, size_t n);
+void upb_messages_encode(Inputs *in, size_t n);
+const char *upb_messages_written(const void *messages);
+bool upb_messages_accept(const void *messages, const char *text, size_t len);
+void *rust_messages_new(const Inputs *in, bool is_tile);
+void rust_messages_free(void *messages);
+void rust_items_decode(Inputs *in, size_t n);
+void rust_items_encode(Inputs *in, size_t n);
+void rust_tile_decode(Inputs *in, size_t n);
+void rust_tile_encode(Inputs *in, size_t n);
+const char *rust_messages_written(const void *messages);
 
 // Each side's sizeof(Inputs), which the same-answer tests compare.
 size_t cxx_inputs_size(void);

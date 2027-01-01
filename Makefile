@@ -123,6 +123,9 @@ MVT_COMMIT        := 54e216ce6bb52c8ceee97b2b9f65438d8eb67b34
 PROTOBUF_DATA_URL ?= https://raw.githubusercontent.com/mapbox/mvt-fixtures/$(MVT_COMMIT)
 PROTOBUF_FILES    := real-world/osm-qa-astana/12-2860-1368.mvt
 PROTOBUF_SUMS     := bench/compare/protobuf.sha256
+UPB_VERSION := 37.1
+UPB_ARCHIVE := protobuf-$(UPB_VERSION).tar.gz
+UPB_URL     ?= https://github.com/protocolbuffers/protobuf/releases/download/v$(UPB_VERSION)/$(UPB_ARCHIVE)
 BENCH_DEPS   ?= $(abspath $(ROOT_BUILDDIR)/bench-deps)
 CGLM_STAMP   := $(BENCH_DEPS)/cglm-installed-$(CGLM_COMMIT)
 GLM_STAMP    := $(BENCH_DEPS)/glm-fetched-$(GLM_COMMIT)
@@ -150,6 +153,8 @@ PROTOZERO_DIR   := $(BENCH_DEPS)/protozero-$(PROTOZERO_COMMIT)
 PROTOZERO_STAMP := $(PROTOZERO_DIR)/fetched
 PROTOBUF_DIR    := $(BENCH_DEPS)/protobuf-$(MVT_COMMIT)
 PROTOBUF_STAMP  := $(PROTOBUF_DIR)/fetched
+UPB_DIR       := $(BENCH_DEPS)/upb-$(UPB_VERSION)
+UPB_STAMP     := $(UPB_DIR)/fetched
 
 # libclang reads the headers that `import c` names (architecture/6-c-headers.md). Set LLVM_CONFIG for another version.
 LLVM_CONFIG   ?= llvm-config-20
@@ -326,7 +331,7 @@ BENCH_ENV = LLVM22_CONFIG=$(LLVM22_CONFIG) ZIG=$(ZIG) YYJSON_DIR=$(YYJSON_DIR) J
 	TOMLC17_DIR=$(TOMLC17_DIR) TOML_DIR=$(TOML_DIR) \
 	PUGIXML_DIR=$(PUGIXML_DIR) XML_DIR=$(XML_DIR) \
 	INIH_DIR=$(INIH_DIR) INI_DIR=$(INI_DIR) \
-	PROTOZERO_DIR=$(PROTOZERO_DIR) PROTOBUF_DIR=$(PROTOBUF_DIR) \
+	PROTOZERO_DIR=$(PROTOZERO_DIR) PROTOBUF_DIR=$(PROTOBUF_DIR) UPB_DIR=$(UPB_DIR) \
 	PKG_CONFIG_PATH=$(if $(BENCH_PKG_DIRS),$(patsubst %:,%,$(BENCH_PKG_DIRS))$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH) \
 	CPLUS_INCLUDE_PATH=$(if $(wildcard $(GLM_STAMP)),$(BENCH_DEPS)/glm$${CPLUS_INCLUDE_PATH:+:$$CPLUS_INCLUDE_PATH},$$CPLUS_INCLUDE_PATH)
 
@@ -435,12 +440,22 @@ $(PROTOBUF_STAMP):
 	for file in $(PROTOBUF_FILES); do \
 		curl --fail --silent --show-error --location -o $(PROTOBUF_DIR)/$${file##*/} $(PROTOBUF_DATA_URL)/$$file || exit 1; \
 	done
-	cd $(PROTOBUF_DIR) && sha256sum --check --quiet $(abspath $(PROTOBUF_SUMS))
+	cd $(PROTOBUF_DIR) && sha256sum --check --quiet --ignore-missing $(abspath $(PROTOBUF_SUMS))
+	touch $@
+
+# upb is C source in protobuf's release, which run.py compiles with each run's flags. The archive's sum is with the map
+# tile's, and each of the two checks passes over the file that is not in its directory.
+$(UPB_STAMP):
+	mkdir -p $(UPB_DIR)
+	curl --fail --silent --show-error --location -o $(UPB_DIR)/$(UPB_ARCHIVE) $(UPB_URL)
+	cd $(UPB_DIR) && sha256sum --check --quiet --ignore-missing $(abspath $(PROTOBUF_SUMS))
+	tar -xzf $(UPB_DIR)/$(UPB_ARCHIVE) -C $(UPB_DIR) --strip-components=1 \
+		$(addprefix protobuf-$(UPB_VERSION)/,LICENSE upb third_party/utf8_range)
 	touch $@
 
 bench-deps: $(CGLM_STAMP) $(GLM_STAMP) $(YYJSON_STAMP) $(JSON_STAMP) $(ZSV_STAMP) $(CSV_STAMP) $(TOMLC17_STAMP) $(TOML_STAMP) \
             $(PUGIXML_STAMP) $(XML_STAMP) \
-            $(INIH_STAMP) $(INI_STAMP) $(PROTOZERO_STAMP) $(PROTOBUF_STAMP)
+            $(INIH_STAMP) $(INI_STAMP) $(PROTOZERO_STAMP) $(PROTOBUF_STAMP) $(UPB_STAMP)
 
 bench-compare: $(TARGET)
 	$(Q)command -v $(LLVM22_CONFIG) >/dev/null || { echo "bench-compare: $(LLVM22_CONFIG) not found; install clang 22 (apt.llvm.org's llvm.sh 22)" >&2; exit 1; }

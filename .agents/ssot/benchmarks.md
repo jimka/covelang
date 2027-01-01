@@ -54,6 +54,14 @@ Plan choices of plan `std-ini` (2026-12-31), open to change ([INI](ini.md)):
 
 Plan choices of plan `std-protobuf-wire` (2026-12-31), open to change ([Protocol Buffers](protobuf.md)):
 
-- `bench/compare/source/protobuf_test.cove` compares reading, writing and copying with protozero 1.8.2, which has no schema either. upb and prost read generated messages, so they wait for the runtime.
+- `bench/compare/source/protobuf_test.cove` compares reading, writing and copying with protozero 1.8.2, which has no schema either. upb and prost are compared in `messages_test.cove`.
 - `make bench-deps` fetches protozero and one map tile at pinned commits, and checks the tile against `bench/compare/protobuf.sha256`. The tile's repository names no licence, so it is only fetched.
 - A test compares which damaged messages each side accepts, without groups, which protozero does not read.
+
+Plan choices of plan `std-protobuf-messages` (2027-01-01), open to change; the two downloads are the user's decision:
+
+- `bench/compare/source/messages_test.cove` compares decoding and encoding whole messages with upb and prost, on both of std's paths: the items, one of them and the map tile. `messages.cove` beside it is generated code, and the works by tables call `_decode` and `_encode` without its functions.
+- upb comes from protobuf 37.1's release archive, checked against `protobuf.sha256`. Its C files are compiled at `-O3` with `UPB_ENABLE_FASTTABLE`, its fastest setting. It builds its tables from two schemas in binary form, string literals in the test. So no protoc is needed.
+- Texts are views for std and upb. prost has no such setting and owns its texts.
+- upb is timed without its check for required fields, which std makes. The test of damaged messages turns it on.
+- protobuf's C++ library is left out, as it needs CMake and Abseil at a pinned commit, and minutes to build. In the plan's prototype it was slower than std's direct path on every work.

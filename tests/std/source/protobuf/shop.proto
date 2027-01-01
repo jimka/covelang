@@ -1,0 +1,24 @@
+// The schema of docs/std/protobuf.md. Its module is on the direct path.
+syntax = "proto3";
+
+message Order {
+  int64 id = 1;
+  string customer = 2;
+  repeated Line lines = 3;
+  optional string note = 4;
+  map<string, string> labels = 5;
+  oneof payment {
+    string card = 6;
+    Invoice invoice = 7;
+  }
+}
+
+message Line {
+  string name = 1;
+  int32 count = 2;
+  repeated int32 sizes = 3;
+}
+
+message Invoice {
+  int32 days = 1;
+}

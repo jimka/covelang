@@ -2647,6 +2647,46 @@ assert(!received.error().failed() && received.as_str() == "hello");
 
 [lib/std/string.cove:2546](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2546)
 
+### <a id="Builder.truncate"></a>`Builder::truncate`
+
+```cove
+inline void truncate(size_t n)
+```
+
+Gives up the text after a length, keeping the block or buffer, and a failure that is kept.
+
+Parameters:
+
+- `n`: the bytes to keep, at most [`len()`](#Builder.len), which debug builds assert. Without asserts, more keeps the
+failure `OUT_OF_RANGE` and changes nothing else.
+
+Cost:  
+A compare and a store.
+
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::string { Builder, Str };
+
+Str ids[] = { "4711", "4712" };
+Builder path = {};
+defer path.free();
+path.append("/orders/");
+size_t base = path.len();
+
+for (size_t i = 0; i < 2; i++) {
+    path.truncate(base);    // without the id before
+    path.append(ids[i]);
+}
+
+assert(!path.error().failed());
+assert(path.as_str() == "/orders/4712");
+```
+
+[lib/std/string.cove:2600](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2600)
+
 ### <a id="Builder.clear"></a>`Builder::clear`
 
 ```cove
@@ -2678,7 +2718,7 @@ assert(!cell.error().failed());
 assert(cell.as_str() == "n/a");
 ```
 
-[lib/std/string.cove:2631](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2631)
+[lib/std/string.cove:2674](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2674)
 
 ### <a id="Builder.free"></a>`Builder::free`
 
@@ -2709,7 +2749,7 @@ assert(fits);
 assert(draft.len() == 0);    // empty, and ready for another text
 ```
 
-[lib/std/string.cove:2659](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2659)
+[lib/std/string.cove:2702](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2702)
 
 ### <a id="Builder.finish"></a>`Builder::finish`
 
@@ -2754,7 +2794,7 @@ int main() {
 }
 ```
 
-[lib/std/string.cove:2705](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2705)
+[lib/std/string.cove:2748](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2748)
 
 ### <a id="Builder.writer"></a>`Builder::writer`
 
@@ -2790,4 +2830,4 @@ assert(!report.error().failed());
 assert(report.as_str() == "items: 3\n");
 ```
 
-[lib/std/string.cove:2761](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2761)
+[lib/std/string.cove:2804](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2804)
