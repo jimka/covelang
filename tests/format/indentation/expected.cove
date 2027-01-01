@@ -7,7 +7,8 @@ struct Point {
 };
 
 enum Color {
-    RED, GREEN,
+    RED,
+    GREEN,
     BLUE,
 };
 
@@ -16,28 +17,33 @@ trait Area {
 }
 
 impl Area for Point {
-    int area() const { return self.x * self.y; }
+    int area() const {
+        return self.x * self.y;
+    }
 }
 
-int add(int a, int b)
-{
+int add(int a, int b) {
     return a + b;
 }
 
 int main(void) {
     int x;
+
     x = add(1,
             2);
+
     int t[] = {
         1,
     };
-    if (x) {
-    }
-    else {
+
+    if (x) {} else {
         x = 2;
     }
+
     x = 3;
-    x++; x--;
+    x++;
+    x--;
+
     switch (x) {
     case 1: {
         x = 4;
@@ -49,8 +55,10 @@ int main(void) {
     default:
         break;
     }
+
     goto done;
     done:
     io::printf("%d\n", x + t[0]);
+
     return 0;
 }

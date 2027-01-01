@@ -580,7 +580,8 @@ static BitSet empty_below(size_t n) {
 
 [[test]] void a_call_over_lines_names_its_line() {
     BitSet s = empty_below(100);
-    test::expect_abort("bitset_test.cove:585: 100 is not below the size of the BitSet, 100");
+    test::expect_abort("bitset_test.cove:586: 100 is not below the size of the BitSet, 100");
+
     s
         .insert(
             100);
@@ -588,7 +589,7 @@ static BitSet empty_below(size_t n) {
 
 [[test]] void an_inline_call_names_its_line() {
     BitSet s = empty_below(100);
-    test::expect_abort("bitset_test.cove:592: 100 is not below the size of the BitSet, 100");
+    test::expect_abort("bitset_test.cove:593: 100 is not below the size of the BitSet, 100");
     [[inline]] s.insert(100);
 }
 
@@ -599,7 +600,7 @@ struct Members {
 
 [[test]] void a_composed_sets_insert_names_its_line() {
     Members members = {};
-    test::expect_abort("bitset_test.cove:603: 0 is not below the size of the BitSet, 0");
+    test::expect_abort("bitset_test.cove:604: 0 is not below the size of the BitSet, 0");
     members.insert(0);
 }
 

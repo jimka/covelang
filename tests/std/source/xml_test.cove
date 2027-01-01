@@ -329,6 +329,7 @@ struct Step {
         { ELEMENT_END, "a", "", 0, false, false },
         { INSTRUCTION, "q", "r", 0, false, false },
     };
+
     Reader r = Reader::over("<?xml version='1.0'?> <!DOCTYPE a SYSTEM 'x'><!-- c\r-->\n<a b='1&lt;' c=\"\">x\t&amp;<e/>"
                             "<![CDATA[<&]]]><?go   to  it ?><?p ?> <!----><f>&#65;</f></a > <?q r?>\n");
 
@@ -449,8 +450,10 @@ static void check_take_text(Str text, Str wanted, bool view) {
     test::check(r.child(0));
     Str got = r.take_text(&arena);
     test::equal_text(got, wanted);
+
     test::checkf(got.len == 0 || view == (got.data >= copy.data && got.data < copy.data + copy.len), "%.*s",
                  (int)text.len, text.data);
+
     test::check(r.kind == ELEMENT_END && r.depth == 0);
     test::succeeded(r.finish());
 }
@@ -541,6 +544,7 @@ static void check_namespace(const Reader *r, Str local, Str uri) {
 [[test]] void namespaces_are_looked_up_from_the_inside_out() {
     Reader r = Reader::over("<a xmlns='u' b='1' p:c='2' xml:lang='en' q:d='3' xmlns:p=\"v&amp;w\"><p:e xmlns:p='u'>"
                             "<p:f xmlns=''><g/></p:f></p:e>t<p:h/><q:i/></a>");
+
     Str none = "undeclared";
     r.next();
     check_namespace(&r, "a", "u");    // before its attributes are read
@@ -605,6 +609,7 @@ static void write_sample(Writer *w) {
     Writer w = Writer::over(&out);
     write_sample(&w);
     test::succeeded(w.finish());
+
     test::equal_text(out.as_str(), "<g b=\"x&quot;&lt;>&amp;&#10;&#9;'\"><e/><t>a&lt;b&gt;&amp;&#13;\"\n<i><j/></i></t><k><l/>"
                                    "</k></g>");
 }
@@ -615,6 +620,7 @@ static void write_sample(Writer *w) {
     Writer w = Writer::over(&out, .indent = 2);
     write_sample(&w);
     test::succeeded(w.finish());
+
     test::equal_text(out.as_str(), "<g b=\"x&quot;&lt;>&amp;&#10;&#9;'\">\n  <e/>\n  <t>a&lt;b&gt;&amp;&#13;\"\n<i><j/></i>"
                                    "</t>\n  <k>\n    <l/>\n  </k>\n</g>");
 }

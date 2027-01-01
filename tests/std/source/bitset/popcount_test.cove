@@ -41,7 +41,9 @@ static void fill_random() {
 }
 
 /** The lengths a case counts from `start`: every one below EVERY_LENGTH, then every LENGTH_STEP-th to the end. */
-static size_t next_length(size_t n) { return n < EVERY_LENGTH ? n + 1 : n + LENGTH_STEP; }
+static size_t next_length(size_t n) {
+    return n < EVERY_LENGTH ? n + 1 : n + LENGTH_STEP;
+}
 
 [[test]] void counts_match_the_portable_loop() {
     fill_random();

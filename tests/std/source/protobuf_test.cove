@@ -224,8 +224,10 @@ static void check_agreement(const char *text, size_t len) {
     bool good = judge(copy, 0, 0, 0) == len;
     judged++;
     right += good;
+
     test::checkf(good == !e.failed(), "text %zu: %s at %zu, but the judge says %d", judged, e.message(), r.offset(),
                  good);
+
     test::check(r.offset() <= len);
 }
 
@@ -381,6 +383,7 @@ static const Str NESTED = "\x0A\x0A\x0A\x04\x08\x01\x08\x02\x10\x03\x10\x04\x10\
     // Each wire type by the take_ functions of every other, by enter() and by item().
     static const Str FIELDS[] = { "\x08\x01", "\x09" "12345678", "\x0A\x01x", "\x0D" "1234", "\x0B\x0C" };
     static const WireType TYPES[] = { VARINT, I64, LEN, I32, SGROUP };
+
     static const bool FITS[][8] = {
         { true, false, false, false, false, true, false, false },
         { false, true, false, false, false, false, true, false },
@@ -714,6 +717,7 @@ static void check_number(uint32_t number, uint64_t value) {
 [[test]] void every_number_reads_back() {
     static const uint64_t VALUES[] = { 0, 1, UINT64_MAX, INT32_MAX, (uint64_t)INT32_MIN, UINT32_MAX, INT64_MAX,
                                        (uint64_t)INT64_MIN };
+
     static const uint32_t NUMBERS[] = { 1, 15, 16, MAX_NUMBER };
 
     for (size_t i = 0; i < sizeof(VALUES) / sizeof(VALUES[0]); i++) {
@@ -826,6 +830,7 @@ static void check_bodies(size_t depth, size_t size) {
 
             while (r.item(number == 1 ? VARINT : number == 2 ? I64 : I32)) {
                 int32_t k = seen[number]++;
+
                 test::check(number == 1 ? r.take_sint32() == k * 7 - 100
                             : number == 2 ? r.take_double() == k * 0.5
                                           : r.take_fixed32() == (uint32_t)k);

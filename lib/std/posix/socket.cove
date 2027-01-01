@@ -117,10 +117,12 @@ export c "sys/socket.h";
  *
  * char head[] = "size=5;";
  * char body[] = "hello";
+ *
  * struct iovec parts[] = {
  *     { .iov_base = head, .iov_len = sizeof(head) - 1 },    // without the null byte
  *     { .iov_base = body, .iov_len = sizeof(body) - 1 },
  * };
+ *
  * struct msghdr message = { .msg_iov = parts, .msg_iovlen = 2 };
  * ssize_t sent = socket::sendmsg(pair[0], &message, MSG_NOSIGNAL);    // both in one call, without joining them first
  * assert(sent == 12);
@@ -366,6 +368,7 @@ export c "sys/socket.h";
  * char heat[] = "heat=41";
  * struct iovec first = { .iov_base = load, .iov_len = sizeof(load) - 1 };
  * struct iovec second = { .iov_base = heat, .iov_len = sizeof(heat) - 1 };
+ *
  * struct mmsghdr messages[] = {
  *     { .msg_hdr = { .msg_iov = &first, .msg_iovlen = 1 } },    // a datagram each
  *     { .msg_hdr = { .msg_iov = &second, .msg_iovlen = 1 } },
@@ -1133,6 +1136,7 @@ export c "sys/socket.h";
  * assert(copy >= 0 && copy != file[0]);    // a new descriptor, the receiver's own
  *
  * int used[] = { channel[0], channel[1], file[0], file[1], copy };
+ *
  * for (size_t i = 0; i < 5; i++) {
  *     unistd::close(used[i]);
  * }
@@ -1170,6 +1174,7 @@ export c "sys/socket.h";
  *
  * int receivers[2] = { -1, -1 };
  * struct sockaddr_in addresses[2] = {};
+ *
  * for (size_t i = 0; i < 2; i++) {
  *     receivers[i] = socket::socket(AF_INET, SOCK_DGRAM, 0);
  *     addresses[i].sin_family = AF_INET;
@@ -1181,6 +1186,7 @@ export c "sys/socket.h";
  * }
  *
  * int fd = socket::socket(AF_INET, SOCK_DGRAM, 0);
+ *
  * for (size_t i = 0; i < 2; i++) {    // one socket, and a destination for each datagram
  *     ssize_t sent = socket::sendto(fd, "ping", 4, 0, (struct sockaddr *)&addresses[i], sizeof(addresses[i]));
  *     assert(sent == 4);
@@ -1328,6 +1334,7 @@ export c "sys/socket.h";
  *
  * char dropped = 0;
  * int count = 0;
+ *
  * while (socket::sockatmark(fd) == 0 && socket::recv(fd, &dropped, 1, 0) == 1) {
  *     count++;
  * }
@@ -1504,6 +1511,7 @@ export c "sys/socket.h";
  * item.cmsg_len = CMSG_LEN(sizeof(int));
  *
  * int items = 0;
+ *
  * for (item = CMSG_FIRSTHDR(&message); item != nullptr; item = CMSG_NXTHDR(&message, item)) {
  *     items++;    // a receiver tests cmsg_level and cmsg_type here
  * }
@@ -1624,6 +1632,7 @@ export c "sys/socket.h";
  * assert(is_socket == 0);    // a pipe: read it with read, not recv
  *
  * int used[] = { pair[0], pair[1], ends[0], ends[1] };
+ *
  * for (size_t i = 0; i < 4; i++) {
  *     unistd::close(used[i]);
  * }
@@ -1665,6 +1674,7 @@ export c "sys/socket.h";
  * char texts[4][64];
  * struct iovec parts[4];
  * struct mmsghdr messages[4] = {};
+ *
  * for (size_t i = 0; i < 4; i++) {
  *     parts[i] = (struct iovec){ .iov_base = texts[i], .iov_len = sizeof(texts[i]) };
  *     messages[i].msg_hdr.msg_iov = &parts[i];
@@ -1715,11 +1725,14 @@ export c "sys/socket.h";
  *
  * char load[] = "load=3";
  * char heat[] = "heat=41";
+ *
  * struct iovec parts[] = {
  *     { .iov_base = load, .iov_len = sizeof(load) - 1 },
  *     { .iov_base = heat, .iov_len = sizeof(heat) - 1 },
  * };
+ *
  * struct mmsghdr messages[2] = {};
+ *
  * for (size_t i = 0; i < 2; i++) {
  *     messages[i].msg_hdr.msg_iov = &parts[i];
  *     messages[i].msg_hdr.msg_iovlen = 1;

@@ -10,24 +10,41 @@ void b(void) {}
 int main(void) {
     int x = 1;
     int y = 0;
-    if (x) { return 1; }
+
+    if (x) {
+        return 1;
+    }
+
     if (x) {
         a();
     } else {
         b();
     }
+
     do {
         x--;
     } while (x > 0);
+
     if (x) {    // why
         y++;
     }
-    if (x) { a(); }
-    else if (y) { b(); }
-    while (busy()) { ; }
-    for (int i = 0; i < 2; i++) {
-        for (int j = 0; j < 2; j++) { y++; }
+
+    if (x) {
+        a();
+    } else if (y) {
+        b();
     }
+
+    while (busy()) {
+        ;
+    }
+
+    for (int i = 0; i < 2; i++) {
+        for (int j = 0; j < 2; j++) {
+            y++;
+        }
+    }
+
     if (x) {
         if (y) {
             a();
@@ -35,19 +52,36 @@ int main(void) {
             b();
         }
     }
+
     if (y) {
         a();
     }
+
     b();
-    do { x++; } while (x < 3);
+
+    do {
+        x++;
+    } while (x < 3);
+
     if (x == 2) {
         x = 3;
-    } else if (x == 3) { x = 4; }
-    else if (x == 4) { x = 6; }
-    else { x = 5; }
+    } else if (x == 3) {
+        x = 4;
+    } else if (x == 4) {
+        x = 6;
+    } else {
+        x = 5;
+    }
+
     do {
         x--;
     } while (x > 0
     && y > 0);
+
+    while (x > 9) {
+        // why
+        x--;
+    }
+
     return y;
 }

@@ -236,6 +236,7 @@ static void insert(Set<int> *s, int key) {
     Counter counter = {};
     Allocator counted = { &counter, &counted_functions };
     Set<String> s = {};
+
     static const char *const KEYS[] = {    // 30 bytes each, past String's inline bytes, so each key has a block
         "the first key, thirty bytes!!!",
         "the second key, thirty bytes!!",

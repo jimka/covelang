@@ -942,6 +942,7 @@ static bool runs_the_fma_copy() {
     const char *names[6] = {
         "_sincos_f", "_sincos2_f", "_sincos_fast_f", "_sincos2_fast_f", "_sincos_d", "_sincos_fast_d",
     };
+
     size_t counts[6] = {};
 
     for (size_t k = 0; k < RANDOM_CASES; k++) {

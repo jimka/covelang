@@ -536,6 +536,7 @@ export c "netinet/in.h";
  *     .imr_multiaddr.s_addr = inet::inet_addr("239.1.2.3"),
  *     .imr_interface.s_addr = in::htonl(INADDR_LOOPBACK),
  * };
+ *
  * int fd = socket::socket(AF_INET, SOCK_DGRAM, 0);
  * int joined = socket::setsockopt(fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &group, sizeof(group));
  *
@@ -1000,6 +1001,7 @@ export c "netinet/in.h";
  * uint32_t mode = 0;
  * uint32_t count = 0;    // no room: only the number of sources is wanted
  * struct sockaddr_storage none = {};
+ *
  * int got = in::getsourcefilter(fd, join.ipv6mr_interface, (struct sockaddr *)&group, sizeof(group), &mode, &count,
  *     &none);
  *
@@ -1253,6 +1255,7 @@ export c "netinet/in.h";
  * int bytes = 0;
  *
  * int at = in::inet6_opt_next(header, sizeof(header), 0, &type, &length, &data);
+ *
  * while (at != -1) {
  *     options++;
  *     bytes += (int)length;
@@ -1861,6 +1864,7 @@ export c "netinet/in.h";
  *
  * struct in_addr noisy[] = { { .s_addr = inet::inet_addr("192.0.2.66") } };
  * int set = in::setipv4sourcefilter(fd, join.imr_interface, join.imr_multiaddr, MCAST_EXCLUDE, 1, noisy);
+ *
  * if (set == -1) {
  *     io::perror("setipv4sourcefilter");    // else the group's datagrams come from everyone but 192.0.2.66
  * }
@@ -1912,8 +1916,10 @@ export c "netinet/in.h";
  *
  * struct sockaddr_storage studio = { .ss_family = AF_INET6 };
  * inet::inet_pton(AF_INET6, "2001:db8::5", &((struct sockaddr_in6 *)&studio).sin6_addr);
+ *
  * int set = in::setsourcefilter(fd, join.ipv6mr_interface, (struct sockaddr *)&group, sizeof(group), MCAST_INCLUDE, 1,
  *     &studio);
+ *
  * if (set == -1) {
  *     io::perror("setsourcefilter");    // else only what 2001:db8::5 sends to the group arrives
  * }

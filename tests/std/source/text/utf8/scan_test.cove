@@ -147,7 +147,11 @@ static bool keeps_the_contract(Str s, size_t n, const char *which, size_t t) {
 }
 
 [[test]] void the_boundary_moves_back_to_an_unfinished_sequence() {
-    struct Row { Str bytes; size_t boundary; }
+    struct Row {
+        Str bytes;
+        size_t boundary;
+    }
+
     const Row rows[] = {
         { "abcA", 4 },                // an ASCII byte ends a sequence
         { "ab\xC3\xA9", 4 },          // a whole 2-byte sequence ends at the edge

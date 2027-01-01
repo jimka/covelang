@@ -330,6 +330,7 @@ static size_t find_naively(Str s, Str needle) {
             Str s = { text, sizeof(text) };
             size_t ours = s.find("zebra");
             size_t theirs = find_naively(s, "zebra");
+
             test::checkf(ours == theirs, "gap %zu, zebra at %zu: find %zu, naive %zu", gaps[g], places[p], ours,
                          theirs);
         }
@@ -428,6 +429,7 @@ static size_t rfind_naively(Str s, Str needle) {
             Str s = { text, sizeof(text) };
             size_t ours = s.rfind("zebra");
             size_t theirs = rfind_naively(s, "zebra");
+
             test::checkf(ours == theirs, "gap %zu, zebra at %zu: rfind %zu, naive %zu", gaps[g], places[p], ours,
                          theirs);
         }
@@ -450,9 +452,13 @@ static void bench_find(const char *name, Str needle) {
 }
 
 // Neither needle occurs, so each search reads all 64 KiB: `t` starts many words, and no word has a `z`.
-[[bench]] void finds_a_common_first_byte_in_64_kib() { bench_find("find \"the zebra\" 64 KiB", "the zebra"); }
+[[bench]] void finds_a_common_first_byte_in_64_kib() {
+    bench_find("find \"the zebra\" 64 KiB", "the zebra");
+}
 
-[[bench]] void finds_a_rare_first_byte_in_64_kib() { bench_find("find \"zebra\" 64 KiB", "zebra"); }
+[[bench]] void finds_a_rare_first_byte_in_64_kib() {
+    bench_find("find \"zebra\" 64 KiB", "zebra");
+}
 
 // A String's reserve and free of eight lengths, seven past the inline bytes, against malloc and free of the same sizes:
 // what std's allocation path adds to C's. The lengths are those of bench/compare's normalize paths.
@@ -521,35 +527,35 @@ static void bench_find(const char *name, Str needle) {
 [[test]] void at_past_the_end_aborts_in_every_build() {
     Str s = "banana";
 
-    test::expect_abort("string_test.cove:525: index 6 is past the end of a Str of length 6");
+    test::expect_abort("string_test.cove:531: index 6 is past the end of a Str of length 6");
     (void)s.at(6);
 }
 
 [[test]] void at_on_an_unset_view_aborts() {
     Str unset = {};
 
-    test::expect_abort("string_test.cove:532: index 0 is past the end of a Str of length 0");
+    test::expect_abort("string_test.cove:538: index 0 is past the end of a Str of length 0");
     (void)unset.at(0);
 }
 
 [[test]] void slice_past_the_end_aborts_in_every_build() {
     Str s = "banana";
 
-    test::expect_abort("string_test.cove:539: range 0:9 is not within a Str of length 6");
+    test::expect_abort("string_test.cove:545: range 0:9 is not within a Str of length 6");
     (void)s.slice(0, 9);
 }
 
 [[test]] void crossed_bounds_abort_in_every_build() {
     Str s = "banana";
 
-    test::expect_abort("string_test.cove:546: range 3:2 is not within a Str of length 6");
+    test::expect_abort("string_test.cove:552: range 3:2 is not within a Str of length 6");
     (void)s.slice(3, 2);
 }
 
 [[test]] void slice_from_past_the_end_aborts_in_every_build() {
     Str s = "banana";
 
-    test::expect_abort("string_test.cove:553: range 7:6 is not within a Str of length 6");
+    test::expect_abort("string_test.cove:559: range 7:6 is not within a Str of length 6");
     (void)s.slice_from(7);
 }
 
@@ -557,7 +563,7 @@ static void bench_find(const char *name, Str needle) {
     Str s = "banana";
     size_t n = s.len;
 
-    test::expect_abort("string_test.cove:561: index 6 is past the end of a Str of length 6");
+    test::expect_abort("string_test.cove:567: index 6 is past the end of a Str of length 6");
     (void)s[n];
 }
 
@@ -565,7 +571,7 @@ static void bench_find(const char *name, Str needle) {
     Str s = "banana";
     size_t n = s.len;
 
-    test::expect_abort("string_test.cove:569: range 1:7 is not within a Str of length 6");
+    test::expect_abort("string_test.cove:575: range 1:7 is not within a Str of length 6");
     (void)s[1:n + 1];
 }
 
@@ -573,7 +579,7 @@ static void bench_find(const char *name, Str needle) {
     Str s = "banana";
     size_t n = s.len;
 
-    test::expect_abort("string_test.cove:577: range 0:9 is not within a Str of length 6");
+    test::expect_abort("string_test.cove:583: range 0:9 is not within a Str of length 6");
     (void)s[:n + 3];
 }
 
@@ -581,7 +587,7 @@ static void bench_find(const char *name, Str needle) {
     Str s = "banana";
     size_t n = s.len;
 
-    test::expect_abort("string_test.cove:585: range 7:6 is not within a Str of length 6");
+    test::expect_abort("string_test.cove:591: range 7:6 is not within a Str of length 6");
     (void)s[n + 1:];
 }
 
@@ -589,7 +595,7 @@ static void bench_find(const char *name, Str needle) {
     Str s = "banana";
     size_t n = s.len;
 
-    test::expect_abort("string_test.cove:593: range 3:2 is not within a Str of length 6");
+    test::expect_abort("string_test.cove:599: range 3:2 is not within a Str of length 6");
     (void)s[3:n - 4];
 }
 
@@ -597,7 +603,7 @@ static void bench_find(const char *name, Str needle) {
     Str unset = {};
 
     test::equal<size_t>(unset[:].len, 0);
-    test::expect_abort("string_test.cove:601: index 0 is past the end of a Str of length 0");
+    test::expect_abort("string_test.cove:607: index 0 is past the end of a Str of length 0");
     (void)unset[0];
 }
 
@@ -605,14 +611,14 @@ static void bench_find(const char *name, Str needle) {
     Utf8 text, bool ok = utf8::validate("banana");
     test::check(ok);
 
-    test::expect_abort("string_test.cove:609: range 0:9 is not within a Str of length 6");
+    test::expect_abort("string_test.cove:615: range 0:9 is not within a Str of length 6");
     (void)text.slice(0, 9);
 }
 
 [[test]] void set_len_past_the_inline_bytes_aborts_in_every_build() {
     String s = {};
 
-    test::expect_abort("string_test.cove:616: 23 is above the capacity of the String, 22");
+    test::expect_abort("string_test.cove:622: 23 is above the capacity of the String, 22");
     s.set_len(23);
 }
 
@@ -621,14 +627,14 @@ static void bench_find(const char *name, Str needle) {
     defer s.free();
     test::succeeded(s.reserve(40));
 
-    test::expect_abort("string_test.cove:625: 41 is above the capacity of the String, 40");
+    test::expect_abort("string_test.cove:631: 41 is above the capacity of the String, 40");
     s.set_len(41);
 }
 
 [[test]] void an_inlined_set_len_aborts_at_the_call() {
     String s = {};
 
-    test::expect_abort("string_test.cove:632: 23 is above the capacity of the String, 22");
+    test::expect_abort("string_test.cove:638: 23 is above the capacity of the String, 22");
     [[inline]] s.set_len(23);
 }
 
@@ -651,7 +657,7 @@ static void bench_find(const char *name, Str needle) {
     Builder b = Builder::over(local);
 
     // One of the 16 bytes is the terminator's.
-    test::expect_abort("string_test.cove:655: 16 is above the room of the Builder, 15");
+    test::expect_abort("string_test.cove:661: 16 is above the room of the Builder, 15");
     b.commit(16);
 }
 
@@ -660,14 +666,14 @@ static void bench_find(const char *name, Str needle) {
     Builder b = Builder::over(local);
     b.append("0123456789");
 
-    test::expect_abort("string_test.cove:664: 6 is above the room of the Builder, 5");
+    test::expect_abort("string_test.cove:670: 6 is above the room of the Builder, 5");
     b.commit(6);
 }
 
 [[test]] void commit_without_a_block_aborts() {
     Builder b = {};
 
-    test::expect_abort("string_test.cove:671: 1 is above the room of the Builder, 0");
+    test::expect_abort("string_test.cove:677: 1 is above the room of the Builder, 0");
     b.commit(1);
 }
 
@@ -676,7 +682,7 @@ static void bench_find(const char *name, Str needle) {
     Builder b = Builder::over(local);
     b.append("a");
 
-    test::expect_abort("string_test.cove:680: 18446744073709551615 is above the room of the Builder, 14");
+    test::expect_abort("string_test.cove:686: 18446744073709551615 is above the room of the Builder, 14");
     b.commit(SIZE_MAX);
 }
 
@@ -895,7 +901,11 @@ static void bench_find(const char *name, Str needle) {
 [[test]] void string_compare_agrees_with_str_compare() {
     // Texts of 0 to 39 bytes over "abc", one byte in 50 from 0x80, the second of each pair a copy of the first with one
     // byte in 12 changed, so that long equal prefixes occur; both made with String::from, so both layouts meet.
-    enum : size_t { PAIRS = 200000, LONGEST = 39 };
+    enum : size_t {
+        PAIRS = 200000,
+        LONGEST = 39
+    };
+
     char x[LONGEST];
     char y[LONGEST];
 

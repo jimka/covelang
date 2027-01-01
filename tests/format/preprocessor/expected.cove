@@ -11,6 +11,7 @@ int main(void) {
             x += j;
         }
     }
+
     if (x)
 #if defined(__x86_64__)
         x = 1;

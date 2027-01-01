@@ -361,8 +361,10 @@ static const size_t COPY_LENGTHS[] = { 1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 64 };
 
 [[test]] void make_n_past_ptrdiff_max_aborts() {
     Arena a = fresh();
+
     test::expect_abort("arena: an allocation of 4611686018427387904 elements of size 4, aligned to 4, "
                        "does not fit in the 1048576 bytes left");
+
     (void)a.make_n<int>((size_t)1 << 62);
 }
 
@@ -375,8 +377,10 @@ static const size_t COPY_LENGTHS[] = { 1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 64 };
     }
 
     test::equal<size_t>(b.len(), GUARD_SIZE / 8);
+
     test::expect_abort("arena: an allocation of 131073 elements of size 8, aligned to 8, "
                        "does not fit in the 1048576 bytes left");
+
     b.push(0);
 }
 

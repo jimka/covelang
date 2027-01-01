@@ -5220,7 +5220,7 @@ int main() {
     const fmtp = `${process.cwd()}/fmtp`;
     fs.mkdirSync(`${fmtp}/source`, { recursive: true });
     fs.writeFileSync(`${fmtp}/cove.project`, '[project]\nname = "fmtp"\n');
-    const formatted = 'int main(void) {\n    int x = 1 + 2;\n\n    if (x) {\n        return x;\n    }\n    return 0;\n}\n';
+    const formatted = 'int main(void) {\n    int x = 1 + 2;\n\n    if (x) {\n        return x;\n    }\n\n    return 0;\n}\n';
     fs.writeFileSync(`${fmtp}/source/main.cove`, formatted);
     const fmtDoc = (file, text) => ({ uri: { fsPath: file }, version: 1, getText: () => text, positionAt: at => {
         const lines = text.slice(0, at).split('\n');

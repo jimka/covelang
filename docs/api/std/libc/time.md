@@ -300,8 +300,10 @@ import std::libc::io;
 import std::libc::time;
 
 struct tm parsed = {};
+
 int fields = sscanf("2001-09-09T01:46:40Z", "%d-%d-%dT%d:%d:%dZ", &parsed.tm_year, &parsed.tm_mon, &parsed.tm_mday,
                     &parsed.tm_hour, &parsed.tm_min, &parsed.tm_sec);
+
 assert(fields == 6);
 parsed.tm_year -= 1900;
 parsed.tm_mon -= 1;
@@ -312,7 +314,7 @@ assert(when == 1000000000);
 
 See: C23 7.29.2.4.
 
-[lib/std/libc/time.cove:246](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L246)
+[lib/std/libc/time.cove:248](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L248)
 
 ## <a id="timespec_get"></a>`timespec_get`
 
@@ -350,7 +352,7 @@ assert(now.tv_nsec >= 0 && now.tv_nsec < 1000000000);
 
 See: C23 7.29.2.6.
 
-[lib/std/libc/time.cove:276](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L276)
+[lib/std/libc/time.cove:278](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L278)
 
 ## <a id="timespec_getres"></a>`timespec_getres`
 
@@ -388,7 +390,7 @@ assert(step.tv_sec > 0 || step.tv_nsec > 0);
 
 See: C23 7.29.2.7.
 
-[lib/std/libc/time.cove:306](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L306)
+[lib/std/libc/time.cove:308](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L308)
 
 ## <a id="asctime"></a>`asctime`
 
@@ -426,7 +428,7 @@ assert(strcmp(text, "Sun Jul 20 20:17:00 1969\n") == 0);    // the newline is pa
 
 See: C23 7.29.3.1.
 
-[lib/std/libc/time.cove:336](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L336)
+[lib/std/libc/time.cove:338](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L338)
 
 ## <a id="asctime_r"></a>`asctime_r`
 
@@ -470,7 +472,7 @@ assert(strncmp(texts[0], "Thu Jan  1", 10) == 0 && strncmp(texts[1], "Fri Jan  2
 
 See: glibc's time.h.
 
-[lib/std/libc/time.cove:372](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L372)
+[lib/std/libc/time.cove:374](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L374)
 
 ## <a id="ctime"></a>`ctime`
 
@@ -510,7 +512,7 @@ assert(text != nullptr && strcmp(text, "Sun Sep  9 01:46:40 2001\n") == 0);
 
 See: C23 7.29.3.2.
 
-[lib/std/libc/time.cove:404](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L404)
+[lib/std/libc/time.cove:406](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L406)
 
 ## <a id="ctime_r"></a>`ctime_r`
 
@@ -556,7 +558,7 @@ assert(strcmp(text, "Thu Jan  1 00:00:00 1970") == 0);
 
 See: glibc's time.h.
 
-[lib/std/libc/time.cove:442](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L442)
+[lib/std/libc/time.cove:444](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L444)
 
 ## <a id="strftime"></a>`strftime`
 
@@ -604,7 +606,7 @@ assert(length == 0);    // no room for the null byte, so tiny holds no text to u
 
 See: C23 7.29.3.5.
 
-[lib/std/libc/time.cove:482](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L482)
+[lib/std/libc/time.cove:484](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L484)
 
 ## <a id="strftime_l"></a>`strftime_l`
 
@@ -649,7 +651,7 @@ assert(length == 16 && strcmp(date, "Wed, 01 May 2024") == 0);
 
 See: POSIX.1-2024, strftime_l.
 
-[lib/std/libc/time.cove:519](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L519)
+[lib/std/libc/time.cove:521](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L521)
 
 ## <a id="gmtime-gmtime_r"></a>`gmtime, gmtime_r`
 
@@ -691,7 +693,7 @@ assert(back == when);
 
 See: C23 7.29.3.3.
 
-[lib/std/libc/time.cove:553](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L553)
+[lib/std/libc/time.cove:555](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L555)
 
 ## <a id="localtime-localtime_r"></a>`localtime, localtime_r`
 
@@ -736,7 +738,7 @@ assert(back == noon_utc);
 
 See: C23 7.29.3.4.
 
-[lib/std/libc/time.cove:590](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L590)
+[lib/std/libc/time.cove:592](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L592)
 
 ## <a id="struct-tm"></a>`struct tm`
 
@@ -767,7 +769,7 @@ assert(party.tm_wday == 4);    // filled in by the call: Thursday, as Sunday is 
 
 See: C23 7.29.1; POSIX.1-2024, time.h.
 
-[lib/std/libc/time.cove:615](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L615)
+[lib/std/libc/time.cove:617](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L617)
 
 ## <a id="struct-tm.tm_sec"></a>`struct tm.tm_sec`
 
@@ -777,7 +779,7 @@ See: C23 7.29.1; POSIX.1-2024, time.h.
 
 The seconds after the minute, 0 to 60; 60 allows a leap second. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:617](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L617)
+[lib/std/libc/time.cove:619](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L619)
 
 ## <a id="struct-tm.tm_min"></a>`struct tm.tm_min`
 
@@ -787,7 +789,7 @@ The seconds after the minute, 0 to 60; 60 allows a leap second. See: C23 7.29.1.
 
 The minutes after the hour, 0 to 59. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:619](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L619)
+[lib/std/libc/time.cove:621](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L621)
 
 ## <a id="struct-tm.tm_hour"></a>`struct tm.tm_hour`
 
@@ -797,7 +799,7 @@ The minutes after the hour, 0 to 59. See: C23 7.29.1.
 
 The hours since midnight, 0 to 23. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:621](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L621)
+[lib/std/libc/time.cove:623](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L623)
 
 ## <a id="struct-tm.tm_mday"></a>`struct tm.tm_mday`
 
@@ -807,7 +809,7 @@ The hours since midnight, 0 to 23. See: C23 7.29.1.
 
 The day of the month, 1 to 31. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:623](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L623)
+[lib/std/libc/time.cove:625](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L625)
 
 ## <a id="struct-tm.tm_mon"></a>`struct tm.tm_mon`
 
@@ -817,7 +819,7 @@ The day of the month, 1 to 31. See: C23 7.29.1.
 
 The months since January, 0 to 11. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:625](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L625)
+[lib/std/libc/time.cove:627](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L627)
 
 ## <a id="struct-tm.tm_year"></a>`struct tm.tm_year`
 
@@ -827,7 +829,7 @@ The months since January, 0 to 11. See: C23 7.29.1.
 
 The years since 1900: 2024 is 124. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:627](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L627)
+[lib/std/libc/time.cove:629](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L629)
 
 ## <a id="struct-tm.tm_wday"></a>`struct tm.tm_wday`
 
@@ -837,7 +839,7 @@ The years since 1900: 2024 is 124. See: C23 7.29.1.
 
 The days since Sunday, 0 to 6. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:629](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L629)
+[lib/std/libc/time.cove:631](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L631)
 
 ## <a id="struct-tm.tm_yday"></a>`struct tm.tm_yday`
 
@@ -847,7 +849,7 @@ The days since Sunday, 0 to 6. See: C23 7.29.1.
 
 The days since January 1, 0 to 365. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:631](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L631)
+[lib/std/libc/time.cove:633](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L633)
 
 ## <a id="struct-tm.tm_isdst"></a>`struct tm.tm_isdst`
 
@@ -860,7 +862,7 @@ to find out.
 
 See: C23 7.29.1.
 
-[lib/std/libc/time.cove:639](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L639)
+[lib/std/libc/time.cove:641](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L641)
 
 ## <a id="struct-tm.tm_gmtoff"></a>`struct tm.tm_gmtoff`
 
@@ -870,7 +872,7 @@ See: C23 7.29.1.
 
 The offset of the time from UTC, in seconds east of it. See: POSIX.1-2024, time.h.
 
-[lib/std/libc/time.cove:644](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L644)
+[lib/std/libc/time.cove:646](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L646)
 
 ## <a id="struct-tm.tm_zone"></a>`struct tm.tm_zone`
 
@@ -883,7 +885,7 @@ may invalidate.
 
 See: POSIX.1-2024, time.h.
 
-[lib/std/libc/time.cove:652](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L652)
+[lib/std/libc/time.cove:654](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L654)
 
 ## <a id="struct-timespec"></a>`struct timespec`
 
@@ -921,7 +923,7 @@ printf("%lld.%09ld s\n", (long long)took.tv_sec, took.tv_nsec);
 
 See: C23 7.29.1.
 
-[lib/std/libc/time.cove:684](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L684)
+[lib/std/libc/time.cove:686](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L686)
 
 ## <a id="struct-timespec.tv_sec"></a>`struct timespec.tv_sec`
 
@@ -931,7 +933,7 @@ See: C23 7.29.1.
 
 The whole seconds, at least 0. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:686](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L686)
+[lib/std/libc/time.cove:688](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L688)
 
 ## <a id="struct-timespec.tv_nsec"></a>`struct timespec.tv_nsec`
 
@@ -941,7 +943,7 @@ The whole seconds, at least 0. See: C23 7.29.1.
 
 The nanoseconds, 0 to 999,999,999. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:688](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L688)
+[lib/std/libc/time.cove:690](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L690)
 
 ## <a id="struct-itimerspec"></a>`struct itimerspec`
 
@@ -977,7 +979,7 @@ if (failed == 0) {
 
 See: POSIX.1-2024, time.h.
 
-[lib/std/libc/time.cove:718](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L718)
+[lib/std/libc/time.cove:720](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L720)
 
 ## <a id="struct-itimerspec.it_interval"></a>`struct itimerspec.it_interval`
 
@@ -987,7 +989,7 @@ See: POSIX.1-2024, time.h.
 
 The period after the first expiry; zero for a timer that fires once. See: POSIX.1-2024, time.h.
 
-[lib/std/libc/time.cove:723](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L723)
+[lib/std/libc/time.cove:725](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L725)
 
 ## <a id="struct-itimerspec.it_value"></a>`struct itimerspec.it_value`
 
@@ -997,7 +999,7 @@ The period after the first expiry; zero for a timer that fires once. See: POSIX.
 
 The time until the next expiry; zero for a stopped timer. See: POSIX.1-2024, time.h.
 
-[lib/std/libc/time.cove:728](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L728)
+[lib/std/libc/time.cove:730](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L730)
 
 ## <a id="CLOCK_REALTIME-CLOCK_MONOTONIC-CLOCK_PROCESS_CPUTIME_ID-CLOCK_THREAD_CPUTIME_ID-CLOCK_MONOTONIC_RAW-CLOCK_REALTIME_COARSE-CLOCK_MONOTONIC_COARSE-CLOCK_BOOTTIME-CLOCK_REALTIME_ALARM-CLOCK_BOOTTIME_ALARM-CLOCK_TAI"></a>`CLOCK_REALTIME, CLOCK_MONOTONIC, CLOCK_PROCESS_CPUTIME_ID, CLOCK_THREAD_CPUTIME_ID, CLOCK_MONOTONIC_RAW, CLOCK_REALTIME_COARSE, CLOCK_MONOTONIC_COARSE, CLOCK_BOOTTIME, CLOCK_REALTIME_ALARM, CLOCK_BOOTTIME_ALARM, CLOCK_TAI`
 
@@ -1034,7 +1036,7 @@ a suspended system. Linux's, not POSIX's.
 
 See: POSIX.1-2024, time.h; Linux's clock_gettime.
 
-[lib/std/libc/time.cove:758](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L758)
+[lib/std/libc/time.cove:760](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L760)
 
 ## <a id="TIMER_ABSTIME"></a>`TIMER_ABSTIME`
 
@@ -1047,7 +1049,7 @@ from now.
 
 See: POSIX.1-2024, time.h.
 
-[lib/std/libc/time.cove:768](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L768)
+[lib/std/libc/time.cove:770](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L770)
 
 ## <a id="clockid_t"></a>`clockid_t`
 
@@ -1057,7 +1059,7 @@ See: POSIX.1-2024, time.h.
 
 The type of a clock's ID, as `CLOCK_MONOTONIC`. See: POSIX.1-2024, sys/types.h.
 
-[lib/std/libc/time.cove:770](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L770)
+[lib/std/libc/time.cove:772](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L772)
 
 ## <a id="timer_t"></a>`timer_t`
 
@@ -1091,7 +1093,7 @@ if (failed == 0) {
 
 See: POSIX.1-2024, sys/types.h.
 
-[lib/std/libc/time.cove:798](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L798)
+[lib/std/libc/time.cove:800](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L800)
 
 ## <a id="clock_gettime"></a>`clock_gettime`
 
@@ -1134,7 +1136,7 @@ assert(nanoseconds >= 0);
 
 See: POSIX.1-2024, clock_gettime.
 
-[lib/std/libc/time.cove:833](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L833)
+[lib/std/libc/time.cove:835](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L835)
 
 ## <a id="clock_getres"></a>`clock_getres`
 
@@ -1175,7 +1177,7 @@ assert(failed == 0);
 
 See: POSIX.1-2024, clock_getres.
 
-[lib/std/libc/time.cove:866](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L866)
+[lib/std/libc/time.cove:868](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L868)
 
 ## <a id="clock_settime"></a>`clock_settime`
 
@@ -1213,7 +1215,7 @@ if (clock_settime(CLOCK_REALTIME, &now) != 0) {
 
 See: POSIX.1-2024, clock_settime.
 
-[lib/std/libc/time.cove:896](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L896)
+[lib/std/libc/time.cove:898](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L898)
 
 ## <a id="clock_getcpuclockid"></a>`clock_getcpuclockid`
 
@@ -1267,7 +1269,7 @@ assert(error == 0 && failed == 0 && used.tv_sec == 0);
 
 See: POSIX.1-2024, clock_getcpuclockid.
 
-[lib/std/libc/time.cove:942](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L942)
+[lib/std/libc/time.cove:944](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L944)
 
 ## <a id="clock_nanosleep"></a>`clock_nanosleep`
 
@@ -1316,7 +1318,7 @@ for (int tick = 0; tick < 3; tick++) {
 
 See: POSIX.1-2024, clock_nanosleep.
 
-[lib/std/libc/time.cove:983](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L983)
+[lib/std/libc/time.cove:985](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L985)
 
 ## <a id="nanosleep"></a>`nanosleep`
 
@@ -1357,7 +1359,7 @@ assert(result == 0);
 
 See: POSIX.1-2024, nanosleep.
 
-[lib/std/libc/time.cove:1016](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1016)
+[lib/std/libc/time.cove:1018](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1018)
 
 ## <a id="timer_create"></a>`timer_create`
 
@@ -1407,7 +1409,7 @@ if (failed == 0) {
 
 See: POSIX.1-2024, timer_create.
 
-[lib/std/libc/time.cove:1058](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1058)
+[lib/std/libc/time.cove:1060](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1060)
 
 ## <a id="timer_delete"></a>`timer_delete`
 
@@ -1450,7 +1452,7 @@ if (failed == 0) {
 
 See: POSIX.1-2024, timer_delete.
 
-[lib/std/libc/time.cove:1093](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1093)
+[lib/std/libc/time.cove:1095](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1095)
 
 ## <a id="timer_settime"></a>`timer_settime`
 
@@ -1500,7 +1502,7 @@ if (failed == 0) {
 
 See: POSIX.1-2024, timer_settime.
 
-[lib/std/libc/time.cove:1135](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1135)
+[lib/std/libc/time.cove:1137](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1137)
 
 ## <a id="timer_gettime"></a>`timer_gettime`
 
@@ -1549,7 +1551,7 @@ if (failed == 0) {
 
 See: POSIX.1-2024, timer_gettime.
 
-[lib/std/libc/time.cove:1176](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1176)
+[lib/std/libc/time.cove:1178](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1178)
 
 ## <a id="timer_getoverrun"></a>`timer_getoverrun`
 
@@ -1603,7 +1605,7 @@ if (failed == 0) {
 
 See: POSIX.1-2024, timer_getoverrun.
 
-[lib/std/libc/time.cove:1222](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1222)
+[lib/std/libc/time.cove:1224](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1224)
 
 ## <a id="tzset"></a>`tzset`
 
@@ -1635,7 +1637,7 @@ assert(daylight != 0);
 
 See: POSIX.1-2024, tzset.
 
-[lib/std/libc/time.cove:1248](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1248)
+[lib/std/libc/time.cove:1250](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1250)
 
 ## <a id="tzname"></a>`tzname`
 
@@ -1666,7 +1668,7 @@ assert(strcmp(zone, "CEST") == 0);
 
 See: POSIX.1-2024, tzset.
 
-[lib/std/libc/time.cove:1273](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1273)
+[lib/std/libc/time.cove:1275](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1275)
 
 ## <a id="timezone"></a>`timezone`
 
@@ -1694,7 +1696,7 @@ assert(east == 5 * 3600 + 30 * 60);
 
 See: POSIX.1-2024, tzset.
 
-[lib/std/libc/time.cove:1295](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1295)
+[lib/std/libc/time.cove:1297](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1297)
 
 ## <a id="daylight"></a>`daylight`
 
@@ -1726,7 +1728,7 @@ assert(daylight != 0);    // the zone has a summer time, also when this runs in 
 
 See: POSIX.1-2024, tzset.
 
-[lib/std/libc/time.cove:1321](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1321)
+[lib/std/libc/time.cove:1323](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1323)
 
 ## <a id="dysize"></a>`dysize`
 
@@ -1761,4 +1763,4 @@ assert(leap == 366 && plain == 365 && century == 365);
 
 See: glibc's time.h.
 
-[lib/std/libc/time.cove:1348](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1348)
+[lib/std/libc/time.cove:1350](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1350)

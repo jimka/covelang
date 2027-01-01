@@ -231,8 +231,10 @@ export c "time.h";
  * import std::libc::time;
  *
  * struct tm parsed = {};
+ *
  * int fields = sscanf("2001-09-09T01:46:40Z", "%d-%d-%dT%d:%d:%dZ", &parsed.tm_year, &parsed.tm_mon, &parsed.tm_mday,
  *                     &parsed.tm_hour, &parsed.tm_min, &parsed.tm_sec);
+ *
  * assert(fields == 6);
  * parsed.tm_year -= 1900;
  * parsed.tm_mon -= 1;

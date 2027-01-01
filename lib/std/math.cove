@@ -97,6 +97,7 @@ static constexpr float EBERLY_MU_F = 1.85298109240830f;    // Eberly's correctio
 static constexpr float EBERLY_U_F[8] = {
     1.0f / 3, 1.0f / 10, 1.0f / 21, 1.0f / 36, 1.0f / 55, 1.0f / 78, 1.0f / 105, EBERLY_MU_F / 136,
 };
+
 // Eberly's v_i = i / (2i + 1) for i = 1 to 8, the last times mu.
 static constexpr float EBERLY_V_F[8] = {
     1.0f / 3, 2.0f / 5, 3.0f / 7, 4.0f / 9, 5.0f / 11, 6.0f / 13, 7.0f / 15, EBERLY_MU_F * 8 / 17,
@@ -338,10 +339,12 @@ static constexpr int64_t SIGN_BIT_D = -0x7fffffffffffffff - 1;    // INT64_MIN, 
 static constexpr double HALF_PI_D = 1.57079632679489661923;       // π / 2
 static constexpr double SLERP_NEAR_D = 1e-6;                      // below this sine of the angle, slerp is nlerp
 static constexpr double EBERLY_MU_D = 1.85298109240830;           // as EBERLY_MU_F
+
 // As EBERLY_U_F.
 static constexpr double EBERLY_U_D[8] = {
     1.0 / 3, 1.0 / 10, 1.0 / 21, 1.0 / 36, 1.0 / 55, 1.0 / 78, 1.0 / 105, EBERLY_MU_D / 136,
 };
+
 // As EBERLY_V_F.
 static constexpr double EBERLY_V_D[8] = {
     1.0 / 3, 2.0 / 5, 3.0 / 7, 4.0 / 9, 5.0 / 11, 6.0 / 13, 7.0 / 15, EBERLY_MU_D * 8 / 17,

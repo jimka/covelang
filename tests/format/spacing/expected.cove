@@ -57,30 +57,37 @@ int main(void) {
     u = - -u;
     u = !-u;
     const char *s = STR(a+b);
+
     for (int i = 0; i < 2; i++) {
         u += i;
     }
+
     for (;;) {
         break;
     }
+
     switch (u) {
     case 1:
         break;
     default:
         break;
     }
+
     while (u < x) {
         u = u << 1;
     }
+
     // The struct reads as no expression, so the argument stays as written; the trial of it leaves no mark.
     struct Filled one = FILL((sizeof(struct {
                  int k;
                     int j;
              })));
+
     (void)one;
     (void)part;
     (void)e;
     (void)s;
     (void)g();
+
     return (u);
 }

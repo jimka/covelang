@@ -11,14 +11,15 @@
  * ```cove
  * import std::posix::netdb;
  *
- * int first_family(const char *host) {
+ * bool resolves(const char *host) {
  *     struct addrinfo *found = nullptr;
+ *     bool ok = netdb::getaddrinfo(host, nullptr, nullptr, &found) == 0;
  *
- *     if (netdb::getaddrinfo(host, nullptr, nullptr, &found) != 0) {
- *         return -1;
+ *     if (ok) {
+ *         netdb::freeaddrinfo(found);
  *     }
- *     defer netdb::freeaddrinfo(found);
- *     return found.ai_family;
+ *
+ *     return ok;
  * }
  * ```
  *
@@ -578,6 +579,7 @@ export c "netdb.h";
  * defer netdb::freeaddrinfo(found);
  *
  * int fd = -1;
+ *
  * for (struct addrinfo *at = found; at != nullptr && fd == -1; at = at.ai_next) {
  *     fd = socket::socket(at.ai_family, at.ai_socktype, at.ai_protocol);
  *
@@ -670,8 +672,10 @@ export c "netdb.h";
  *
  * char host[NI_MAXHOST];
  * char port[NI_MAXSERV];
+ *
  * int failed = netdb::getnameinfo((struct sockaddr *)&client, sizeof(client), host, sizeof(host), port, sizeof(port),
  *     NI_NUMERICHOST | NI_NUMERICSERV);    // for a log: the numbers, without a lookup
+ *
  * assert(failed == 0);
  * assert(string::strcmp(host, "127.0.0.1") == 0 && string::strcmp(port, "50123") == 0);
  * ```
@@ -1003,12 +1007,14 @@ export c "netdb.h";
  * import std::posix::netdb;
  *
  * int hosts = 0;
+ *
  * while (netdb::gethostent() != nullptr) {
  *     hosts++;
  * }
  *
  * netdb::sethostent(0);    // back to the first entry, for a second pass
  * int again = 0;
+ *
  * while (netdb::gethostent() != nullptr) {
  *     again++;
  * }
@@ -1069,12 +1075,14 @@ export c "netdb.h";
  * import std::posix::netdb;
  *
  * size_t widest = 0;
+ *
  * for (struct protoent *entry = netdb::getprotoent(); entry != nullptr; entry = netdb::getprotoent()) {
  *     size_t width = string::strlen(entry.p_name);
  *     widest = width > widest ? width : widest;
  * }
  *
  * netdb::setprotoent(0);    // the second pass prints, now that the width is known
+ *
  * for (struct protoent *entry = netdb::getprotoent(); entry != nullptr; entry = netdb::getprotoent()) {
  *     io::printf("%-*s %3d\n", (int)widest, entry.p_name, entry.p_proto);
  * }
@@ -1104,6 +1112,7 @@ export c "netdb.h";
  * import std::posix::netdb;
  *
  * size_t count = 0;
+ *
  * while (netdb::getservent() != nullptr) {
  *     count++;
  * }
@@ -1113,6 +1122,7 @@ export c "netdb.h";
  *
  * netdb::setservent(0);    // the first pass counted, the second fills the array
  * size_t filled = 0;
+ *
  * for (struct servent *entry = netdb::getservent(); entry != nullptr && filled < count; entry = netdb::getservent()) {
  *     ports[filled++] = entry.s_port;
  * }
@@ -2777,7 +2787,8 @@ export c "netdb.h";
  * assert(failed == 0);
  *
  * int stopped = netdb::gai_cancel(&request);    // the user gave up
- * if (stopped != EAI_CANCELED) {                // too late: the lookup runs, or is done
+ *
+ * if (stopped != EAI_CANCELED) {    // too late: the lookup runs, or is done
  *     while (netdb::gai_error(&request) == EAI_INPROGRESS) {
  *         netdb::gai_suspend(waited, 1, nullptr);    // request must live until it is done
  *     }

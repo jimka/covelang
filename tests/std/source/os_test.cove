@@ -248,6 +248,7 @@ static void no_child_is_left() {
         { "echo half; kill -KILL $$", "half\n", 137, os::SIGKILL },
         { "printf 'a\\0b\\0'", "a\0b\0", 0, 0 },
     };
+
     int free_before = first_free();
 
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {

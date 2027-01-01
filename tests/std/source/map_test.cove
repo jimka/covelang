@@ -81,7 +81,9 @@ impl hash::Hash for Collide {
 
 /** Collide keys are equal when their numbers are. */
 impl ops::Eq for Collide {
-    bool equals(const Self *other) const { return self.n == other.n; }
+    bool equals(const Self *other) const {
+        return self.n == other.n;
+    }
 }
 
 /** A key whose home group is its number divided by group::WIDTH, in a table of enough groups, and whose tag is 0. */
@@ -103,7 +105,9 @@ impl hash::Hash for Homed {
 
 /** Homed keys are equal when their numbers are. */
 impl ops::Eq for Homed {
-    bool equals(const Self *other) const { return self.n == other.n; }
+    bool equals(const Self *other) const {
+        return self.n == other.n;
+    }
 }
 
 /** A cache line, aligned above malloc's alignment. */

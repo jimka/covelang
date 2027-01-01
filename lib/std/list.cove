@@ -1315,6 +1315,7 @@ struct SmallList<T, C> {
     const Allocator *_alloc;    // where the block comes from; null for `mem::heap`
     uint32_t _len;              // the elements in use
     uint32_t _cap;              // 0 while the elements are inline, else the elements `_heap` holds
+
     union {
         T _small[sizeof(C)];    // the inline elements, while `_cap` is 0
         T *_heap;               // the allocator's block, once `_cap` is not 0

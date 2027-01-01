@@ -198,8 +198,7 @@ static void judge_fields(Reader *r, size_t level, const message::_Table *table) 
         } else if (kind == message::_MESSAGE || kind == message::_GROUP) {
             judge_fields(r, r.enter(), f.sub);
         } else if (kind != message::_BYTES && r.type == LEN) {
-            while (r.item(wire_of(kind))) {
-            }
+            while (r.item(wire_of(kind))) {}
         }
     }
 }

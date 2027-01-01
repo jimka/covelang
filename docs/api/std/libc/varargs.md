@@ -197,15 +197,19 @@ int above_average(int count, ...) {
     int above = 0;
 
     va_start(scores, count);
+
     for (int i = 0; i < count; i++) {
         sum += va_arg(scores, int);
     }
+
     va_end(scores);
 
     va_start(scores, count);    // after va_end, a second walk may start from the first argument
+
     for (int i = 0; i < count; i++) {
         above += va_arg(scores, int) * count > sum;
     }
+
     va_end(scores);
 
     return above;
@@ -219,7 +223,7 @@ int main() {
 
 See: C23 7.16.1.3.
 
-[lib/std/libc/varargs.cove:192](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L192)
+[lib/std/libc/varargs.cove:196](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L196)
 
 ## <a id="va_copy"></a>`va_copy`
 
@@ -271,4 +275,4 @@ int main() {
 
 See: C23 7.16.1.2.
 
-[lib/std/libc/varargs.cove:237](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L237)
+[lib/std/libc/varargs.cove:241](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L241)

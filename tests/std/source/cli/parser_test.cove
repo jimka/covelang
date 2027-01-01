@@ -105,6 +105,7 @@ static parser::_Outcome read_tool(Tool *tool, char *words, size_t size, Str expe
         Item::positional("file", &tool.file, "a source file", "build run query", .required = false),
         Item::rest("arguments", &tool.arguments, "the program's own", "run"),
     };
+
     Parser parser = { .name = "tool", .about = "Builds programs.", .items = items };
     parser::_Outcome outcome = read_line(&parser, words, size, expected);
     tool.command = parser.command;
@@ -160,23 +161,29 @@ static parser::_Outcome read_tool(Tool *tool, char *words, size_t size, Str expe
 [[test]] void a_value_that_is_missing_or_refused_is_a_misuse() {
     Tool tool = Tool::make();
     char missing[] = "tool\0build\0-j";
+
     test::check(read_tool(&tool, missing, sizeof(missing), "tool: '-j' needs a value\ntry 'tool build --help'\n") ==
                 parser::_MISUSE);
 
     char no_number[] = "tool\0build\0-j\0x";
+
     test::check(read_tool(&tool, no_number, sizeof(no_number),
                           "tool: '-j' cannot take 'x': invalid number\ntry 'tool build --help'\n") == parser::_MISUSE);
 
     char too_large[] = "tool\0build\0-j\00099999999999";
+
     test::check(read_tool(&tool, too_large, sizeof(too_large),
                           "tool: '-j' cannot take '99999999999': out of range\ntry 'tool build --help'\n") ==
                 parser::_MISUSE);
+
     test::equal(tool.jobs, 1);
 
     char no_choice[] = "tool\0build\0--c-visibility=q";
+
     test::check(read_tool(&tool, no_choice, sizeof(no_choice),
                           "tool: '--c-visibility' cannot take 'q': not one of strict transitive\n"
                           "try 'tool build --help'\n") == parser::_MISUSE);
+
     test::equal_text(tool.visibility, "strict");
 }
 
@@ -187,6 +194,7 @@ static parser::_Outcome read_tool(Tool *tool, char *words, size_t size, Str expe
     test::equal_text(tool.visibility, "transitive");
 
     char both[] = "tool\0build\0--c-visibility\0strict transitive";
+
     test::check(read_tool(&tool, both, sizeof(both),
                           "tool: '--c-visibility' cannot take 'strict transitive': not one of strict transitive\n"
                           "try 'tool build --help'\n") == parser::_MISUSE);
@@ -195,18 +203,22 @@ static parser::_Outcome read_tool(Tool *tool, char *words, size_t size, Str expe
 [[test]] void what_no_item_declares_is_a_misuse() {
     Tool tool = Tool::make();
     char flag_value[] = "tool\0build\0--quiet=1";
+
     test::check(read_tool(&tool, flag_value, sizeof(flag_value),
                           "tool: '--quiet' takes no value\ntry 'tool build --help'\n") == parser::_MISUSE);
 
     char short_value[] = "tool\0build\0-q=1";
+
     test::check(read_tool(&tool, short_value, sizeof(short_value),
                           "tool: '-q=1' is not an option\ntry 'tool build --help'\n") == parser::_MISUSE);
 
     char two_names[] = "tool\0build\0-j --jobs";
+
     test::check(read_tool(&tool, two_names, sizeof(two_names),
                           "tool: '-j --jobs' is not an option\ntry 'tool build --help'\n") == parser::_MISUSE);
 
     char too_many[] = "tool\0build\0a\0b";
+
     test::check(read_tool(&tool, too_many, sizeof(too_many),
                           "tool: 'b' is one argument too many\ntry 'tool build --help'\n") == parser::_MISUSE);
 }
@@ -218,6 +230,7 @@ static parser::_Outcome read_tool(Tool *tool, char *words, size_t size, Str expe
     test::check(tool.scale == -2.5);
 
     char argument[] = "tool\0build\0-5";
+
     test::check(read_tool(&tool, argument, sizeof(argument),
                           "tool: '-5' is not an option\ntry 'tool build --help'\n") == parser::_MISUSE);
 
@@ -229,14 +242,17 @@ static parser::_Outcome read_tool(Tool *tool, char *words, size_t size, Str expe
 [[test]] void the_first_argument_must_be_a_command() {
     Tool tool = Tool::make();
     char none[] = "tool";
+
     test::check(read_tool(&tool, none, sizeof(none), "tool: 'command' is missing\ntry 'tool --help'\n") ==
                 parser::_MISUSE);
 
     char unknown[] = "tool\0zap";
+
     test::check(read_tool(&tool, unknown, sizeof(unknown), "tool: 'zap' is not a command\ntry 'tool --help'\n") ==
                 parser::_MISUSE);
 
     char empty[] = "tool\0";
+
     test::check(read_tool(&tool, empty, sizeof(empty), "tool: '' is not a command\ntry 'tool --help'\n") ==
                 parser::_MISUSE);
 }
@@ -244,10 +260,12 @@ static parser::_Outcome read_tool(Tool *tool, char *words, size_t size, Str expe
 [[test]] void an_option_belongs_to_its_commands_and_one_of_all_may_come_first() {
     Tool tool = Tool::make();
     char other[] = "tool\0query\0-j\0004";
+
     test::check(read_tool(&tool, other, sizeof(other), "tool: '-j' belongs to: build run\ntry 'tool query --help'\n") ==
                 parser::_MISUSE);
 
     char before[] = "tool\0--release\0build";
+
     test::check(read_tool(&tool, before, sizeof(before),
                           "tool: '--release' belongs to: build run query\ntry 'tool --help'\n") == parser::_MISUSE);
 
@@ -260,10 +278,12 @@ static parser::_Outcome read_tool(Tool *tool, char *words, size_t size, Str expe
 [[test]] void what_is_required_must_be_given() {
     Tool tool = Tool::make();
     char option[] = "tool\0init";
+
     test::check(read_tool(&tool, option, sizeof(option), "tool: '--scale' is missing\ntry 'tool init --help'\n") ==
                 parser::_MISUSE);
 
     char argument[] = "tool\0query";
+
     test::check(read_tool(&tool, argument, sizeof(argument), "tool: 'kind' is missing\ntry 'tool query --help'\n") ==
                 parser::_MISUSE);
 }
@@ -328,11 +348,13 @@ static parser::_Outcome read_tool(Tool *tool, char *words, size_t size, Str expe
     Str kind = {};
     Str file = "none";
     Slice<char *> arguments = {};
+
     Item items[] = {
         Item::positional("kind", &kind),
         Item::positional("file", &file, .required = false),
         Item::rest("arguments", &arguments),
     };
+
     Parser parser = { .name = "p", .items = items };
     char before[] = "p\0--\0a\0b\0c";
     test::check(read_line(&parser, before, sizeof(before), "") == parser::_GO_ON);
@@ -403,6 +425,7 @@ static parser::_Outcome read_tool(Tool *tool, char *words, size_t size, Str expe
 [[test]] void two_commands_may_declare_one_name() {
     int built = 0;
     int emitted = 0;
+
     Item items[] = {
         Item::command("build"),
         Item::command("emit"),
@@ -410,6 +433,7 @@ static parser::_Outcome read_tool(Tool *tool, char *words, size_t size, Str expe
         Item::option("-o", &built, .commands = "build"),
         Item::option("-o", &emitted, .commands = "emit"),
     };
+
     Parser parser = { .name = "p", .items = items };
     char build[] = "p\0build\0-o\0003";
     test::check(read_line(&parser, build, sizeof(build), "") == parser::_GO_ON);
@@ -420,6 +444,7 @@ static parser::_Outcome read_tool(Tool *tool, char *words, size_t size, Str expe
     test::check(built == 3 && emitted == 4);
 
     char clean[] = "p\0clean\0-o\0005";
+
     test::check(read_line(&parser, clean, sizeof(clean), "p: '-o' belongs to: build emit\ntry 'p clean --help'\n") ==
                 parser::_MISUSE);
 }
@@ -448,29 +473,35 @@ impl parser::Value for Count {
 [[test]] void needs_words_what_a_refused_value_should_be() {
     Count times = { 1 };
     Str mode = "fast";
+
     Item items[] = {
         Item::option("-m", &times),
         Item::option("-n", &times, .needs = "a number above 0"),
         Item::option("--mode", &mode, .choices = "fast slow", .needs = "a mode"),
     };
+
     Parser parser = { .name = "p", .items = items };
     char good[] = "p\0-n\0007";
     test::check(read_line(&parser, good, sizeof(good), "") == parser::_GO_ON);
     test::equal<int64_t>(times.n, 7);
 
     char plain[] = "p\0-m\0000";
+
     test::check(read_line(&parser, plain, sizeof(plain), "p: '-m' cannot take '0': out of range\ntry 'p --help'\n") ==
                 parser::_MISUSE);
 
     char zero[] = "p\0-n\0000";
+
     test::check(read_line(&parser, zero, sizeof(zero),
                           "p: '-n' needs a number above 0, not '0'\ntry 'p --help'\n") == parser::_MISUSE);
 
     char many[] = "p\0-n\0many";
+
     test::check(read_line(&parser, many, sizeof(many),
                           "p: '-n' needs a number above 0, not 'many'\ntry 'p --help'\n") == parser::_MISUSE);
 
     char no_mode[] = "p\0--mode\0q";
+
     test::check(read_line(&parser, no_mode, sizeof(no_mode),
                           "p: '--mode' needs a mode, not 'q'\ntry 'p --help'\n") == parser::_MISUSE);
 }
@@ -485,6 +516,7 @@ impl parser::Value for Count {
     test::check(offset == INT64_MIN && size == SIZE_MAX);
 
     char negative[] = "p\0--size=-1";
+
     test::check(read_line(&parser, negative, sizeof(negative),
                           "p: '--size' cannot take '-1': invalid number\ntry 'p --help'\n") == parser::_MISUSE);
 }
@@ -494,6 +526,7 @@ impl parser::Value for Count {
     Item items[] = { Item::repeated("--cflag", &flags, .needs = "a flag") };
     Parser parser = { .name = "p", .items = items };
     char words[] = "p\0--cflag\0-O2";
+
     test::check(read_line(&parser, words, sizeof(words), "p: '--cflag' cannot take '-O2': out of memory\n") ==
                 parser::_NO_MEMORY);
 }
@@ -501,6 +534,7 @@ impl parser::Value for Count {
 [[test]] void help_lists_the_commands_and_what_belongs_to_all() {
     Tool tool = Tool::make();
     char words[] = "tool\0--help";
+
     test::check(read_tool(&tool, words, sizeof(words),
                           "usage: tool <command> [options]\n"
                           "\n"
@@ -522,6 +556,7 @@ impl parser::Value for Count {
 [[test]] void help_after_a_command_lists_what_it_takes() {
     Tool tool = Tool::make();
     char query[] = "tool\0query\0--help";
+
     test::check(read_tool(&tool, query, sizeof(query),
                           "usage: tool query [options] <kind> [file]\n"
                           "\n"
@@ -537,6 +572,7 @@ impl parser::Value for Count {
                           "  -h, --help        print this help\n") == parser::_HELP);
 
     char build[] = "tool\0build\0-h";
+
     test::check(read_tool(&tool, build, sizeof(build),
                           "usage: tool build [options] [file]\n"
                           "\n"
@@ -558,14 +594,17 @@ impl parser::Value for Count {
     Str mode = {};
     int size = 0;
     List<Str> files = {};
+
     Item items[] = {
         Item::option("--mode", &mode, .choices = "fast slow"),
         Item::option("--a-long-option-name", &size, .required = true),
         Item::option("--size", &size),
         Item::positionals("files", &files),
     };
+
     Parser parser = { .name = "p", .items = items };
     char words[] = "p\0--help";
+
     test::check(read_line(&parser, words, sizeof(words),
                           "usage: p [options] <files>...\n"
                           "\n"
@@ -588,6 +627,7 @@ impl parser::Value for Count {
     test::check(human);
 
     char help[] = "p\0--help";
+
     test::check(read_line(&parser, help, sizeof(help),
                           "usage: p [options]\n"
                           "\n"
@@ -600,11 +640,13 @@ impl parser::Value for Count {
     List<Str> files = {};
     defer files.free();
     Str name = {};
+
     Item items[] = {
         Item::command("add"),
         Item::option("--name", &name, .required = true),
         Item::positionals("files", &files),
     };
+
     Parser parser = { .name = "p", .items = items };
     char words[] = "p\0add\0--name=n\0a";
     test::check(read_line(&parser, words, sizeof(words), "") == parser::_GO_ON);
@@ -612,11 +654,14 @@ impl parser::Value for Count {
     test::equal<size_t>(files.len(), 2);
 
     char none[] = "p";
+
     test::check(read_line(&parser, none, sizeof(none), "p: 'command' is missing\ntry 'p --help'\n") ==
                 parser::_MISUSE);
+
     test::equal_text(parser.command, "");
 
     char nameless[] = "p\0add\0a";
+
     test::check(read_line(&parser, nameless, sizeof(nameless), "p: '--name' is missing\ntry 'p add --help'\n") ==
                 parser::_MISUSE);
 }

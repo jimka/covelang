@@ -210,7 +210,6 @@ void Parser::check_destructuring_element(const DeclGroup &element) const {
 Stmt *Parser::parse_statement() {
     const Nested level(_depth, _depth + 1);
     const Nested start(_statement_start, _pos);
-    mark_item(_pos);
     Attributes attrs = parse_attributes();
     Stmt *stmt = parse_unlabeled_statement();
     stmt->attrs = std::move(attrs);
@@ -311,12 +310,17 @@ Expr *Parser::parse_parenthesized_condition() {
 }
 
 /**
- * Parse the body of `if`, `else`, `for`, `while` or `do`, of the `kind` cove fmt gives it braces of when it has none:
- * its first token is marked with `kind`, and its last counts one more body ending there (TokenMark).
+ * Parse the body of `if`, `else`, `for`, `while` or `do`. The first token of one without braces is marked as an
+ * item and as the start of a body, and its last counts one more body ending there (TokenMark).
  */
-Stmt *Parser::parse_body(BodyStart kind) {
+Stmt *Parser::parse_body() {
     size_t first = _pos;
     bool braced = at("{");
+
+    if (!braced) {
+        mark_item(_pos);
+    }
+
     push_scope();  // a block of its own (C23 6.8.5)
     Stmt *body = parse_statement();
     pop_scope();
@@ -326,7 +330,7 @@ Stmt *Parser::parse_body(BodyStart kind) {
         auto offset = [](const Token &token) { return token.loc.offset; };
         auto after = std::ranges::upper_bound(_skipped, _tokens[first - 1].loc.offset, {}, offset);
         bool split = after != _skipped.end() && after->loc.offset < _tokens[_pos - 1].loc.offset;
-        _marks[first].body = split ? BodyStart::Conditional : kind;
+        _marks[first].body = split ? BodyStart::Conditional : BodyStart::Unbraced;
         _marks[_pos - 1].braces_after++;
     }
 
@@ -336,11 +340,11 @@ Stmt *Parser::parse_body(BodyStart kind) {
 Stmt *Parser::parse_if() {
     Stmt *stmt = _ast.make<Stmt>(StmtKind::If, advance().loc);
     stmt->expr = parse_parenthesized_condition();
-    stmt->body = parse_body(BodyStart::Then);
+    stmt->body = parse_body();
 
     // An `if` after `else` takes no braces of its own: `else if` stays a chain.
     if (accept("else")) {
-        stmt->else_body = at("if") ? parse_statement() : parse_body(BodyStart::Other);
+        stmt->else_body = at("if") ? parse_statement() : parse_body();
     }
 
     return stmt;
@@ -350,14 +354,14 @@ Stmt *Parser::parse_if() {
 Stmt *Parser::parse_while_or_switch(StmtKind kind) {
     Stmt *stmt = _ast.make<Stmt>(kind, advance().loc);
     stmt->expr = parse_parenthesized_condition();
-    stmt->body = kind == StmtKind::While ? parse_body(BodyStart::Other) : parse_statement();
+    stmt->body = kind == StmtKind::While ? parse_body() : parse_statement();
 
     return stmt;
 }
 
 Stmt *Parser::parse_do_while() {
     Stmt *stmt = _ast.make<Stmt>(StmtKind::DoWhile, advance().loc);
-    stmt->body = parse_body(BodyStart::Do);
+    stmt->body = parse_body();
     stmt->end_loc = expect("while", "after the do-while body").loc;
     stmt->expr = parse_parenthesized_condition();
     expect_semicolon("after do-while");
@@ -392,7 +396,7 @@ Stmt *Parser::parse_for() {
     }
 
     expect(")", "to close the for clauses");
-    stmt->body = parse_body(BodyStart::Other);
+    stmt->body = parse_body();
     stmt->end_loc = _tokens[_pos - 1].loc;
     pop_scope();
 
@@ -454,6 +458,7 @@ Stmt *Parser::parse_jump() {
 Stmt *Parser::parse_label() {
     Stmt *stmt = _ast.make<Stmt>(StmtKind::Label, peek().loc);
     stmt->rare.edit().label = expect_identifier("a label name");
+    end_signature();
     advance();
     stmt->body = parse_labeled_body();
 
@@ -492,7 +497,7 @@ Stmt *Parser::parse_expression_statement(bool first_clause) {
         stmt->rare.edit().macro_answer = macro;
         push_scope();
         declare_call_names(macro, MacroAnswer::Scope::Body);
-        loop->body = parse_body(BodyStart::Other);
+        loop->body = parse_body();
         loop->end_loc = _tokens[_pos - 1].loc;
         pop_scope();
 

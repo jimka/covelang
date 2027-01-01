@@ -11,14 +11,15 @@ Example:
 ```cove
 import std::posix::netdb;
 
-int first_family(const char *host) {
+bool resolves(const char *host) {
     struct addrinfo *found = nullptr;
+    bool ok = netdb::getaddrinfo(host, nullptr, nullptr, &found) == 0;
 
-    if (netdb::getaddrinfo(host, nullptr, nullptr, &found) != 0) {
-        return -1;
+    if (ok) {
+        netdb::freeaddrinfo(found);
     }
-    defer netdb::freeaddrinfo(found);
-    return found.ai_family;
+
+    return ok;
 }
 ```
 
@@ -72,7 +73,7 @@ netdb::freeaddrinfo(list);    // every node, and the addresses they point to
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:67](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L67)
+[lib/std/posix/netdb.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L68)
 
 ## <a id="struct-addrinfo.ai_flags"></a>`struct addrinfo.ai_flags`
 
@@ -82,7 +83,7 @@ See: POSIX `<netdb.h>`.
 
 In `hints`, the `AI_` flags joined with `|`. See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L69)
+[lib/std/posix/netdb.cove:70](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L70)
 
 ## <a id="struct-addrinfo.ai_family"></a>`struct addrinfo.ai_family`
 
@@ -95,7 +96,7 @@ which `socket` takes as its `domain`.
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L77)
+[lib/std/posix/netdb.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L78)
 
 ## <a id="struct-addrinfo.ai_socktype"></a>`struct addrinfo.ai_socktype`
 
@@ -108,7 +109,7 @@ type to pass to `socket`.
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L85)
+[lib/std/posix/netdb.cove:86](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L86)
 
 ## <a id="struct-addrinfo.ai_protocol"></a>`struct addrinfo.ai_protocol`
 
@@ -121,7 +122,7 @@ to `socket`.
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:93](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L93)
+[lib/std/posix/netdb.cove:94](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L94)
 
 ## <a id="struct-addrinfo.ai_addrlen"></a>`struct addrinfo.ai_addrlen`
 
@@ -131,7 +132,7 @@ See: POSIX `<netdb.h>`.
 
 The length of `ai_addr` in bytes. See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:95](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L95)
+[lib/std/posix/netdb.cove:96](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L96)
 
 ## <a id="struct-addrinfo.ai_addr"></a>`struct addrinfo.ai_addr`
 
@@ -144,7 +145,7 @@ into the list, so it lives until `freeaddrinfo`.
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:103](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L103)
+[lib/std/posix/netdb.cove:104](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L104)
 
 ## <a id="struct-addrinfo.ai_canonname"></a>`struct addrinfo.ai_canonname`
 
@@ -157,7 +158,7 @@ otherwise.
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:111](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L111)
+[lib/std/posix/netdb.cove:112](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L112)
 
 ## <a id="struct-addrinfo.ai_next"></a>`struct addrinfo.ai_next`
 
@@ -167,7 +168,7 @@ See: POSIX `<netdb.h>`.
 
 The next node of the list, or null after the last. See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:113](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L113)
+[lib/std/posix/netdb.cove:114](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L114)
 
 ## <a id="struct-hostent"></a>`struct hostent`
 
@@ -204,7 +205,7 @@ if (host != nullptr) {
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:144](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L144)
+[lib/std/posix/netdb.cove:145](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L145)
 
 ## <a id="struct-hostent.h_name"></a>`struct hostent.h_name`
 
@@ -214,7 +215,7 @@ See: POSIX `<netdb.h>`.
 
 The host's official name. See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:146](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L146)
+[lib/std/posix/netdb.cove:147](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L147)
 
 ## <a id="struct-hostent.h_aliases"></a>`struct hostent.h_aliases`
 
@@ -226,7 +227,7 @@ The other names of the host, as an array of strings that ends with a null pointe
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:153](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L153)
+[lib/std/posix/netdb.cove:154](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L154)
 
 ## <a id="struct-hostent.h_addrtype"></a>`struct hostent.h_addrtype`
 
@@ -236,7 +237,7 @@ See: POSIX `<netdb.h>`.
 
 The family of the addresses, `AF_INET` or `AF_INET6`. See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L155)
+[lib/std/posix/netdb.cove:156](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L156)
 
 ## <a id="struct-hostent.h_length"></a>`struct hostent.h_length`
 
@@ -246,7 +247,7 @@ The family of the addresses, `AF_INET` or `AF_INET6`. See: POSIX `<netdb.h>`.
 
 The length in bytes of each address. See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:157](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L157)
+[lib/std/posix/netdb.cove:158](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L158)
 
 ## <a id="struct-hostent.h_addr_list"></a>`struct hostent.h_addr_list`
 
@@ -259,7 +260,7 @@ of an address in network byte order, such as a `struct in_addr` for `AF_INET`.
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:165](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L165)
+[lib/std/posix/netdb.cove:166](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L166)
 
 ## <a id="struct-netent"></a>`struct netent`
 
@@ -288,7 +289,7 @@ if (entry != nullptr) {    // /etc/networks may be missing, or not list the name
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:188](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L188)
+[lib/std/posix/netdb.cove:189](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L189)
 
 ## <a id="struct-netent.n_name"></a>`struct netent.n_name`
 
@@ -298,7 +299,7 @@ See: POSIX `<netdb.h>`.
 
 The network's official name. See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:190](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L190)
+[lib/std/posix/netdb.cove:191](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L191)
 
 ## <a id="struct-netent.n_aliases"></a>`struct netent.n_aliases`
 
@@ -310,7 +311,7 @@ The other names of the network, as an array of strings that ends with a null poi
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:197](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L197)
+[lib/std/posix/netdb.cove:198](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L198)
 
 ## <a id="struct-netent.n_addrtype"></a>`struct netent.n_addrtype`
 
@@ -320,7 +321,7 @@ See: POSIX `<netdb.h>`.
 
 The address family of the network, such as `AF_INET`. See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:199](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L199)
+[lib/std/posix/netdb.cove:200](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L200)
 
 ## <a id="struct-netent.n_net"></a>`struct netent.n_net`
 
@@ -330,7 +331,7 @@ The address family of the network, such as `AF_INET`. See: POSIX `<netdb.h>`.
 
 The network's number, held in host byte order. See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:201](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L201)
+[lib/std/posix/netdb.cove:202](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L202)
 
 ## <a id="struct-protoent"></a>`struct protoent`
 
@@ -358,7 +359,7 @@ if (entry != nullptr) {             // a small container may have no /etc/protoc
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:223](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L223)
+[lib/std/posix/netdb.cove:224](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L224)
 
 ## <a id="struct-protoent.p_name"></a>`struct protoent.p_name`
 
@@ -368,7 +369,7 @@ See: POSIX `<netdb.h>`.
 
 The protocol's official name, such as `tcp`. See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:225](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L225)
+[lib/std/posix/netdb.cove:226](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L226)
 
 ## <a id="struct-protoent.p_aliases"></a>`struct protoent.p_aliases`
 
@@ -380,7 +381,7 @@ The other names of the protocol, as an array of strings that ends with a null po
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:232](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L232)
+[lib/std/posix/netdb.cove:233](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L233)
 
 ## <a id="struct-protoent.p_proto"></a>`struct protoent.p_proto`
 
@@ -392,7 +393,7 @@ The protocol's number, in host byte order, as `socket` takes it for its `protoco
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:239](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L239)
+[lib/std/posix/netdb.cove:240](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L240)
 
 ## <a id="struct-servent"></a>`struct servent`
 
@@ -423,7 +424,7 @@ if (entry != nullptr) {                                   // a small container m
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:264](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L264)
+[lib/std/posix/netdb.cove:265](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L265)
 
 ## <a id="struct-servent.s_name"></a>`struct servent.s_name`
 
@@ -433,7 +434,7 @@ See: POSIX `<netdb.h>`.
 
 The service's official name, such as `http`. See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:266](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L266)
+[lib/std/posix/netdb.cove:267](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L267)
 
 ## <a id="struct-servent.s_aliases"></a>`struct servent.s_aliases`
 
@@ -445,7 +446,7 @@ The other names of the service, as an array of strings that ends with a null poi
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:273](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L273)
+[lib/std/posix/netdb.cove:274](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L274)
 
 ## <a id="struct-servent.s_port"></a>`struct servent.s_port`
 
@@ -458,7 +459,7 @@ in a `sin_port`.
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:281](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L281)
+[lib/std/posix/netdb.cove:282](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L282)
 
 ## <a id="struct-servent.s_proto"></a>`struct servent.s_proto`
 
@@ -468,7 +469,7 @@ See: POSIX `<netdb.h>`.
 
 The protocol to use with the port, such as `tcp`. See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:283](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L283)
+[lib/std/posix/netdb.cove:284](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L284)
 
 ## <a id="struct-rpcent"></a>`struct rpcent`
 
@@ -497,7 +498,7 @@ if (entry != nullptr) {    // a small container may have no /etc/rpc
 
 See: Linux `getrpcent(3)`.
 
-[lib/std/posix/netdb.cove:306](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L306)
+[lib/std/posix/netdb.cove:307](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L307)
 
 ## <a id="struct-rpcent.r_name"></a>`struct rpcent.r_name`
 
@@ -507,7 +508,7 @@ See: Linux `getrpcent(3)`.
 
 The official name of the RPC program. See: Linux `getrpcent(3)`.
 
-[lib/std/posix/netdb.cove:308](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L308)
+[lib/std/posix/netdb.cove:309](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L309)
 
 ## <a id="struct-rpcent.r_aliases"></a>`struct rpcent.r_aliases`
 
@@ -519,7 +520,7 @@ The other names of the RPC program, as an array of strings that ends with a null
 
 See: Linux `getrpcent(3)`.
 
-[lib/std/posix/netdb.cove:315](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L315)
+[lib/std/posix/netdb.cove:316](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L316)
 
 ## <a id="struct-rpcent.r_number"></a>`struct rpcent.r_number`
 
@@ -529,7 +530,7 @@ See: Linux `getrpcent(3)`.
 
 The RPC program number, such as 100000. See: Linux `getrpcent(3)`.
 
-[lib/std/posix/netdb.cove:317](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L317)
+[lib/std/posix/netdb.cove:318](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L318)
 
 ## <a id="struct-gaicb"></a>`struct gaicb`
 
@@ -561,7 +562,7 @@ what another C library declares.
 
 See: Linux `getaddrinfo_a(3)`.
 
-[lib/std/posix/netdb.cove:343](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L343)
+[lib/std/posix/netdb.cove:344](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L344)
 
 ## <a id="struct-gaicb.ar_name-struct-gaicb.ar_service-struct-gaicb.ar_request-struct-gaicb.ar_result"></a>`struct gaicb.ar_name, struct gaicb.ar_service, struct gaicb.ar_request, struct gaicb.ar_result`
 
@@ -584,7 +585,7 @@ tell what another C library declares.
 
 See: Linux `getaddrinfo_a(3)`.
 
-[lib/std/posix/netdb.cove:361](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L361)
+[lib/std/posix/netdb.cove:362](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L362)
 
 ## <a id="endhostent"></a>`endhostent`
 
@@ -617,7 +618,7 @@ io::printf("localhost is %s\n", listed ? "listed" : "not listed");
 
 See: POSIX `endhostent`.
 
-[lib/std/posix/netdb.cove:388](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L388)
+[lib/std/posix/netdb.cove:389](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L389)
 
 ## <a id="endnetent"></a>`endnetent`
 
@@ -647,7 +648,7 @@ netdb::endnetent();
 
 See: POSIX `endnetent`.
 
-[lib/std/posix/netdb.cove:412](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L412)
+[lib/std/posix/netdb.cove:413](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L413)
 
 ## <a id="endprotoent"></a>`endprotoent`
 
@@ -685,7 +686,7 @@ io::printf("protocol 17 is %s\n", name);
 
 See: POSIX `endprotoent`.
 
-[lib/std/posix/netdb.cove:444](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L444)
+[lib/std/posix/netdb.cove:445](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L445)
 
 ## <a id="endservent"></a>`endservent`
 
@@ -721,7 +722,7 @@ netdb::endservent();    // closes what the walk had opened, such as /etc/service
 
 See: POSIX `endservent`.
 
-[lib/std/posix/netdb.cove:474](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L474)
+[lib/std/posix/netdb.cove:475](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L475)
 
 ## <a id="freeaddrinfo"></a>`freeaddrinfo`
 
@@ -763,7 +764,7 @@ assert(in::ntohl(server.sin_addr.s_addr) == INADDR_LOOPBACK);
 
 See: POSIX `freeaddrinfo`.
 
-[lib/std/posix/netdb.cove:509](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L509)
+[lib/std/posix/netdb.cove:510](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L510)
 
 ## <a id="gai_strerror"></a>`gai_strerror`
 
@@ -804,7 +805,7 @@ io::printf("127.0.0.one: %s\n", why);
 
 See: POSIX `gai_strerror`.
 
-[lib/std/posix/netdb.cove:542](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L542)
+[lib/std/posix/netdb.cove:543](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L543)
 
 ## <a id="getaddrinfo"></a>`getaddrinfo`
 
@@ -851,6 +852,7 @@ assert(failed == 0);
 defer netdb::freeaddrinfo(found);
 
 int fd = -1;
+
 for (struct addrinfo *at = found; at != nullptr && fd == -1; at = at.ai_next) {
     fd = socket::socket(at.ai_family, at.ai_socktype, at.ai_protocol);
 
@@ -866,7 +868,7 @@ unistd::close(fd);
 
 See: POSIX `getaddrinfo`.
 
-[lib/std/posix/netdb.cove:596](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L596)
+[lib/std/posix/netdb.cove:598](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L598)
 
 ## <a id="gethostent"></a>`gethostent`
 
@@ -910,7 +912,7 @@ netdb::endhostent();
 
 See: POSIX `gethostent`.
 
-[lib/std/posix/netdb.cove:633](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L633)
+[lib/std/posix/netdb.cove:635](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L635)
 
 ## <a id="getnameinfo"></a>`getnameinfo`
 
@@ -958,15 +960,17 @@ client.sin_addr.s_addr = in::htonl(INADDR_LOOPBACK);
 
 char host[NI_MAXHOST];
 char port[NI_MAXSERV];
+
 int failed = netdb::getnameinfo((struct sockaddr *)&client, sizeof(client), host, sizeof(host), port, sizeof(port),
     NI_NUMERICHOST | NI_NUMERICSERV);    // for a log: the numbers, without a lookup
+
 assert(failed == 0);
 assert(string::strcmp(host, "127.0.0.1") == 0 && string::strcmp(port, "50123") == 0);
 ```
 
 See: POSIX `getnameinfo`.
 
-[lib/std/posix/netdb.cove:681](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L681)
+[lib/std/posix/netdb.cove:685](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L685)
 
 ## <a id="getnetbyaddr"></a>`getnetbyaddr`
 
@@ -1006,7 +1010,7 @@ io::printf("169.254.0.0 is %s\n", entry != nullptr ? entry.n_name : "not named")
 
 See: POSIX `getnetbyaddr`.
 
-[lib/std/posix/netdb.cove:713](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L713)
+[lib/std/posix/netdb.cove:717](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L717)
 
 ## <a id="getnetbyname"></a>`getnetbyname`
 
@@ -1046,7 +1050,7 @@ if (entry != nullptr) {
 
 See: POSIX `getnetbyname`.
 
-[lib/std/posix/netdb.cove:745](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L745)
+[lib/std/posix/netdb.cove:749](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L749)
 
 ## <a id="getnetent"></a>`getnetent`
 
@@ -1087,7 +1091,7 @@ netdb::endnetent();
 
 See: POSIX `getnetent`.
 
-[lib/std/posix/netdb.cove:779](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L779)
+[lib/std/posix/netdb.cove:783](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L783)
 
 ## <a id="getprotobyname"></a>`getprotobyname`
 
@@ -1130,7 +1134,7 @@ unistd::close(fd);
 
 See: POSIX `getprotobyname`.
 
-[lib/std/posix/netdb.cove:814](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L814)
+[lib/std/posix/netdb.cove:818](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L818)
 
 ## <a id="getprotobynumber"></a>`getprotobynumber`
 
@@ -1173,7 +1177,7 @@ if (entry != nullptr) {
 
 See: POSIX `getprotobynumber`.
 
-[lib/std/posix/netdb.cove:849](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L849)
+[lib/std/posix/netdb.cove:853](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L853)
 
 ## <a id="getprotoent"></a>`getprotoent`
 
@@ -1211,7 +1215,7 @@ io::printf("%d protocols\n", count);    // 0 also when there is no database
 
 See: POSIX `getprotoent`.
 
-[lib/std/posix/netdb.cove:880](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L880)
+[lib/std/posix/netdb.cove:884](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L884)
 
 ## <a id="getservbyname"></a>`getservbyname`
 
@@ -1254,7 +1258,7 @@ assert(in::ntohs((uint16_t)https) == 443);
 
 See: POSIX `getservbyname`.
 
-[lib/std/posix/netdb.cove:915](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L915)
+[lib/std/posix/netdb.cove:919](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L919)
 
 ## <a id="getservbyport"></a>`getservbyport`
 
@@ -1299,7 +1303,7 @@ if (entry != nullptr) {
 
 See: POSIX `getservbyport`.
 
-[lib/std/posix/netdb.cove:952](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L952)
+[lib/std/posix/netdb.cove:956](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L956)
 
 ## <a id="getservent"></a>`getservent`
 
@@ -1342,7 +1346,7 @@ io::printf("%d services below port 1024, %d above\n", reserved, others);
 
 See: POSIX `getservent`.
 
-[lib/std/posix/netdb.cove:988](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L988)
+[lib/std/posix/netdb.cove:992](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L992)
 
 ## <a id="sethostent"></a>`sethostent`
 
@@ -1367,12 +1371,14 @@ import std::libc::assert;
 import std::posix::netdb;
 
 int hosts = 0;
+
 while (netdb::gethostent() != nullptr) {
     hosts++;
 }
 
 netdb::sethostent(0);    // back to the first entry, for a second pass
 int again = 0;
+
 while (netdb::gethostent() != nullptr) {
     again++;
 }
@@ -1383,7 +1389,7 @@ assert(again == hosts);
 
 See: POSIX `sethostent`.
 
-[lib/std/posix/netdb.cove:1022](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1022)
+[lib/std/posix/netdb.cove:1028](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1028)
 
 ## <a id="setnetent"></a>`setnetent`
 
@@ -1420,7 +1426,7 @@ netdb::endnetent();
 
 See: POSIX `setnetent`.
 
-[lib/std/posix/netdb.cove:1052](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1052)
+[lib/std/posix/netdb.cove:1058](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1058)
 
 ## <a id="setprotoent"></a>`setprotoent`
 
@@ -1447,12 +1453,14 @@ import std::libc::string;
 import std::posix::netdb;
 
 size_t widest = 0;
+
 for (struct protoent *entry = netdb::getprotoent(); entry != nullptr; entry = netdb::getprotoent()) {
     size_t width = string::strlen(entry.p_name);
     widest = width > widest ? width : widest;
 }
 
 netdb::setprotoent(0);    // the second pass prints, now that the width is known
+
 for (struct protoent *entry = netdb::getprotoent(); entry != nullptr; entry = netdb::getprotoent()) {
     io::printf("%-*s %3d\n", (int)widest, entry.p_name, entry.p_proto);
 }
@@ -1462,7 +1470,7 @@ netdb::endprotoent();
 
 See: POSIX `setprotoent`.
 
-[lib/std/posix/netdb.cove:1087](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1087)
+[lib/std/posix/netdb.cove:1095](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1095)
 
 ## <a id="setservent"></a>`setservent`
 
@@ -1489,6 +1497,7 @@ import std::libc::stdlib;
 import std::posix::netdb;
 
 size_t count = 0;
+
 while (netdb::getservent() != nullptr) {
     count++;
 }
@@ -1498,6 +1507,7 @@ assert(ports != nullptr);
 
 netdb::setservent(0);    // the first pass counted, the second fills the array
 size_t filled = 0;
+
 for (struct servent *entry = netdb::getservent(); entry != nullptr && filled < count; entry = netdb::getservent()) {
     ports[filled++] = entry.s_port;
 }
@@ -1509,7 +1519,7 @@ stdlib::free(ports);
 
 See: POSIX `setservent`.
 
-[lib/std/posix/netdb.cove:1127](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1127)
+[lib/std/posix/netdb.cove:1137](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1137)
 
 ## <a id="endnetgrent"></a>`endnetgrent`
 
@@ -1541,7 +1551,7 @@ netdb::endnetgrent();    // the other members are not wanted
 
 See: Linux `setnetgrent(3)`.
 
-[lib/std/posix/netdb.cove:1153](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1153)
+[lib/std/posix/netdb.cove:1163](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1163)
 
 ## <a id="endrpcent"></a>`endrpcent`
 
@@ -1570,7 +1580,7 @@ netdb::endrpcent();    // and closes it after the last one
 
 See: Linux `getrpcent(3)`.
 
-[lib/std/posix/netdb.cove:1176](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1176)
+[lib/std/posix/netdb.cove:1186](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1186)
 
 ## <a id="gethostbyaddr"></a>`gethostbyaddr`
 
@@ -1617,7 +1627,7 @@ if (entry != nullptr) {
 
 See: Linux `gethostbyaddr(3)`.
 
-[lib/std/posix/netdb.cove:1215](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1215)
+[lib/std/posix/netdb.cove:1225](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1225)
 
 ## <a id="gethostbyaddr_r"></a>`gethostbyaddr_r`
 
@@ -1674,7 +1684,7 @@ if (failed == 0 && found != nullptr) {
 
 See: Linux `gethostbyname(3)`.
 
-[lib/std/posix/netdb.cove:1264](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1264)
+[lib/std/posix/netdb.cove:1274](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1274)
 
 ## <a id="gethostbyname"></a>`gethostbyname`
 
@@ -1718,7 +1728,7 @@ assert(in::ntohl(address.s_addr) == INADDR_LOOPBACK);
 
 See: Linux `gethostbyname(3)`.
 
-[lib/std/posix/netdb.cove:1300](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1300)
+[lib/std/posix/netdb.cove:1310](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1310)
 
 ## <a id="gethostbyname2"></a>`gethostbyname2`
 
@@ -1763,7 +1773,7 @@ assert(IN6_IS_ADDR_LOOPBACK(&address));
 
 See: Linux `gethostbyname(3)`.
 
-[lib/std/posix/netdb.cove:1337](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1337)
+[lib/std/posix/netdb.cove:1347](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1347)
 
 ## <a id="gethostbyname2_r"></a>`gethostbyname2_r`
 
@@ -1825,7 +1835,7 @@ stdlib::free(room);    // the entry's strings and addresses go with it
 
 See: Linux `gethostbyname(3)`.
 
-[lib/std/posix/netdb.cove:1391](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1391)
+[lib/std/posix/netdb.cove:1401](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1401)
 
 ## <a id="gethostbyname_r"></a>`gethostbyname_r`
 
@@ -1882,7 +1892,7 @@ assert(string::strcmp(backup.h_name, "192.0.2.2") == 0);
 
 See: Linux `gethostbyname(3)`.
 
-[lib/std/posix/netdb.cove:1440](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1440)
+[lib/std/posix/netdb.cove:1450](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1450)
 
 ## <a id="gethostent_r"></a>`gethostent_r`
 
@@ -1935,7 +1945,7 @@ assert(failed == ENOENT && found == nullptr);    // the end of the database, not
 
 See: Linux `gethostbyname(3)`.
 
-[lib/std/posix/netdb.cove:1485](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1485)
+[lib/std/posix/netdb.cove:1495](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1495)
 
 ## <a id="getnetbyaddr_r"></a>`getnetbyaddr_r`
 
@@ -1989,7 +1999,7 @@ if (failed == 0 && found != nullptr) {
 
 See: Linux `getnetent_r(3)`.
 
-[lib/std/posix/netdb.cove:1531](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1531)
+[lib/std/posix/netdb.cove:1541](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1541)
 
 ## <a id="getnetbyname_r"></a>`getnetbyname_r`
 
@@ -2042,7 +2052,7 @@ if (failed == ERANGE) {
 
 See: Linux `getnetent_r(3)`.
 
-[lib/std/posix/netdb.cove:1576](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1576)
+[lib/std/posix/netdb.cove:1586](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1586)
 
 ## <a id="getnetent_r"></a>`getnetent_r`
 
@@ -2093,7 +2103,7 @@ assert(!named || entry.n_name[0] == 'l');
 
 See: Linux `getnetent_r(3)`.
 
-[lib/std/posix/netdb.cove:1619](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1619)
+[lib/std/posix/netdb.cove:1629](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1629)
 
 ## <a id="getnetgrent"></a>`getnetgrent`
 
@@ -2141,7 +2151,7 @@ netdb::endnetgrent();
 
 See: Linux `setnetgrent(3)`.
 
-[lib/std/posix/netdb.cove:1659](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1659)
+[lib/std/posix/netdb.cove:1669](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1669)
 
 ## <a id="getnetgrent_r"></a>`getnetgrent_r`
 
@@ -2191,7 +2201,7 @@ netdb::endnetgrent();
 
 See: Linux `setnetgrent(3)`.
 
-[lib/std/posix/netdb.cove:1701](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1701)
+[lib/std/posix/netdb.cove:1711](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1711)
 
 ## <a id="getprotobyname_r"></a>`getprotobyname_r`
 
@@ -2238,7 +2248,7 @@ assert(found == nullptr);    // no entry matches: the null pointer tells, as the
 
 See: Linux `getprotoent_r(3)`.
 
-[lib/std/posix/netdb.cove:1740](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1740)
+[lib/std/posix/netdb.cove:1750](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1750)
 
 ## <a id="getprotobynumber_r"></a>`getprotobynumber_r`
 
@@ -2293,7 +2303,7 @@ if (is_outer != nullptr && is_inner != nullptr) {
 
 See: Linux `getprotoent_r(3)`.
 
-[lib/std/posix/netdb.cove:1787](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1787)
+[lib/std/posix/netdb.cove:1797](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1797)
 
 ## <a id="getprotoent_r"></a>`getprotoent_r`
 
@@ -2346,7 +2356,7 @@ assert(failed == ENOENT);    // every entry was read
 
 See: Linux `getprotoent_r(3)`.
 
-[lib/std/posix/netdb.cove:1832](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1832)
+[lib/std/posix/netdb.cove:1842](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1842)
 
 ## <a id="getrpcbyname"></a>`getrpcbyname`
 
@@ -2388,7 +2398,7 @@ if (entry != nullptr) {
 
 See: Linux `getrpcent(3)`.
 
-[lib/std/posix/netdb.cove:1866](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1866)
+[lib/std/posix/netdb.cove:1876](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1876)
 
 ## <a id="getrpcbyname_r"></a>`getrpcbyname_r`
 
@@ -2441,7 +2451,7 @@ assert(has_mounts == nullptr || mounts.r_number == 100'005);
 
 See: Linux `getrpcent_r(3)`.
 
-[lib/std/posix/netdb.cove:1911](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1911)
+[lib/std/posix/netdb.cove:1921](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1921)
 
 ## <a id="getrpcbynumber"></a>`getrpcbynumber`
 
@@ -2480,7 +2490,7 @@ io::printf("program %d is %s\n", number, entry != nullptr ? entry.r_name : "unkn
 
 See: Linux `getrpcent(3)`.
 
-[lib/std/posix/netdb.cove:1942](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1942)
+[lib/std/posix/netdb.cove:1952](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1952)
 
 ## <a id="getrpcbynumber_r"></a>`getrpcbynumber_r`
 
@@ -2531,7 +2541,7 @@ if (failed == ERANGE) {
 
 See: Linux `getrpcent_r(3)`.
 
-[lib/std/posix/netdb.cove:1985](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1985)
+[lib/std/posix/netdb.cove:1995](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1995)
 
 ## <a id="getrpcent"></a>`getrpcent`
 
@@ -2567,7 +2577,7 @@ netdb::endrpcent();
 
 See: Linux `getrpcent(3)`.
 
-[lib/std/posix/netdb.cove:2014](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2014)
+[lib/std/posix/netdb.cove:2024](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2024)
 
 ## <a id="getrpcent_r"></a>`getrpcent_r`
 
@@ -2619,7 +2629,7 @@ io::printf("%d RPC programs\n", count);
 
 See: Linux `getrpcent_r(3)`.
 
-[lib/std/posix/netdb.cove:2058](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2058)
+[lib/std/posix/netdb.cove:2068](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2068)
 
 ## <a id="getservbyname_r"></a>`getservbyname_r`
 
@@ -2677,7 +2687,7 @@ stdlib::free(room);    // only now: the entry's strings are in it
 
 See: Linux `getservent_r(3)`.
 
-[lib/std/posix/netdb.cove:2108](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2108)
+[lib/std/posix/netdb.cove:2118](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2118)
 
 ## <a id="getservbyport_r"></a>`getservbyport_r`
 
@@ -2729,7 +2739,7 @@ if (found != nullptr) {
 
 See: Linux `getservent_r(3)`.
 
-[lib/std/posix/netdb.cove:2152](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2152)
+[lib/std/posix/netdb.cove:2162](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2162)
 
 ## <a id="getservent_r"></a>`getservent_r`
 
@@ -2782,7 +2792,7 @@ io::printf("%d TCP services\n", count);
 
 See: Linux `getservent_r(3)`.
 
-[lib/std/posix/netdb.cove:2197](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2197)
+[lib/std/posix/netdb.cove:2207](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2207)
 
 ## <a id="herror"></a>`herror`
 
@@ -2815,7 +2825,7 @@ netdb::herror("127.0.0.1");    // perror would look at errno, which the lookup d
 
 See: Linux `herror(3)`.
 
-[lib/std/posix/netdb.cove:2223](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2223)
+[lib/std/posix/netdb.cove:2233](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2233)
 
 ## <a id="hstrerror"></a>`hstrerror`
 
@@ -2853,7 +2863,7 @@ io::printf("printer.example: %s\n", why);    // goes where the program likes; he
 
 See: Linux `herror(3)`.
 
-[lib/std/posix/netdb.cove:2253](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2253)
+[lib/std/posix/netdb.cove:2263](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2263)
 
 ## <a id="innetgr"></a>`innetgr`
 
@@ -2891,7 +2901,7 @@ io::puts(trusted == 1 ? "build7 may mount the disk" : "build7 is refused");
 
 See: Linux `setnetgrent(3)`.
 
-[lib/std/posix/netdb.cove:2283](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2283)
+[lib/std/posix/netdb.cove:2293](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2293)
 
 ## <a id="iruserok"></a>`iruserok`
 
@@ -2936,7 +2946,7 @@ if (netdb::iruserok(client, 0, "ada", "backup") == 0) {
 
 See: Linux `rcmd(3)`.
 
-[lib/std/posix/netdb.cove:2320](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2320)
+[lib/std/posix/netdb.cove:2330](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2330)
 
 ## <a id="iruserok_af"></a>`iruserok_af`
 
@@ -2983,7 +2993,7 @@ io::puts(allowed == 0 ? "allowed" : "refused");
 
 See: Linux `rcmd(3)`.
 
-[lib/std/posix/netdb.cove:2359](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2359)
+[lib/std/posix/netdb.cove:2369](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2369)
 
 ## <a id="rcmd"></a>`rcmd`
 
@@ -3035,7 +3045,7 @@ if (fd != -1) {
 
 See: Linux `rcmd(3)`.
 
-[lib/std/posix/netdb.cove:2403](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2403)
+[lib/std/posix/netdb.cove:2413](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2413)
 
 ## <a id="rcmd_af"></a>`rcmd_af`
 
@@ -3089,7 +3099,7 @@ if (fd != -1) {
 
 See: Linux `rcmd(3)`.
 
-[lib/std/posix/netdb.cove:2449](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2449)
+[lib/std/posix/netdb.cove:2459](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2459)
 
 ## <a id="rexec"></a>`rexec`
 
@@ -3141,7 +3151,7 @@ if (fd != -1) {
 
 See: Linux `rexec(3)`.
 
-[lib/std/posix/netdb.cove:2493](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2493)
+[lib/std/posix/netdb.cove:2503](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2503)
 
 ## <a id="rexec_af"></a>`rexec_af`
 
@@ -3196,7 +3206,7 @@ if (fd != -1) {
 
 See: Linux `rexec(3)`.
 
-[lib/std/posix/netdb.cove:2540](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2540)
+[lib/std/posix/netdb.cove:2550](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2550)
 
 ## <a id="rresvport"></a>`rresvport`
 
@@ -3240,7 +3250,7 @@ if (fd == -1) {
 
 See: Linux `rcmd(3)`.
 
-[lib/std/posix/netdb.cove:2576](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2576)
+[lib/std/posix/netdb.cove:2586](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2586)
 
 ## <a id="rresvport_af"></a>`rresvport_af`
 
@@ -3285,7 +3295,7 @@ if (fd == -1) {
 
 See: Linux `rcmd(3)`.
 
-[lib/std/posix/netdb.cove:2613](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2613)
+[lib/std/posix/netdb.cove:2623](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2623)
 
 ## <a id="ruserok"></a>`ruserok`
 
@@ -3323,7 +3333,7 @@ io::puts(allowed == 0 ? "ada at build7 may act as backup" : "ada at build7 is re
 
 See: Linux `rcmd(3)`.
 
-[lib/std/posix/netdb.cove:2643](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2643)
+[lib/std/posix/netdb.cove:2653](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2653)
 
 ## <a id="ruserok_af"></a>`ruserok_af`
 
@@ -3363,7 +3373,7 @@ io::puts(allowed == 0 ? "ada at build7 may act as root" : "ada at build7 is refu
 
 See: Linux `rcmd(3)`.
 
-[lib/std/posix/netdb.cove:2675](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2675)
+[lib/std/posix/netdb.cove:2685](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2685)
 
 ## <a id="setnetgrent"></a>`setnetgrent`
 
@@ -3412,7 +3422,7 @@ netdb::endnetgrent();
 
 See: Linux `setnetgrent(3)`.
 
-[lib/std/posix/netdb.cove:2716](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2716)
+[lib/std/posix/netdb.cove:2726](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2726)
 
 ## <a id="setrpcent"></a>`setrpcent`
 
@@ -3451,7 +3461,7 @@ netdb::endrpcent();
 
 See: Linux `getrpcent(3)`.
 
-[lib/std/posix/netdb.cove:2748](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2748)
+[lib/std/posix/netdb.cove:2758](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2758)
 
 ## <a id="gai_cancel"></a>`gai_cancel`
 
@@ -3491,7 +3501,8 @@ int failed = netdb::getaddrinfo_a(GAI_NOWAIT, list, 1, nullptr);
 assert(failed == 0);
 
 int stopped = netdb::gai_cancel(&request);    // the user gave up
-if (stopped != EAI_CANCELED) {                // too late: the lookup runs, or is done
+
+if (stopped != EAI_CANCELED) {    // too late: the lookup runs, or is done
     while (netdb::gai_error(&request) == EAI_INPROGRESS) {
         netdb::gai_suspend(waited, 1, nullptr);    // request must live until it is done
     }
@@ -3506,7 +3517,7 @@ tell what another C library declares.
 
 See: Linux `getaddrinfo_a(3)`.
 
-[lib/std/posix/netdb.cove:2795](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2795)
+[lib/std/posix/netdb.cove:2806](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2806)
 
 ## <a id="gai_error"></a>`gai_error`
 
@@ -3551,7 +3562,7 @@ tell what another C library declares.
 
 See: Linux `getaddrinfo_a(3)`.
 
-[lib/std/posix/netdb.cove:2832](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2832)
+[lib/std/posix/netdb.cove:2843](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2843)
 
 ## <a id="gai_suspend"></a>`gai_suspend`
 
@@ -3605,7 +3616,7 @@ tell what another C library declares.
 
 See: Linux `getaddrinfo_a(3)`.
 
-[lib/std/posix/netdb.cove:2878](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2878)
+[lib/std/posix/netdb.cove:2889](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2889)
 
 ## <a id="getaddrinfo_a"></a>`getaddrinfo_a`
 
@@ -3660,7 +3671,7 @@ tell what another C library declares.
 
 See: Linux `getaddrinfo_a(3)`.
 
-[lib/std/posix/netdb.cove:2925](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2925)
+[lib/std/posix/netdb.cove:2936](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2936)
 
 ## <a id="h_errno"></a>`h_errno`
 
@@ -3687,7 +3698,7 @@ io::printf("::1: %s\n", netdb::hstrerror(netdb::h_errno));      // not strerror,
 
 See: Linux `gethostbyname(3)`.
 
-[lib/std/posix/netdb.cove:2946](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2946)
+[lib/std/posix/netdb.cove:2957](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2957)
 
 ## <a id="h_addr"></a>`h_addr`
 
@@ -3700,7 +3711,7 @@ addresses.
 
 See: Linux `gethostbyname(3)`.
 
-[lib/std/posix/netdb.cove:2954](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2954)
+[lib/std/posix/netdb.cove:2965](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2965)
 
 ## <a id="AI_PASSIVE-AI_CANONNAME-AI_NUMERICHOST-AI_NUMERICSERV-AI_V4MAPPED-AI_ALL-AI_ADDRCONFIG"></a>`AI_PASSIVE, AI_CANONNAME, AI_NUMERICHOST, AI_NUMERICSERV, AI_V4MAPPED, AI_ALL, AI_ADDRCONFIG`
 
@@ -3729,7 +3740,7 @@ only when one has an IPv6 address; loopback addresses do not count.
 
 See: POSIX `getaddrinfo`.
 
-[lib/std/posix/netdb.cove:2978](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2978)
+[lib/std/posix/netdb.cove:2989](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2989)
 
 ## <a id="NI_NOFQDN-NI_NUMERICHOST-NI_NAMEREQD-NI_NUMERICSERV-NI_DGRAM"></a>`NI_NOFQDN, NI_NUMERICHOST, NI_NAMEREQD, NI_NUMERICSERV, NI_DGRAM`
 
@@ -3752,7 +3763,7 @@ protocol.
 
 See: POSIX `getnameinfo`.
 
-[lib/std/posix/netdb.cove:2996](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2996)
+[lib/std/posix/netdb.cove:3007](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3007)
 
 ## <a id="EAI_AGAIN-EAI_BADFLAGS-EAI_FAIL-EAI_FAMILY-EAI_MEMORY-EAI_NONAME-EAI_SERVICE-EAI_SOCKTYPE-EAI_SYSTEM-EAI_OVERFLOW"></a>`EAI_AGAIN, EAI_BADFLAGS, EAI_FAIL, EAI_FAMILY, EAI_MEMORY, EAI_NONAME, EAI_SERVICE, EAI_SOCKTYPE, EAI_SYSTEM, EAI_OVERFLOW`
 
@@ -3786,7 +3797,7 @@ The codes that `getaddrinfo` and `getnameinfo` return on failure, which `gai_str
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:3024](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3024)
+[lib/std/posix/netdb.cove:3035](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3035)
 
 ## <a id="HOST_NOT_FOUND-NO_ADDRESS-NO_DATA-NO_RECOVERY-TRY_AGAIN-NETDB_INTERNAL-NETDB_SUCCESS"></a>`HOST_NOT_FOUND, NO_ADDRESS, NO_DATA, NO_RECOVERY, TRY_AGAIN, NETDB_INTERNAL, NETDB_SUCCESS`
 
@@ -3814,7 +3825,7 @@ The codes of `h_errno`, which `gethostbyname`, `gethostbyaddr` and their kin set
 
 See: Linux `gethostbyname(3)`.
 
-[lib/std/posix/netdb.cove:3048](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3048)
+[lib/std/posix/netdb.cove:3059](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3059)
 
 ## <a id="NI_MAXHOST-NI_MAXSERV"></a>`NI_MAXHOST, NI_MAXSERV`
 
@@ -3830,7 +3841,7 @@ Sizes of `getnameinfo`'s buffers that glibc deems enough.
 
 See: Linux `getnameinfo(3)`.
 
-[lib/std/posix/netdb.cove:3059](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3059)
+[lib/std/posix/netdb.cove:3070](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3070)
 
 ## <a id="AI_IDN-AI_CANONIDN-AI_IDN_ALLOW_UNASSIGNED-AI_IDN_USE_STD3_ASCII_RULES"></a>`AI_IDN, AI_CANONIDN, AI_IDN_ALLOW_UNASSIGNED, AI_IDN_USE_STD3_ASCII_RULES`
 
@@ -3853,7 +3864,7 @@ tell what another C library declares.
 
 See: Linux `getaddrinfo(3)`.
 
-[lib/std/posix/netdb.cove:3077](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3077)
+[lib/std/posix/netdb.cove:3088](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3088)
 
 ## <a id="NI_IDN-NI_IDN_ALLOW_UNASSIGNED-NI_IDN_USE_STD3_ASCII_RULES"></a>`NI_IDN, NI_IDN_ALLOW_UNASSIGNED, NI_IDN_USE_STD3_ASCII_RULES`
 
@@ -3874,7 +3885,7 @@ tell what another C library declares.
 
 See: Linux `getnameinfo(3)`.
 
-[lib/std/posix/netdb.cove:3093](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3093)
+[lib/std/posix/netdb.cove:3104](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3104)
 
 ## <a id="EAI_ADDRFAMILY-EAI_NODATA-EAI_INPROGRESS-EAI_CANCELED-EAI_NOTCANCELED-EAI_ALLDONE-EAI_INTR-EAI_IDN_ENCODE"></a>`EAI_ADDRFAMILY, EAI_NODATA, EAI_INPROGRESS, EAI_CANCELED, EAI_NOTCANCELED, EAI_ALLDONE, EAI_INTR, EAI_IDN_ENCODE`
 
@@ -3908,7 +3919,7 @@ tell what another C library declares.
 
 See: Linux `getaddrinfo(3)`.
 
-[lib/std/posix/netdb.cove:3121](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3121)
+[lib/std/posix/netdb.cove:3132](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3132)
 
 ## <a id="GAI_WAIT-GAI_NOWAIT"></a>`GAI_WAIT, GAI_NOWAIT`
 
@@ -3927,7 +3938,7 @@ tell what another C library declares.
 
 See: Linux `getaddrinfo_a(3)`.
 
-[lib/std/posix/netdb.cove:3136](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3136)
+[lib/std/posix/netdb.cove:3147](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3147)
 
 ## <a id="SCOPE_DELIMITER"></a>`SCOPE_DELIMITER`
 
@@ -3943,4 +3954,4 @@ what another C library declares.
 
 See: glibc's `netdb.h`.
 
-[lib/std/posix/netdb.cove:3147](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3147)
+[lib/std/posix/netdb.cove:3158](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3158)

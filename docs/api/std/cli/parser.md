@@ -362,10 +362,12 @@ import std::libc::assert;
 
 int width = 80;
 Str file = "-";
+
 Item items[] = {
     Item::option("-w --width", &width, .value = "N", .help = "the longest line (default: 80)"),
     Item::positional("file", &file, "the text to wrap", .required = false),
 };
+
 Parser wrap = { .name = "wrap", .about = "Wraps text.", .items = items };
 char *argv[] = { (char[]){ "wrap" }, (char[]){ "--width=72" }, (char[]){ "a.txt" }, nullptr };
 
@@ -376,11 +378,11 @@ assert(width == 72 && file == "a.txt");
 
 Impls: [`impl Item`](#impl-Item).
 
-[lib/std/cli/parser.cove:274](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L274)
+[lib/std/cli/parser.cove:276](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L276)
 
 ## <a id="impl-Item"></a>`impl Item`
 
-[lib/std/cli/parser.cove:289](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L289)
+[lib/std/cli/parser.cove:291](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L291)
 
 ### <a id="Item.command"></a>`Item::command`
 
@@ -410,11 +412,13 @@ import std::cli::parser { Item, Parser };
 import std::libc::assert;
 
 bool force = false;
+
 Item items[] = {
     Item::command("add", "add a note"),
     Item::command("remove", "remove a note"),
     Item::flag("--force", &force, "do not ask", .commands = "remove"),
 };
+
 Parser notes = { .name = "notes", .about = "Keeps notes.", .items = items };
 char *argv[] = { (char[]){ "notes" }, (char[]){ "remove" }, (char[]){ "--force" }, nullptr };
 
@@ -423,7 +427,7 @@ assert(run && status == 0);
 assert(notes.command == "remove" && force);
 ```
 
-[lib/std/cli/parser.cove:323](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L323)
+[lib/std/cli/parser.cove:327](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L327)
 
 ### <a id="Item.flag"></a>`Item::flag`
 
@@ -464,7 +468,7 @@ assert(run && status == 0);
 assert(quiet && !all);
 ```
 
-[lib/std/cli/parser.cove:358](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L358)
+[lib/std/cli/parser.cove:362](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L362)
 
 ### <a id="Item.option"></a>`Item::option`
 
@@ -507,10 +511,12 @@ import std::libc::assert;
 
 int level = 6;
 Str format = "gzip";
+
 Item items[] = {
     Item::option("-l --level", &level, "N", "how hard to try, 1 to 9"),
     Item::option("--format", &format, .help = "what to write", .choices = "gzip zlib raw"),
 };
+
 Parser pack = { .name = "pack", .about = "Compresses a file.", .items = items };
 char *argv[] = { (char[]){ "pack" }, (char[]){ "-l" }, (char[]){ "9" }, (char[]){ "--format=raw" }, nullptr };
 
@@ -519,7 +525,7 @@ assert(run && status == 0);
 assert(level == 9 && format == "raw");
 ```
 
-[lib/std/cli/parser.cove:406](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L406)
+[lib/std/cli/parser.cove:412](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L412)
 
 ### <a id="Item.repeated"></a>`Item::repeated`
 
@@ -571,7 +577,7 @@ assert(run && status == 0);
 assert(defines.len() == 2 && defines[1] == "B");
 ```
 
-[lib/std/cli/parser.cove:453](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L453)
+[lib/std/cli/parser.cove:459](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L459)
 
 ### <a id="Item.positional"></a>`Item::positional`
 
@@ -621,7 +627,7 @@ assert(run && status == 0);
 assert(from == "a.txt" && to == ".");
 ```
 
-[lib/std/cli/parser.cove:498](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L498)
+[lib/std/cli/parser.cove:504](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L504)
 
 ### <a id="Item.positionals"></a>`Item::positionals`
 
@@ -673,7 +679,7 @@ assert(run && status == 0);
 assert(numbers.len() == 2 && numbers[0] + numbers[1] == 3.5);
 ```
 
-[lib/std/cli/parser.cove:544](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L544)
+[lib/std/cli/parser.cove:550](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L550)
 
 ### <a id="Item.rest"></a>`Item::rest`
 
@@ -717,7 +723,7 @@ assert(run && status == 0);
 assert(program.len == 2 && !verbose);    // this -v is make's
 ```
 
-[lib/std/cli/parser.cove:585](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L585)
+[lib/std/cli/parser.cove:591](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L591)
 
 ## <a id="Parser"></a>`Parser`
 
@@ -737,10 +743,12 @@ import std::libc::assert;
 
 int count = 1;
 bool loud = false;
+
 Item items[] = {
     Item::option("-n --count", &count, .value = "N", .help = "how many lines to print"),
     Item::flag("--loud", &loud, .help = "print in capitals"),
 };
+
 Parser yes = { .name = "yes", .about = "Prints a line many times.", .items = items };
 char *argv[] = { (char[]){ "yes" }, (char[]){ "-n" }, (char[]){ "3" }, nullptr };    // as main gets them
 
@@ -758,7 +766,7 @@ Fields:
 
 Impls: [`impl Parser`](#impl-Parser).
 
-[lib/std/cli/parser.cove:700](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L700)
+[lib/std/cli/parser.cove:708](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L708)
 
 ### <a id="Parser.name"></a>`Parser.name`
 
@@ -768,7 +776,7 @@ Str name
 
 the program's name, for the usage line and the messages
 
-[lib/std/cli/parser.cove:701](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L701)
+[lib/std/cli/parser.cove:709](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L709)
 
 ### <a id="Parser.about"></a>`Parser.about`
 
@@ -778,7 +786,7 @@ Str about
 
 what the program does, for the help text; empty for nothing
 
-[lib/std/cli/parser.cove:702](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L702)
+[lib/std/cli/parser.cove:710](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L710)
 
 ### <a id="Parser.items"></a>`Parser.items`
 
@@ -788,7 +796,7 @@ Slice<Item> items
 
 the declarations; [`parse`](#Parser.parse) notes in them which were given
 
-[lib/std/cli/parser.cove:703](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L703)
+[lib/std/cli/parser.cove:711](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L711)
 
 ### <a id="Parser.command"></a>`Parser.command`
 
@@ -798,11 +806,11 @@ Str command
 
 set by [`parse`](#Parser.parse): the chosen command's name, empty when there is none
 
-[lib/std/cli/parser.cove:704](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L704)
+[lib/std/cli/parser.cove:712](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L712)
 
 ## <a id="impl-Parser"></a>`impl Parser`
 
-[lib/std/cli/parser.cove:1399](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L1399)
+[lib/std/cli/parser.cove:1407](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L1407)
 
 ### <a id="Parser.parse"></a>`Parser::parse`
 
@@ -851,4 +859,4 @@ status, run = build.parse(3, bad);    // build: '-j' cannot take 'x': invalid nu
 assert(!run && status == 2 && jobs == 4);
 ```
 
-[lib/std/cli/parser.cove:1439](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L1439)
+[lib/std/cli/parser.cove:1447](https://github.com/jimka/covelang/blob/main/lib/std/cli/parser.cove#L1447)

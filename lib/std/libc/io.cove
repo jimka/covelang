@@ -1545,8 +1545,7 @@ export c "stdio.h";
  *
  * flockfile(in);
  *
- * while (getc_unlocked(in) != EOF) {
- * }
+ * while (getc_unlocked(in) != EOF) {}
  *
  * int ended = feof_unlocked(in);
  * clearerr_unlocked(in);    // under the same lock, so no other thread sees the indicator set

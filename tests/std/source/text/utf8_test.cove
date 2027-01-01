@@ -26,7 +26,13 @@ enum : size_t {
 };
 
 [[test]] void decode() {
-    struct Row { const char *label; Str bytes; uint32_t code; size_t size; }
+    struct Row {
+        const char *label;
+        Str bytes;
+        uint32_t code;
+        size_t size;
+    }
+
     const Row rows[] = {
         { "a", "A", 0x41, 1 },
         { "overlong", "\xC0\xAF", 0xFFFD, 1 },
@@ -52,7 +58,14 @@ enum : size_t {
 }
 
 [[test]] void validate() {
-    struct Row { const char *label; Str bytes; bool ok; size_t len; size_t count; }
+    struct Row {
+        const char *label;
+        Str bytes;
+        bool ok;
+        size_t len;
+        size_t count;
+    }
+
     const Row rows[] = {
         { "mixed", "h\xC3\xA9llo \xE2\x82\xAC", true, 10, 7 },
         { "bad", "ab\xC0\xAF", false, 2, 0 },
@@ -64,6 +77,7 @@ enum : size_t {
     for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
         utf8::Utf8 text, bool ok = utf8::validate(rows[i].bytes);
         size_t count = ok ? utf8::count(text) : 0;
+
         test::checkf(ok == rows[i].ok && text.len == rows[i].len && count == rows[i].count, "%s: %d %zu %zu",
                      rows[i].label, ok, text.len, count);
     }
@@ -90,7 +104,11 @@ enum : size_t {
 }
 
 [[test]] void encode() {
-    struct Row { uint32_t code; Str bytes; }
+    struct Row {
+        uint32_t code;
+        Str bytes;
+    }
+
     const Row rows[] = {
         { 0x41, "A" },
         { 0xE9, "\xC3\xA9" },
@@ -160,6 +178,7 @@ static bool validate_agrees(Str s, const char *what, size_t at) {
         "\xC0\x80", "\xE0\x80\x80", "\xED\xA0\x80", "\xF4\x90\x80\x80", "\xF8\x88\x80\x80\x80", "\x80",
         "\xC3\x41", "\xE4\xB8\x41", "\xF0\x9F\x98\x41", "\xF0\x9F\xC3\xA9", "\xFF",
     };
+
     const texts::Script before[] = { texts::ASCII, texts::CYRILLIC };
     char text[PREFIX_MAX + 5 + AFTER];    // 5: the longest sequence
 
@@ -293,7 +312,7 @@ static void bench_validate(const char *name, texts::Script script) {
 
 [[test]] void encode_into_less_than_the_most_bytes_names_the_line() {
     char out[8];
-    test::expect_abort("utf8_test.cove:297: the buffer has length 3 and needs at least 4");
+    test::expect_abort("utf8_test.cove:316: the buffer has length 3 and needs at least 4");
     (void)utf8::encode('a', out[5:]);
 }
 

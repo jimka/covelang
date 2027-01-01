@@ -726,10 +726,10 @@ cp geo.cove "$root/lib/std/geo.cove"
 # module TEXT: the module of the one example that holds TEXT, after its first line, which names its doc comment.
 module() { tail -n +2 "$(grep -lF "$1" examples/source/example_*.cove)"; }
 statements=$(module 'Point *p')
-[ "$(head -n 5 <<<"$statements")" = $'import std::geo { Point, step };\nvoid example() {\n    Point points[] = { { 1, 2 }, { 3, 4 } };\n    Point *p = points;' ]
+[ "$(head -n 5 <<<"$statements")" = $'import std::geo { Point, step };\n\nvoid example() {\n    Point points[] = { { 1, 2 }, { 3, 4 } };\n    Point *p = points;' ]
 [ "$(tail -n 3 <<<"$statements")" = $'        p[i] = step(p[i], i);    // see `Point::sum`\n    }\n}' ]
 [ "$(module 'n = one()')" = $'import top { one };\n\nvoid example() {\n    int n = one();\n}' ]
-[ "$(module '= origin()')" = $'import std::shape { Point, origin };\nvoid example() {\n    Point p = origin();\n}' ]
+[ "$(module '= origin()')" = $'import std::shape { Point, origin };\n\nvoid example() {\n    Point p = origin();\n}' ]
 [ "$(module 'impl Area')" = 'impl Area for Point {}' ]
 runs=$(grep -lE 'Point \*p|n = one\(\)' examples/source/example_*.cove | sed 's|.*/||; s|\.cove$||')
 [ "$(grep -o 'example_[0-9]*::example' examples/source/examples_test.cove)" = "$(sed 's/$/::example/' <<<"$runs")" ]

@@ -167,15 +167,19 @@ export c "stdarg.h";
  *     int above = 0;
  *
  *     va_start(scores, count);
+ *
  *     for (int i = 0; i < count; i++) {
  *         sum += va_arg(scores, int);
  *     }
+ *
  *     va_end(scores);
  *
  *     va_start(scores, count);    // after va_end, a second walk may start from the first argument
+ *
  *     for (int i = 0; i < count; i++) {
  *         above += va_arg(scores, int) * count > sum;
  *     }
+ *
  *     va_end(scores);
  *
  *     return above;

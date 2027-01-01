@@ -49,6 +49,7 @@ static void drop(Str copy) {
 /** Checks a reader's error and its place. */
 static void check_end(const Reader *r, Error e, int32_t code, size_t offset, Str text) {
     test::checkf(e.is(code, code == 0 ? 0 : STD), "%.*s: got %s", (int)text.len, text.data, e.message());
+
     test::checkf(code == 0 || r.offset() == offset, "%.*s: ended at %zu, not %zu", (int)text.len, text.data, r.offset(),
                  offset);
 }
@@ -501,6 +502,7 @@ static void reference_row(Str t, size_t i, bool stray, ReferenceRow *row) {
 static void check_line(const Reader *r, Str text) {
     size_t line, size_t column = text.line_and_column(r.offset());
     size_t got_line, size_t got_column = r.line_and_column();
+
     test::checkf(got_line == line && got_column == column, "%.*s: line %zu, column %zu, not %zu, %zu", (int)text.len,
                  text.data, got_line, got_column, line, column);
 }

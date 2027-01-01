@@ -228,7 +228,7 @@ def formatted(text):
 
 def written(text, message, title, *codes, leaves=()):
     """As row, for a lone fix `title` that writes `codes`, laid out as cove fmt does."""
-    fixed = row(text, message, title, leaves=leaves)[title]
+    fixed = row(formatted(text), message, title, leaves=leaves)[title]
     assert all(code in fixed for code in codes), (codes, fixed)
     assert formatted(fixed) == fixed, fixed
 

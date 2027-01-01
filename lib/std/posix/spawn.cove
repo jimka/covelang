@@ -779,6 +779,7 @@ export c "spawn.h";
  * failed = spawn::posix_spawn(&job, "/bin/sh", nullptr, &attributes, args, env);
  *
  * assert(failed == 0);
+ *
  * if (failed == 0) {                              // or job names no group to signal
  *     int sent = signal::killpg(job, SIGKILL);    // the shell and its sleep
  *     assert(sent == 0);
@@ -828,6 +829,7 @@ export c "spawn.h";
  * char *env[] = { nullptr };
  * pid_t child = 0;
  * failed = spawn::posix_spawn(&child, "/bin/sh", nullptr, &attributes, args, env);
+ *
  * if (failed == 0) {
  *     int status = 0;
  *     wait::waitpid(child, &status, 0);
@@ -875,6 +877,7 @@ export c "spawn.h";
  * char *env[] = { nullptr };
  * pid_t child = 0;
  * failed = spawn::posix_spawn(&child, "/bin/sh", nullptr, &attributes, args, env);
+ *
  * if (failed == 0) {
  *     int policy = sched_getscheduler(child);
  *     assert(policy == SCHED_RR);
@@ -1385,6 +1388,7 @@ export c "spawn.h";
  * defer spawn::posix_spawnattr_destroy(&attributes);
  *
  * int cgroup = fcntl::open("/sys/fs/cgroup/batch", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+ *
  * if (cgroup == -1) {
  *     io::perror("/sys/fs/cgroup/batch");    // as where nobody made this cgroup
  * } else {

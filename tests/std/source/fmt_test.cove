@@ -348,7 +348,12 @@ static const FloatRow FLOAT_ROWS[] = {
 }
 
 [[test]] void formats_special_values() {
-    struct Special { uint64_t double_bits; uint32_t float_bits; const char *text; }
+    struct Special {
+        uint64_t double_bits;
+        uint32_t float_bits;
+        const char *text;
+    }
+
     const Special specials[] = {
         { 0x0000000000000000, 0x00000000, "0" },
         { 0x8000000000000000, 0x80000000, "-0" },
@@ -406,6 +411,7 @@ static const FloatRow FLOAT_ROWS[] = {
 
     for (size_t i = 0; i < doubles + floats; i++) {
         memset(out, '#', sizeof(out));
+
         size_t len = i < doubles ? fmt::format_double(out, DOUBLE_ROWS[i].value)
                                  : fmt::format_float(out, FLOAT_ROWS[i - doubles].value);
 
@@ -536,6 +542,7 @@ static const AllocatorFunctions refusing_functions = { refuse_allocate, refuse_r
                  "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
                  "%d",
                  1);
+
     check_printf("%300d", 1);
 }
 
@@ -569,8 +576,10 @@ static const AllocatorFunctions refusing_functions = { refuse_allocate, refuse_r
     // literal.
     char wide[100];
     Builder f = Builder::over(wide, &mem::failing);
+
     f.printf("%s0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789",
              "x");
+
     test::check(f.error().is(OUT_OF_MEMORY, STD));
     test::equal_text(f.as_str(), "x");
 
@@ -635,11 +644,14 @@ static const AllocatorFunctions refusing_functions = { refuse_allocate, refuse_r
 }
 
 /** Whether `e` is success when `code` is 0, else `code` in `STD`. */
-static bool has_code(fmt::Error e, int32_t code) { return code == 0 ? !e.failed() : e.is(code, STD); }
+static bool has_code(fmt::Error e, int32_t code) {
+    return code == 0 ? !e.failed() : e.is(code, STD);
+}
 
 /** Checks that parse_int reads `text` in `base` as `value`, with the std code `code`, 0 for success. */
 static void check_parse_int(Str text, int base, int64_t value, int32_t code) {
     int64_t got, fmt::Error e = fmt::parse_int(text, base);
+
     test::checkf(got == value && has_code(e, code), "parse_int(\"%.*s\", %d): %lld, code %d", (int)text.len, text.data,
                  base, (long long)got, (int)e.code);
 }
@@ -647,6 +659,7 @@ static void check_parse_int(Str text, int base, int64_t value, int32_t code) {
 /** Checks that parse_uint reads `text` in `base` as `value`, with the std code `code`, 0 for success. */
 static void check_parse_uint(Str text, int base, uint64_t value, int32_t code) {
     uint64_t got, fmt::Error e = fmt::parse_uint(text, base);
+
     test::checkf(got == value && has_code(e, code), "parse_uint(\"%.*s\", %d): %llu, code %d", (int)text.len,
                  text.data, base, (unsigned long long)got, (int)e.code);
 }
@@ -753,6 +766,7 @@ static void uint_matches_strtoull(uint64_t value) {
     for (int i = 0; i < 2; i++) {
         snprintf(text, sizeof(text), bases[i] == 10 ? "%llu" : "%llx", (unsigned long long)value);
         uint64_t got, fmt::Error e = fmt::parse_uint(string::view(text), bases[i]);
+
         test::checkf(!e.failed() && got == strtoull(text, nullptr, bases[i]), "parse_uint(\"%s\", %d)", text,
                      bases[i]);
     }
@@ -831,6 +845,7 @@ static uint32_t bits_of_float(float x) {
 /** Checks that parse_double reads `text` as the double with the bits of `value`, with the std code `code`. */
 static void check_parse_double(Str text, double value, int32_t code) {
     double got, fmt::Error e = fmt::parse_double(text);
+
     test::checkf(bits_of_double(got) == bits_of_double(value) && has_code(e, code),
                  "parse_double(\"%.*s\"): %a, code %d", (int)text.len, text.data, got, (int)e.code);
 }
@@ -838,6 +853,7 @@ static void check_parse_double(Str text, double value, int32_t code) {
 /** Checks that parse_float reads `text` as the float with the bits of `value`, with the std code `code`. */
 static void check_parse_float(Str text, float value, int32_t code) {
     float got, fmt::Error e = fmt::parse_float(text);
+
     test::checkf(bits_of_float(got) == bits_of_float(value) && has_code(e, code), "parse_float(\"%.*s\"): %a, code %d",
                  (int)text.len, text.data, (double)got, (int)e.code);
 }
@@ -1121,7 +1137,9 @@ static void long_halfway_texts(LongTexts *texts) {
     }
 }
 
-enum : uint64_t { GENERATED_ROUNDS = 4096 };    // rounds of generated_texts in each sample test, about 28,000 texts
+enum : uint64_t {
+    GENERATED_ROUNDS = 4096    // rounds of generated_texts in each sample test, about 28,000 texts
+};
 
 /**
  * The std code a parser must give for `text`, whose value it read as `value`: OUT_OF_RANGE for infinity, or for zero
@@ -1149,8 +1167,10 @@ static int32_t expected_code(const char *text, double value) {
             float f, fmt::Error fe = fmt::parse_float(text);
             double want = strtod(round.text[i], nullptr);
             float fwant = strtof(round.text[i], nullptr);
+
             test::checkf(bits_of_double(d) == bits_of_double(want) && has_code(de, expected_code(round.text[i], want)),
                          "double %s", round.text[i]);
+
             test::checkf(bits_of_float(f) == bits_of_float(fwant) && has_code(fe, expected_code(round.text[i], fwant)),
                          "float %s", round.text[i]);
         }
@@ -1267,8 +1287,10 @@ static void exact_path_rounds(const char *text, uint64_t below, uint64_t want) {
     // 1 + 2^-53, halfway between 1.0 and the next double up: the even one, 1.0; with a 1 dropped after it, above.
     exact_path_rounds("1.00000000000000011102230246251565404236316680908203125", 0x3FF0000000000000,
                       0x3FF0000000000000);
+
     exact_path_rounds("1.000000000000000111022302462515654042363166809082031250000001", 0x3FF0000000000000,
                       0x3FF0000000000001);
+
     // 2^53 + 3, halfway between 2^53 + 2 and 2^53 + 4: the even one, 2^53 + 4.
     exact_path_rounds("9007199254740995", 0x4340000000000001, 0x4340000000000002);
 }
@@ -1339,7 +1361,9 @@ static bool double_bits_are_shortest(uint64_t bits) {
 }
 
 /** `i` itself: the bits of the `i`-th float. */
-static uint64_t same_bits(uint64_t i) { return i; }
+static uint64_t same_bits(uint64_t i) {
+    return i;
+}
 
 /**
  * Checks the values with the bits `bits_of(i)` for every `i` below `count` with `check`, in one forked worker per
@@ -1379,10 +1403,14 @@ static void check_in_workers(uint64_t count, uint64_t (*bits_of)(uint64_t i), bo
 }
 
 /** Every one of the 2^32 floats, opt-in through `cove test --bench --filter fmt_test::check_`. */
-[[bench]] void check_every_float() { check_in_workers((uint64_t)1 << 32, same_bits, float_bits_are_shortest); }
+[[bench]] void check_every_float() {
+    check_in_workers((uint64_t)1 << 32, same_bits, float_bits_are_shortest);
+}
 
 /** 2^30 random doubles, the first 2^16 of them those of double_sample_is_shortest; opt-in as check_every_float. */
-[[bench]] void check_random_doubles() { check_in_workers((uint64_t)1 << 30, random_bits, double_bits_are_shortest); }
+[[bench]] void check_random_doubles() {
+    check_in_workers((uint64_t)1 << 30, random_bits, double_bits_are_shortest);
+}
 
 [[bench]] void format_int_against_snprintf() {
     int64_t values[1024];    // 1,024 values: enough lengths to mix, few enough to stay in the cache
@@ -1517,28 +1545,30 @@ static void check_in_workers(uint64_t count, uint64_t (*bits_of)(uint64_t i), bo
 
 [[test]] void format_int_of_a_buffer_one_byte_short_names_the_line() {
     char out[fmt::BUFFER_SIZE - 1];
-    test::expect_abort("fmt_test.cove:1521: the buffer has length 31 and needs at least 32");
+    test::expect_abort("fmt_test.cove:1549: the buffer has length 31 and needs at least 32");
     (void)fmt::format_int(out, 7);
 }
 
 [[test]] void format_uint_of_too_small_a_rest_names_the_line() {
     char out[2 * fmt::BUFFER_SIZE];
-    test::expect_abort("fmt_test.cove:1527: the buffer has length 24 and needs at least 32");
+    test::expect_abort("fmt_test.cove:1555: the buffer has length 24 and needs at least 32");
     (void)fmt::format_uint(out[40:], 7);
 }
 
 [[test]] void format_double_of_no_buffer_names_the_line() {
-    test::expect_abort("fmt_test.cove:1532: the buffer has length 0 and needs at least 32");
+    test::expect_abort("fmt_test.cove:1560: the buffer has length 0 and needs at least 32");
     (void)fmt::format_double((Slice<char>){}, 1);
 }
 
 [[test]] void format_float_of_a_short_buffer_names_the_line() {
     char out[16];
-    test::expect_abort("fmt_test.cove:1538: the buffer has length 16 and needs at least 32");
+    test::expect_abort("fmt_test.cove:1566: the buffer has length 16 and needs at least 32");
     (void)fmt::format_float(out, 1);
 }
 
-enum : uint64_t { DECIMAL_PAIRS = 100000 };    // the pairs decimal_to_double is checked on, 100 of each power of ten
+enum : uint64_t {
+    DECIMAL_PAIRS = 100000    // the pairs decimal_to_double is checked on, 100 of each power of ten
+};
 
 [[test]] void decimal_to_double_matches_strtod() {
     char text[64];    // 20 digits, `e` and an exponent of up to 4 characters fit many times over
@@ -1549,6 +1579,7 @@ enum : uint64_t { DECIMAL_PAIRS = 100000 };    // the pairs decimal_to_double is
         uint64_t digits = random_bits(2 * i + 1) % fmt::POWERS_OF_TEN[1 + bits % 19];
         int64_t exponent = (int64_t)(bits / 19 % 900) - 450;
         snprintf(text, sizeof(text), "%llue%lld", (unsigned long long)digits, (long long)exponent);
+
         test::checkf(bits_of_double(fmt::decimal_to_double(digits, exponent)) == bits_of_double(strtod(text, nullptr)),
                      "%s", text);
     }

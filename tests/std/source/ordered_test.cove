@@ -39,7 +39,9 @@ struct Desc {
 
 /** Negative, 0 or positive as this key orders before, with or after `other`: the greater int first. */
 impl ops::Ord for Desc {
-    int compare(const Self *other) const { return (other.v > self.v) - (other.v < self.v); }
+    int compare(const Self *other) const {
+        return (other.v > self.v) - (other.v < self.v);
+    }
 }
 
 /** A key of 160 bytes, ordered by its int alone, so a node of 512 bytes holds 3 of them. */
@@ -50,11 +52,15 @@ struct Wide {
 
 /** Negative, 0 or positive as this key's int is less than, equal to or greater than `other`'s. */
 impl ops::Ord for Wide {
-    int compare(const Self *other) const { return (self.key > other.key) - (self.key < other.key); }
+    int compare(const Self *other) const {
+        return (self.key > other.key) - (self.key < other.key);
+    }
 }
 
 /** A Wide keyed by k. */
-static Wide wide(int k) { return (Wide){ .key = k }; }
+static Wide wide(int k) {
+    return (Wide){ .key = k };
+}
 
 /** One block the recording allocator handed out: its address, size and alignment. */
 struct Block {
@@ -180,7 +186,9 @@ static void check_tree<S>(_Head *root) {
 }
 
 /** The keys of SHUFFLED in a shuffled order: 0 to SHUFFLED - 1, each once. */
-static int shuffled(size_t i) { return (int)(i * 7919 % SHUFFLED); }
+static int shuffled(size_t i) {
+    return (int)(i * 7919 % SHUFFLED);
+}
 
 [[test]] void an_empty_map_finds_nothing() {
     OrderedMap<int, int> m = {};
@@ -331,7 +339,11 @@ static int shuffled(size_t i) { return (int)(i * 7919 % SHUFFLED); }
 
     test::equal<size_t>(m.len(), SHUFFLED / STEP);
 
-    struct Case { int from; int first; }
+    struct Case {
+        int from;
+        int first;
+    }
+
     // -1 as the first: no entry. Every key is not less than -5, 15 starts at the next key, an equal key starts at
     // itself, and no key is not less than 991.
     const Case cases[] = { { -5, 0 }, { 15, 20 }, { 20, 20 }, { 990, 990 }, { 991, -1 } };

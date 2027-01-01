@@ -1,0 +1,84 @@
+The known gaps of .agents/ssot/formatting.md (tests/CLAUDE.md, Known gaps).
+
+== comment-above-a-split-block
+-- main.cove
+// The most entries.
+enum { MAX = 8 };
+$ cove check --index main.cove | grep -c ^doc; cove fmt main.cove; cat main.cove; cove check --index main.cove | grep -c ^doc
+1
+main.cove
+// The most entries.
+enum {
+    MAX = 8
+};
+0
+[1]
+
+== comment-after-a-typed-discard
+-- main.cove
+(int, int) pair(void) {
+    return 1, 2;
+}
+
+int main(void) {
+    int _, int _ = pair(); int kept = 0; // what stays
+    return kept;
+}
+$ cove fmt --print main.cove main.cove
+(int, int) pair(void) {
+    return 1, 2;
+}
+int main(void) {
+    int _, int _ = pair();    // what stays
+    int kept = 0;
+    return kept;
+}
+
+== comment-before-a-joined-name
+-- main.cove
+typedef struct {
+    int k;
+} // ends here
+Key; // a key
+$ cove fmt --print main.cove main.cove
+typedef struct {
+    int k;
+} Key;    // ends here
+// a key
+
+== else-after-an-unbraced-body
+-- main.cove
+int main(void) { int x = 1; if (x)
+#if 1
+    x = 2;
+#endif
+    else x = 3;
+    return x; }
+$ cove fmt --print main.cove main.cove
+main.cove:1:34: warning: cove fmt adds no braces around this body, as preprocessor lines stand inside it; add them in every branch by hand
+int main(void) {
+    int x = 1;
+    if (x)
+#if 1
+        x = 2;
+#endif
+        else {
+        x = 3;
+    }
+    return x;
+}
+
+== comments-before-a-split-item
+-- main.cove
+int f(void) {
+    return 1;
+} /* a */ /* l
+ m */ int g(void);
+$ cove fmt main.cove; cove fmt --check main.cove; cat main.cove
+main.cove
+main.cove
+int f(void) {
+    return 1;
+} /* a */
+/* l
+m */ int g(void);

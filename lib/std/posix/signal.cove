@@ -920,6 +920,7 @@ export c "signal.h";
  * import std::posix::wait;
  *
  * pid_t child = unistd::fork();
+ *
  * if (child == 0) {
  *     unistd::pause();    // until a signal ends it
  *     unistd::_exit(0);
@@ -963,6 +964,7 @@ export c "signal.h";
  * import std::posix::wait;
  *
  * pid_t job = unistd::fork();
+ *
  * if (job == 0) {
  *     unistd::pause();    // a shell would start the job's programs here, all in one group
  *     unistd::_exit(0);
@@ -1033,6 +1035,7 @@ export c "signal.h";
  * import std::posix::wait;
  *
  * pid_t child = unistd::fork();
+ *
  * if (child == 0) {
  *     signal::raise(SIGKILL);    // stands for a program that crashes
  *     unistd::_exit(0);
@@ -1040,6 +1043,7 @@ export c "signal.h";
  *
  * int status = 0;
  * pid_t ended = child > 0 ? wait::waitpid(child, &status, 0) : -1;
+ *
  * if (ended > 0 && WIFSIGNALED(status)) {
  *     assert(WTERMSIG(status) == SIGKILL);
  *     signal::psignal(WTERMSIG(status), "the program ended by a signal");    // the signal in words, not a number
@@ -1088,6 +1092,7 @@ export c "signal.h";
  *     signal::pthread_sigmask(SIG_BLOCK, &wake, nullptr);
  *
  *     pthread_t worker;
+ *
  *     if (pthread_create(&worker, nullptr, work, nullptr) == 0) {
  *         int failed = signal::pthread_kill(worker, SIGUSR1);    // that thread, where kill lets any of them take it
  *         assert(failed == 0);
@@ -1775,6 +1780,7 @@ export c "signal.h";
  * signal::signal(SIGCHLD, SIG_DFL);    // an ignored SIGCHLD, which a program may inherit, never arrives
  *
  * pid_t child = unistd::fork();
+ *
  * if (child == 0) {
  *     unistd::_exit(3);
  * }
@@ -2431,8 +2437,7 @@ export c "signal.h";
  * import std::libc::assert;
  * import std::posix::signal;
  *
- * static void on_usr1(int) {
- * }
+ * static void on_usr1(int) {}
  *
  * int main() {
  *     signal::sig_t before = signal::ssignal(SIGUSR1, on_usr1);    // the same as signal(SIGUSR1, on_usr1)

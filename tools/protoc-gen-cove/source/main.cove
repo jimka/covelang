@@ -44,6 +44,7 @@ static void generate(Arena *arena, const Request *request, Response *response) {
     for (size_t i = 0; i < m.files.len; i++) {
         if (m.files[i].wanted) {
             response.file.len++;
+
             response.file[response.file.len - 1] = (Response_Output){ .name = m.files[i].output,
                                                                       .content = emit::write(&m, &m.files[i]) };
         }
