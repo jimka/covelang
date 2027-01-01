@@ -41,6 +41,8 @@
   of elements and of attributes and the bytes of all values and texts, decoded, and std and expat must agree on whether
   each of some 20,000 damaged texts is well-formed. For Protocol Buffers it is the count of fields, the bytes of texts,
   the sum of the numbers and the written bytes, and std and protozero must agree on whether damaged messages are right.
+  For generated messages, std's two paths, upb and prost must all write the same bytes, and each must read them. std and
+  upb must also agree on whether each of some 19,000 changed messages is right.
   For CSV it is the
   count of rows and of fields, the bytes of all fields, decoded, the sum of the numbers, and the written text. zsv's
   bytes are not compared, since its fast engine leaves the quotes of a field that holds a `""`. Each loop's answer is

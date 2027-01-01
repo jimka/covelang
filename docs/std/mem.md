@@ -97,7 +97,8 @@ everything after a saved top by moving the pointer back. The kernel gives it rea
 touched. Every allocating method compares the request with the room left, in every build, and a request that does not
 fit prints one line, such as `arena: an allocation of size 16, aligned to 8, does not fit in the 8 bytes left`, then
 aborts. A 1 MiB `PROT_NONE` guard follows the reservation and catches a write past the end of the topmost allocation.
-To get `OUT_OF_MEMORY` instead of the abort, allocate through [`a.allocator()`](#stdmem).
+To get `OUT_OF_MEMORY` instead of the abort, allocate through [`a.allocator()`](#stdmem). `a.try_alloc(size)` gives a
+null pointer instead, for code that turns it into an error of its own.
 
 [The `std::mem::arena` reference](../api/std/mem/arena.md) gives each name with what it does and costs.
 

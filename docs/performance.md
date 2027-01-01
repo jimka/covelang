@@ -40,7 +40,8 @@ builds them into `build/bench-deps`; `CGLM_REPO` and `GLM_REPO` may name local c
 the TOML files `uv.lock` and `Cargo.web-sys.toml` (the same, with `TOMLC17_REPO` and `TOML_DATA_URL`), pugixml
 1.15 and the XML files `vk.xml` and `gl.xml` (the same, with `PUGIXML_REPO` and `XML_DATA_URL`), inih at a pinned commit
 and the INI files `php.ini-development` and `vim.desktop` (the same, with `INIH_REPO` and `INI_DATA_URL`), protozero
-1.8.2 and a map tile (the same, with `PROTOZERO_REPO` and `PROTOBUF_DATA_URL`), simdutf 9.5 or later
+1.8.2 and a map tile (the same, with `PROTOZERO_REPO` and `PROTOBUF_DATA_URL`), upb from protobuf 37.1's release archive
+(the same, with `UPB_URL`), simdutf 9.5 or later
 (`make simdutf`) and Zig 0.17.1, exactly (`ZIG` names its `zig`; another release stops the run, since
 `zig/compare.zig` follows that release's standard library). It checks each before it builds anything and stops at the
 first one missing, with the fix. It builds a second cove, whose C compiler is clang 22, in `build/compare-clang22`, for

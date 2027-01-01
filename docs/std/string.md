@@ -233,6 +233,8 @@ How a failure is kept, on `Builder b = Builder::make(&mem::failing);`, whose fir
 - `spare(n)` and `commit(n)` let code write straight into the builder: `std::fmt` formats numbers there. A `commit` of
   more than the room after the text prints the line of the call and aborts, in every build. It cannot tell bytes that
   nobody wrote, so commit only what was written.
+- `truncate(n)` gives up the text after its first `n` bytes and keeps the room. It cannot make the text longer: an `n`
+  above `len()` fails an `assert` in a debug build, and is the builder's failure `OUT_OF_RANGE` without asserts.
 - The fields are private by convention, as `String`'s are: the text's pointer, its length and the capacity, then the
   allocator with bit 0 set while the pointer is the allocator's block, then the first failure. Both types mark the
   allocator's block with bit 0, and both free the capacity plus 1 bytes with alignment 1. So `finish()` stores the
