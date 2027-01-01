@@ -780,6 +780,248 @@ static void check_reads_back(Str text, int32_t code) {
     }
 }
 
+/**
+ * Makes the call that a letter names: `b` and `e` for an element's begin and end, `a` for an attribute, `t` for a text,
+ * `n` for an empty one, `r` for raw XML, and `.` for finish().
+ */
+static void make_call(Writer *w, char call) {
+    switch (call) {
+    case 'b':
+        w.begin_element("b");
+        break;
+    case 'e':
+        w.end_element();
+        break;
+    case 'a':
+        w.attribute("a", "v");
+        break;
+    case 't':
+        w.write_text("t");
+        break;
+    case 'n':
+        w.write_text("");
+        break;
+    case 'r':
+        w.write_raw("<!---->");
+        break;
+    default:
+        (void)w.finish();
+        break;
+    }
+}
+
+/** Makes the calls that a text names, a letter each. */
+static void make_calls(Writer *w, Str calls) {
+    for (size_t i = 0; i < calls.len; i++) {
+        make_call(w, calls[i]);
+    }
+}
+
+/** Calls in a right order, then one in a wrong place. */
+struct Mistake {
+    Str before;     // the right ones, a letter each, as for make_call
+    char wrong;     // the wrong one
+    Str message;    // what its assert says
+}
+
+static const Mistake MISTAKES[] = {
+    { "be", 'b', "a document has one root element" },
+    { "bt", 'a', "an attribute comes right after begin_element()" },
+    { "br", 'a', "an attribute comes right after begin_element()" },
+    { "bbe", 'a', "an attribute comes right after begin_element()" },
+    { "", 'a', "an attribute comes right after begin_element()" },
+    { "be", 'a', "an attribute comes right after begin_element()" },
+    { "", 't', "text stands only inside an element" },
+    { "be", 't', "text stands only inside an element" },
+    { "", 'n', "text stands only inside an element" },
+    { "", 'e', "no element is open" },
+    { "be", 'e', "no element is open" },
+    { "b", '.', "a document has a root element, and every element an end" },
+    { "bbe", '.', "a document has a root element, and every element an end" },
+    { "", '.', "a document has a root element, and every element an end" },
+    { "r", '.', "a document has a root element, and every element an end" },
+};
+
+/** Makes a mistake, which must fail its assert, or without asserts the builder, which then gets nothing more. */
+static void check_mistake(size_t which) {
+    const Mistake *m = &MISTAKES[which];
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out, .indent = 2);
+    make_calls(&w, m->before);
+    test::succeeded(out.error());
+    Str kept = out.as_str();
+
+    if (test::debug_checks()) {
+        test::expect_abort(m->message);
+        make_call(&w, m->wrong);
+
+        return;
+    }
+
+    make_call(&w, m->wrong);
+    test::check(out.error().is(INVALID_SYNTAX, STD));    // before finish(), which finds more
+    test::equal_text(out.as_str(), kept);
+    make_calls(&w, "bateebe");
+    test::check(w.finish().is(INVALID_SYNTAX, STD));
+    test::equal_text(out.as_str(), kept);
+}
+
+[[test]] void a_second_root_is_refused() {
+    check_mistake(0);
+}
+
+[[test]] void an_attribute_after_a_text_is_refused() {
+    check_mistake(1);
+}
+
+[[test]] void an_attribute_after_raw_xml_is_refused() {
+    check_mistake(2);
+}
+
+[[test]] void an_attribute_after_an_element_is_refused() {
+    check_mistake(3);
+}
+
+[[test]] void an_attribute_outside_everything_is_refused() {
+    check_mistake(4);
+}
+
+[[test]] void an_attribute_after_the_document_is_refused() {
+    check_mistake(5);
+}
+
+[[test]] void a_text_before_the_root_is_refused() {
+    check_mistake(6);
+}
+
+[[test]] void a_text_after_the_root_is_refused() {
+    check_mistake(7);
+}
+
+[[test]] void an_empty_text_outside_is_refused() {
+    check_mistake(8);
+}
+
+[[test]] void ending_no_element_is_refused() {
+    check_mistake(9);
+}
+
+[[test]] void ending_the_root_twice_is_refused() {
+    check_mistake(10);
+}
+
+[[test]] void finishing_an_open_element_is_refused() {
+    check_mistake(11);
+}
+
+[[test]] void finishing_an_outer_element_is_refused() {
+    check_mistake(12);
+}
+
+[[test]] void finishing_an_empty_document_is_refused() {
+    check_mistake(13);
+}
+
+[[test]] void finishing_without_a_root_is_refused() {
+    check_mistake(14);
+}
+
+[[test]] void finish_after_a_failure_may_leave_elements_open() {
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out);
+    w.begin_element("a");
+    w.write_text("\x01");
+    test::check(w.finish().is(INVALID_SYNTAX, STD));
+}
+
+/** Whether calls write a document: XML's grammar, as letters. */
+static bool is_document(Str calls) {
+    size_t depth = 0;
+    bool root = false;
+
+    for (size_t i = 0; i < calls.len; i++) {
+        char call = calls[i];
+        bool in_tag = i > 0 && (calls[i - 1] == 'b' || calls[i - 1] == 'a');
+
+        if (call == 'b' ? depth == 0 && root : call == 'a' ? !in_tag : call != 'r' && depth == 0) {
+            return false;
+        }
+
+        root = root || call == 'b';
+        depth += call == 'b';
+        depth -= call == 'e';
+    }
+
+    return root && depth == 0;
+}
+
+// Every order of up to seven calls: finish() gives success for those that write a document, and for no other.
+[[test]] void every_order_is_right_or_refused() {
+    static const Str CALLS = "beatr";
+    Builder out = {};
+    defer out.free();
+    size_t orders = 1;
+
+    for (size_t len = 0; len <= 7; len++) {    // 7: two elements in one, and a call more
+        for (size_t n = 0; n < orders; n++) {
+            char letters[7];
+            size_t rest = n;
+
+            for (size_t i = 0; i < len; i++) {
+                letters[i] = CALLS[rest % CALLS.len];
+                rest /= CALLS.len;
+            }
+
+            Str calls = { letters, len };
+            bool right = is_document(calls);
+
+            if (calls.contains("aa") || (!right && test::debug_checks())) {
+                continue;    // a repeated attribute, which the writer does not find; or an assert would end the test
+            }
+
+            for (uint32_t indent = 0; indent <= 2; indent += 2) {
+                out.clear();
+                Writer w = Writer::over(&out, indent);
+                make_calls(&w, calls);
+                Error e = w.finish();
+                test::checkf(right ? !e.failed() : e.is(INVALID_SYNTAX, STD), "%.*s", (int)len, letters);
+
+                if (right) {
+                    check_text(out.as_str(), 0, out.len());
+                }
+            }
+        }
+
+        orders *= CALLS.len;
+    }
+}
+
+[[test]] void the_builder_may_be_emptied_between_calls() {
+    static const Str CALLS = "rbabtbeebreer";
+    Builder out = {};
+    defer out.free();
+    Builder all = {};
+    defer all.free();
+    Writer whole = Writer::over(&all, .indent = 2);
+    make_calls(&whole, CALLS);
+    test::succeeded(whole.finish());
+
+    Builder pieces = {};
+    defer pieces.free();
+    Writer w = Writer::over(&out, .indent = 2);
+
+    for (size_t i = 0; i < CALLS.len; i++) {
+        make_call(&w, CALLS[i]);
+        pieces.append(out.as_str());
+        out.clear();
+    }
+
+    test::succeeded(w.finish());
+    test::equal_text(pieces.as_str(), all.as_str());
+}
+
 /** What came of the documents of one or more catalogs of the W3C's suite. */
 struct SuiteCounts {
     size_t accepted;      // well-formed ones that the reader read

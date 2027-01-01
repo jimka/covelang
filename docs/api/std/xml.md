@@ -866,13 +866,15 @@ struct Writer
 
 A writer of one XML document into a [`string::Builder`](string.md#Builder). It writes the tags, quotes and line breaks, and escapes texts
 and values. Each element is opened by [`begin_element`](#Writer.begin_element) and closed by [`end_element`](#Writer.end_element), and its attributes come right
-after [`begin_element`](#Writer.begin_element). A call in a wrong order is a mistake and fails an `assert`.
+after [`begin_element`](#Writer.begin_element).
 
-It writes nothing after a failure, which the builder keeps and [`finish()`](#Writer.finish) returns. The writer holds no memory and no
-place in the builder, so between two calls a program may write the builder's text to a file and `clear()` it. That
-forgets a failure too, so test the builder's `error()` first. The writer keeps the names of the open elements as
-views, so a name must live until its element ends. No text that a call is given may lie in the builder's own memory.
-The writer takes 4.2 KB, so keep one rather than copy it.
+It writes nothing after a failure, which the builder keeps and [`finish()`](#Writer.finish) returns. Calls in a wrong order are
+mistakes of the program and fail an `assert`; without asserts they fail the builder with `INVALID_SYNTAX`.
+
+The writer holds no memory and no place in the builder, so between two calls a program may write the builder's text
+to a file and `clear()` it. That forgets a failure too, so test the builder's `error()` first. The writer keeps the
+names of the open elements as views, so a name must live until its element ends. No text that a call is given may lie
+in the builder's own memory. The writer takes 4.2 KB, so keep one rather than copy it.
 
 Example:
 
@@ -898,11 +900,11 @@ assert(text.as_str() == "<server name=\"R&amp;D\"><port>8080</port></server>");
 
 Impls: [`impl Writer`](#impl-Writer).
 
-[lib/std/xml.cove:1769](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L1769)
+[lib/std/xml.cove:1771](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L1771)
 
 ## <a id="impl-Writer"></a>`impl Writer`
 
-[lib/std/xml.cove:1779](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L1779)
+[lib/std/xml.cove:1781](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L1781)
 
 ### <a id="Writer.over"></a>`Writer::over`
 
@@ -945,7 +947,7 @@ w.end_element();
 assert(text.as_str() == "<list>\n  <item>pear</item>\n</list>");
 ```
 
-[lib/std/xml.cove:1813](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L1813)
+[lib/std/xml.cove:1815](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L1815)
 
 ### <a id="Writer.begin_element"></a>`Writer::begin_element`
 
@@ -954,7 +956,7 @@ void begin_element(Str name)
 ```
 
 Starts an element. Its attributes follow, then its content, then [`end_element`](#Writer.end_element). A document has one root, which
-debug builds assert.
+debug builds assert; without asserts, a second one fails the builder with `INVALID_SYNTAX`.
 
 Parameters:
 
@@ -980,7 +982,7 @@ w.end_element();
 assert(text.as_str() == "<br/>");
 ```
 
-[lib/std/xml.cove:2008](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2008)
+[lib/std/xml.cove:2025](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2025)
 
 ### <a id="Writer.attribute"></a>`Writer::attribute`
 
@@ -988,8 +990,9 @@ assert(text.as_str() == "<br/>");
 void attribute(Str name, Str value)
 ```
 
-Writes an attribute of the element that was just started, before any of its content, which debug builds assert.
-The same name twice in an element is not found, and makes the document invalid.
+Writes an attribute of the element that was just started, before any of its content. Debug builds assert that;
+without asserts, one in another place fails the builder with `INVALID_SYNTAX`. The same name twice in an element
+is not found, and makes the document invalid.
 
 Parameters:
 
@@ -1018,7 +1021,7 @@ w.end_element();
 assert(text.as_str() == "<a href=\"/find?a=1&amp;b=2\"/>");
 ```
 
-[lib/std/xml.cove:2065](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2065)
+[lib/std/xml.cove:2084](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2084)
 
 ### <a id="Writer.write_text"></a>`Writer::write_text`
 
@@ -1026,7 +1029,8 @@ assert(text.as_str() == "<a href=\"/find?a=1&amp;b=2\"/>");
 void write_text(Str text)
 ```
 
-Writes text inside an element, which debug builds assert. An empty text writes nothing.
+Writes text inside an element. Debug builds assert that one is open; without asserts, a text outside fails the
+builder with `INVALID_SYNTAX`. An empty text writes nothing.
 
 Parameters:
 
@@ -1054,7 +1058,7 @@ w.end_element();
 assert(text.as_str() == "<p>1 &lt; 2</p>");
 ```
 
-[lib/std/xml.cove:2101](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2101)
+[lib/std/xml.cove:2122](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2122)
 
 ### <a id="Writer.write_raw"></a>`Writer::write_raw`
 
@@ -1089,7 +1093,7 @@ w.end_element();
 assert(text.as_str() == "<?xml version=\"1.0\"?>\n<note/>");
 ```
 
-[lib/std/xml.cove:2136](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2136)
+[lib/std/xml.cove:2158](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2158)
 
 ### <a id="Writer.end_element"></a>`Writer::end_element`
 
@@ -1097,8 +1101,8 @@ assert(text.as_str() == "<?xml version=\"1.0\"?>\n<note/>");
 void end_element()
 ```
 
-Ends the element that was started last and is still open. Debug builds assert that there is one, and others then
-do nothing. An element without content is written as `<a/>`.
+Ends the element that was started last and is still open. Debug builds assert that there is one; without asserts,
+an end with none fails the builder with `INVALID_SYNTAX`. An element without content is written as `<a/>`.
 
 Cost:  
 At most four appends to the builder.
@@ -1121,7 +1125,7 @@ w.end_element();
 assert(text.as_str() == "<ul><li/></ul>");
 ```
 
-[lib/std/xml.cove:2166](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2166)
+[lib/std/xml.cove:2188](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2188)
 
 ### <a id="Writer.finish"></a>`Writer::finish`
 
@@ -1129,16 +1133,17 @@ assert(text.as_str() == "<ul><li/></ul>");
 Error finish()
 ```
 
-Ends the document, and gives the builder's first failure. Debug builds assert that a root was written and that
-no element is left open.
+Ends the document, and gives the builder's first failure. When there is none, debug builds assert that
+[`begin_element`](#Writer.begin_element) started a root and that no element is left open; without asserts, a mistake is `INVALID_SYNTAX`.
 
 Returns:
 
-- [`Error`](error.md#Error): `INVALID_SYNTAX`, `INVALID_ENCODING` or `TOO_DEEP` for what XML cannot hold, `OUT_OF_MEMORY` when the
-builder could not grow, any failure that the builder kept before, or success.
+- [`Error`](error.md#Error): `INVALID_SYNTAX`, `INVALID_ENCODING` or `TOO_DEEP` for what XML cannot hold, `INVALID_SYNTAX` for a
+call in a wrong order too, `OUT_OF_MEMORY` when the builder could not grow, any failure that the builder kept
+before, or success.
 
 Cost:  
-A load, and an `assert`.
+Two tests and a load, and an `assert`.
 
 Example:
 
@@ -1158,4 +1163,4 @@ xml::Error e = w.finish();
 assert(e.is(error::INVALID_SYNTAX, error::STD));
 ```
 
-[lib/std/xml.cove:2224](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2224)
+[lib/std/xml.cove:2248](https://github.com/jimka/covelang/blob/main/lib/std/xml.cove#L2248)

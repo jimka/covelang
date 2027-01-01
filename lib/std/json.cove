@@ -38,7 +38,7 @@ import std::string { Str, Builder };
 import std::text::marks;
 import std::text::stop::portable;
 import std::text::utf8 { Utf8 };
-import std::types { size_t, int32_t, int64_t, uint32_t, uint64_t, uintptr_t, INT64_MAX };
+import std::types { size_t, uint8_t, int32_t, int64_t, uint32_t, uint64_t, uintptr_t, INT64_MAX };
 
 // Importers get the types of the API: Error, those of texts and where they are decoded, and the number types.
 export { Str, Utf8, Error, Arena, Builder, size_t, int64_t, uint32_t, uint64_t };
@@ -1782,15 +1782,27 @@ static inline char *write_quoted(char *out, Str text) {
     return out + 1;
 }
 
+/** What a `Writer` may write next. That of a level is what may come after each of its values. */
+enum _Next : uint32_t {
+    _NEXT_VALUE,      // a value: in an array, after a key, and at the start
+    _NEXT_KEY,        // a key: in an object
+    _NEXT_NOTHING,    // nothing: after the document's value
+    _REFUSED,         // nothing either, and no end: after a call in a wrong order, or a level too many
+}
+
 /**
  * A writer of one JSON document into a `string::Builder`. It writes the commas, colons, quotes and line breaks, and
  * escapes texts. Each object and array is opened by a `begin_` function and closed by the `end_` function of its kind,
- * and in an object each value follows a `key`. A call in a wrong order is a mistake and fails an `assert`.
+ * and in an object each value follows a `key`.
  *
- * It writes nothing after a failure, which the builder keeps and `finish()` returns. The writer holds no memory and no
- * place in the builder, so between two calls a program may write the builder's text to a file and `clear()` it. As for
+ * It writes nothing after a failure, which the builder keeps and `finish()` returns. Calls in a wrong order are
+ * mistakes of the program and fail an `assert`; without asserts they fail the builder with `INVALID_SYNTAX`.
+ *
+ * The writer holds no memory and no place in the builder, so between two calls a program may write the builder's text
+ * to a file and `clear()` it. That forgets a failure too, so test the builder's `error()` first. As for
  * `Builder::append`, a text that a call is given may lie in that builder's own text only when the builder needs no
- * growth, which `reserve` can ensure, and never in the room after it.
+ * growth, which `reserve` can ensure, and never in the room after it. The writer takes 544 bytes, so pass a pointer to
+ * one rather than copy it.
  *
  * Example:
  * ```cove
@@ -1815,12 +1827,13 @@ static inline char *write_quoted(char *out, Str text) {
  * ```
  */
 struct Writer {
-    Builder *_out;                        // where the text goes
-    uint32_t _indent;                     // the spaces per level, 0 for one line without spaces
-    uint32_t _depth;                      // the open objects and arrays
-    bool _comma;                          // whether something was written at this level, so that a comma comes next
-    bool _after_key;                      // whether a key was written last, so that its value comes next
-    uint64_t _objects[MAX_DEPTH / 64];    // a bit per open level, 1 for an object; only the asserts read it
+    Builder *_out;                 // where the text goes
+    uint32_t _indent;              // the spaces per level, 0 for one line without spaces
+    uint32_t _depth;               // the open objects and arrays
+    uint32_t _next;                // a `_Next`: what may come now
+    uint32_t _level;               // a `_Next`: what may come after each value of the innermost level
+    bool _comma;                   // whether something was written at this level, so that a comma comes next
+    uint8_t _around[MAX_DEPTH];    // for each open level, the `_level` of the one around it; a bit each was slower
 }
 
 impl Writer {
@@ -1836,7 +1849,7 @@ impl Writer {
      * - `Self`: a writer with nothing written.
      *
      * Cost:
-     * Stores of the writer's fields, 88 bytes.
+     * Six stores; the writer has 544 bytes, whose rest `begin_object` and `begin_array` fill as levels nest.
      *
      * Example:
      * ```cove
@@ -1856,51 +1869,91 @@ impl Writer {
      * ```
      */
     static inline Self over(Builder *out, uint32_t indent = 0) {
-        return (Self){ ._out = out, ._indent = indent };
+        Self w;    // not cleared, since `_around` is far larger than most documents need
+        w._out = out;
+        w._indent = indent;
+        w._depth = 0;
+        w._next = _NEXT_VALUE;
+        w._level = _NEXT_NOTHING;
+        w._comma = false;
+
+        return w;
     }
 
     /**
-     * Whether the innermost open level is an object, for the asserts.
+     * Whether a call is right, for the asserts, which a writer that has refused a call leaves alone.
+     *
+     * Parameters:
+     * - `next`: `_next` or `_level`.
+     * - `wanted`: what it must be for the call.
      *
      * Returns:
-     * - `bool`: true in an object, false in an array and outside both.
+     * - `bool`: whether it is that or `_REFUSED`.
      *
      * Cost:
-     * A compare, a load and two shifts.
+     * Two compares.
      */
-    bool _in_object() const {
-        uint32_t level = self._depth - 1;    // wraps outside both, which the compare then rejects
-
-        return level < MAX_DEPTH && (self._objects[level / 64] >> level % 64 & 1) != 0;    // 64: the bits of a word
+    static inline bool _is_right(uint32_t next, uint32_t wanted) {
+        return next == wanted || next == _REFUSED;
     }
 
     /**
-     * Whether a value may be written now, for the asserts: after a key in an object, anywhere in an array, and once
-     * outside both. Levels past `MAX_DEPTH`, where the builder has failed, allow everything.
+     * Whether a call must look closer: it is wrong, or lines are asked for. This is one test for both, since one of
+     * its own for the order made writing small objects about 10% slower.
+     *
+     * Parameters:
+     * - `next`: `_next` or `_level`.
+     * - `wanted`: what it must be for the call.
      *
      * Returns:
-     * - `bool`: whether it may.
+     * - `bool`: whether it must; false for a right call of a writer without indent.
      *
      * Cost:
-     * What `_in_object` costs, and two compares.
+     * Two bit operations and a compare.
      */
-    bool _takes_value() const {
-        return self._depth > MAX_DEPTH || (self._depth == 0 ? !self._comma : self._in_object() == self._after_key);
+    inline bool _needs_care(uint32_t next, uint32_t wanted) const {
+        return (self._indent | (next ^ wanted)) != 0;
     }
 
     /**
-     * The bytes before a key or value: none after a key, else a comma after another item and an indented line's start.
-     *
-     * Returns:
-     * - `size_t`: how many, for `_put_before`.
+     * Fails the builder with `INVALID_SYNTAX`, unless it keeps a failure already, and refuses every later call.
      *
      * Cost:
-     * Three compares, and a multiply when lines are asked for.
+     * A `Builder::fail` and two stores.
      */
-    inline size_t _size_before() const {
-        bool line = self._indent != 0 && self._depth != 0 && !self._after_key;
+    [[gnu::cold, gnu::noinline]] void _refuse() {
+        self._out.fail(error::from_std(error::INVALID_SYNTAX));
+        self._next = _REFUSED;
+        self._level = _REFUSED;
+    }
 
-        return (size_t)self._comma + (line ? 1 + (size_t)self._indent * self._depth : 0);
+    /**
+     * The bytes of a line break and its indent.
+     *
+     * Parameters:
+     * - `depth`: the levels that the line stands in.
+     *
+     * Returns:
+     * - `size_t`: how many, at least one.
+     *
+     * Cost:
+     * A multiply and an add.
+     */
+    inline size_t _line_size(uint32_t depth) const {
+        return 1 + (size_t)self._indent * depth;
+    }
+
+    /**
+     * The bytes of the line break and the indent before a value, which only an array's has.
+     *
+     * Returns:
+     * - `size_t`: how many, 0 without an indent and outside an array.
+     *
+     * Cost:
+     * Two compares, and a `_line_size` when lines are asked for.
+     */
+    inline size_t _line_before_value() const {
+        return self._indent != 0 && self._level == _NEXT_VALUE ? self._line_size(self._depth) : 0;
     }
 
     /**
@@ -1950,23 +2003,40 @@ impl Writer {
     }
 
     /**
-     * Writes what comes before a value.
+     * Writes what comes before a value, or refuses it.
+     *
+     * Returns:
+     * - `bool`: false for a value in a wrong place, which is not to be written.
      *
      * Cost:
-     * What `_size_before` costs, two stores, and a `Builder::append_byte` or a `_break_line`; an `assert` of the order.
+     * Two tests, two stores, and at most a `Builder::append_byte` or a `_break_line`; an `assert` of the order.
      */
-    inline void _before_value() {
-        assert(self._takes_value() && "a value needs a key in an object, and a document has one value");
-        size_t size = self._size_before();
+    [[discardable]] inline bool _before_value() {
+        assert(Self::_is_right(self._next, _NEXT_VALUE) &&
+               "a value needs a key in an object, and a document has one value");
 
-        if (size == 1) {    // a comma, since a line has an indent
+        size_t line = 0;
+
+        if (self._needs_care(self._next, _NEXT_VALUE)) {
+            if (self._next != _NEXT_VALUE) {
+                self._refuse();
+
+                return false;
+            }
+
+            line = self._line_before_value();
+        }
+
+        if (line != 0) {
+            self._break_line((size_t)self._comma + line, self._comma);
+        } else if (self._comma) {
             self._out.append_byte(',');
-        } else if (size != 0) {
-            self._break_line(size, self._comma);
         }
 
         self._comma = true;
-        self._after_key = false;
+        self._next = self._level;
+
+        return true;
     }
 
     /**
@@ -1992,22 +2062,35 @@ impl Writer {
     }
 
     /**
-     * Writes a text as a JSON string after what comes before it, or on a failure nothing. It makes room for all of that
-     * at once, so that nothing grows the builder between the `assert` and the reading of the text.
+     * Writes a text as a JSON string after what comes before it, or on a failure nothing; refuses one in a wrong
+     * place. It makes room for all of that at once, so that nothing grows the builder between the `assert` and the
+     * reading of the text.
      *
      * Parameters:
      * - `text`: the text, valid UTF-8.
      * - `key`: whether it is a key, which a colon follows.
      *
      * Cost:
-     * What `_size_before`, `_put_before` and `write_quoted` cost; an `escaped_length` when room is short.
+     * Two tests and what `_put_before` and `write_quoted` cost; an `escaped_length` when room is short.
      */
     void _quote(Str text, bool key) {
         Builder *out = self._out;
-        size_t before = self._size_before();
+        uint32_t wanted = key ? _NEXT_KEY : _NEXT_VALUE;
         bool comma = self._comma;
+        size_t before = comma;
+
+        if (self._needs_care(self._next, wanted)) {
+            if (self._next != wanted) {
+                self._refuse();
+
+                return;
+            }
+
+            before += key ? self._line_size(self._depth) : self._line_before_value();
+        }
+
         self._comma = !key;
-        self._after_key = key;
+        self._next = key ? _NEXT_VALUE : self._level;
 
         // 2: the quotes; then the colon and its space.
         size_t around = before + 2 + (size_t)key + (size_t)(key && self._indent != 0);
@@ -2046,41 +2129,56 @@ impl Writer {
      * - `object`: whether it is an object.
      *
      * Cost:
-     * What `_before_value` costs, a `Builder::append_byte` and a few bit operations and stores.
+     * What `_before_value` costs, a compare, five stores and a `Builder::append_byte`.
      */
     inline void _begin(bool object) {
-        self._before_value();
-
-        if (self._depth < MAX_DEPTH) {
-            uint64_t bit = (uint64_t)1 << self._depth % 64;    // 64: the bits of a word
-            uint64_t word = self._objects[self._depth / 64];
-            self._objects[self._depth / 64] = object ? word | bit : word & ~bit;
-        } else {
-            self._out.fail(error::from_std(error::TOO_DEEP));
+        if (!self._before_value()) {
+            return;
         }
 
-        self._out.append_byte(object ? '{' : '[');
+        if (self._depth == MAX_DEPTH) {
+            self._out.fail(error::from_std(error::TOO_DEEP));
+            self._refuse();    // since the level has no place in `_around`
+
+            return;
+        }
+
+        self._around[self._depth] = (uint8_t)self._level;
         self._depth++;
+        self._level = object ? _NEXT_KEY : _NEXT_VALUE;
+        self._next = self._level;
         self._comma = false;
+        self._out.append_byte(object ? '{' : '[');
     }
 
     /**
-     * Closes an object or array.
+     * Closes an object or array, or refuses to.
      *
      * Parameters:
      * - `bracket`: its closing bracket.
+     * - `next`: `_next` for an object, which a key without a value changes, and `_level` for an array.
+     * - `wanted`: what it must be.
      *
      * Cost:
-     * Two compares, two stores, a `Builder::append_byte` and at most a `_break_line`.
+     * A test, a load, four stores, a `Builder::append_byte` and at most a `_break_line`.
      */
-    inline void _end(char bracket) {
-        self._depth--;
+    inline void _end(char bracket, uint32_t next, uint32_t wanted) {
+        if (self._needs_care(next, wanted)) {
+            if (next != wanted) {
+                self._refuse();
 
-        if (self._comma && self._indent != 0) {
-            self._break_line(1 + (size_t)self._indent * self._depth, false);
+                return;
+            }
+
+            if (self._comma) {
+                self._break_line(self._line_size(self._depth - 1), false);
+            }
         }
 
+        self._depth--;
         self._out.append_byte(bracket);
+        self._level = self._around[self._depth];
+        self._next = self._level;
         self._comma = true;
     }
 
@@ -2114,7 +2212,8 @@ impl Writer {
     }
 
     /**
-     * Ends the object that was started last and is still open, which debug builds assert.
+     * Ends the object that was started last and is still open. Debug builds assert that it is one and that its last key
+     * has a value; without asserts, a mistake fails the builder with `INVALID_SYNTAX`.
      *
      * Cost:
      * At most two appends to the builder.
@@ -2135,10 +2234,10 @@ impl Writer {
      * ```
      */
     void end_object() {
-        assert((self._depth > MAX_DEPTH || self._in_object()) && !self._after_key &&
+        assert(Self::_is_right(self._next, _NEXT_KEY) &&
                "end_object() closes an object, and its last key needs a value");
 
-        self._end('}');
+        self._end('}', self._next, _NEXT_KEY);
     }
 
     /**
@@ -2172,7 +2271,8 @@ impl Writer {
     }
 
     /**
-     * Ends the array that was started last and is still open, which debug builds assert.
+     * Ends the array that was started last and is still open. Debug builds assert that it is one; without asserts, a
+     * mistake fails the builder with `INVALID_SYNTAX`.
      *
      * Cost:
      * At most two appends to the builder.
@@ -2193,8 +2293,8 @@ impl Writer {
      * ```
      */
     void end_array() {
-        assert((self._depth > MAX_DEPTH || (self._depth > 0 && !self._in_object())) && "end_array() closes an array");
-        self._end(']');
+        assert(Self::_is_right(self._level, _NEXT_VALUE) && "end_array() closes an array");
+        self._end(']', self._level, _NEXT_VALUE);
     }
 
     /**
@@ -2207,14 +2307,13 @@ impl Writer {
      * What `key` costs, without its check.
      */
     void _key_unchecked(Str name) {
-        assert((self._depth > MAX_DEPTH || (self._in_object() && !self._after_key)) &&
-               "a key belongs in an object, and a value must follow it");
-
+        assert(Self::_is_right(self._next, _NEXT_KEY) && "a key belongs in an object, and a value must follow it");
         self._quote(name, true);
     }
 
     /**
-     * Writes a member's key, whose value comes next, in an object, which debug builds assert. A repeat is not found.
+     * Writes a member's key, whose value comes next. Debug builds assert that it stands in an object and not behind
+     * another key; without asserts, one that does not fails the builder with `INVALID_SYNTAX`. A repeat is not found.
      *
      * Parameters:
      * - `name`: the key; one that is not UTF-8 fails the builder with `INVALID_ENCODING`.
@@ -2259,7 +2358,9 @@ impl Writer {
      * What `write_str` costs, without its check.
      */
     void _write_str_unchecked(Str text) {
-        assert(self._takes_value() && "a value needs a key in an object, and a document has one value");
+        assert(Self::_is_right(self._next, _NEXT_VALUE) &&
+               "a value needs a key in an object, and a document has one value");
+
         self._quote(text, false);
     }
 
@@ -2498,7 +2599,7 @@ impl Writer {
      * ```
      */
     void write_raw(Str json) {
-        assert(self._may_read(json, self._size_before() + json.len) &&
+        assert(self._may_read(json, (size_t)self._comma + self._line_before_value() + json.len) &&
                "the text lies in the builder's memory, which this write changes");
 
         self._before_value();
@@ -2506,14 +2607,16 @@ impl Writer {
     }
 
     /**
-     * Ends the document, and gives the builder's first failure. Debug builds assert that nothing is left open.
+     * Ends the document, and gives the builder's first failure. When there is none, debug builds assert that a value
+     * was written and that nothing is left open; without asserts, a mistake is `INVALID_SYNTAX`.
      *
      * Returns:
-     * - `Error`: `INVALID_ENCODING`, `OUT_OF_RANGE` or `TOO_DEEP` for a value that JSON cannot hold, `OUT_OF_MEMORY`
-     *   when the builder could not grow, any failure that the builder kept before, or success.
+     * - `Error`: `INVALID_ENCODING`, `OUT_OF_RANGE` or `TOO_DEEP` for a value that JSON cannot hold, `INVALID_SYNTAX`
+     *   for a call in a wrong order, `OUT_OF_MEMORY` when the builder could not grow, any failure that the builder kept
+     *   before, or success.
      *
      * Cost:
-     * A load, and an `assert`.
+     * A compare and a load, and two `assert`s.
      *
      * Example:
      * ```cove
@@ -2532,7 +2635,15 @@ impl Writer {
      * ```
      */
     Error finish() {
-        assert(self._depth == 0 && "an object or array is still open");
+        // After a failure the document need not be whole. _REFUSED remembers one that clear() took from the builder.
+        assert((self._depth == 0 || self._next == _REFUSED || self._out.error().failed()) &&
+               "an object or array is still open");
+
+        assert((self._next != _NEXT_VALUE || self._out.error().failed()) && "a document has a value");
+
+        if (self._next != _NEXT_NOTHING) {
+            self._refuse();
+        }
 
         return self._out.error();
     }

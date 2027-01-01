@@ -40,7 +40,7 @@ Of plan `std-protobuf-wire`, not the user's, and open to change:
 - `MAX_DEPTH` is 100, as in protobuf's C++ and Java. A level takes 4 bytes in the reader and 8 in the writer.
 - The writer leaves one byte for a message's length and moves a body of 128 bytes or more.
 - A call of the writer in a wrong order fails an `assert`, and without asserts it fails the builder with `INVALID_SYNTAX`, since output is right or says that it is not. An open run has a mark in `_open`, as a group has. An `end_` function takes its own mark away, so another kind's leaves a place past the builder's end, which the check for long bodies finds at no cost. The flag `_packed` stays beside the marks: reading the innermost level's mark instead made writing `items` 1.7 times slower, since the compiler no longer knew when a field needs a tag.
-- `std::json::Writer` and `std::xml::Writer` only assert it. Without asserts, `finish()` gives success with an object or element still open.
+- `std::json::Writer`, `std::xml::Writer` and `std::csv::Writer` do the same since 2027-01-01, when the user made it the rule for all writers ([Parsers](parsers.md)).
 - `end_message` after a failure inside the message adds no bytes, but may still fill in the length of a body that fit.
 - `std::protobuf::wire` holds the varints and zigzag alone, public, for generated code.
 - `Builder::as_slice_mut` is a method of its own, as `String`'s is, and not the trait's: a text does not pass for a writable `Slice<char>` by itself.

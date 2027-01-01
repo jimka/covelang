@@ -20,11 +20,11 @@ Changes on `main` that are in no release yet. This website describes `main`. [Al
 ### New in the standard library
 
 - [`std::encoding`](std/encoding.md) writes bytes as hexadecimal, URL text and base64, and reads them back. `std::error` gets the codes `INVALID_HEX` and `INVALID_ESCAPE`. `std::text::simdutf` now takes its `Base64` from there, and code that uses `simdutf::Base64` stays as it is.
-- [`std::json`](std/json.md) reads and writes JSON: `Reader` steps through a text without memory, `Writer` writes into a `Builder`, and `std::json::tree` holds a document as a tree.
-- [`std::csv`](std/csv.md) reads and writes comma-separated values: `Reader` reads a row at a time, from a text or from a file or pipe of any size, and `Writer` writes into a `Builder`.
+- [`std::json`](std/json.md) reads and writes JSON: `Reader` steps through a text without memory, `Writer` writes into a `Builder` and refuses calls in a wrong order, and `std::json::tree` holds a document as a tree.
+- [`std::csv`](std/csv.md) reads and writes comma-separated values: `Reader` reads a row at a time, from a text or from a file or pipe of any size, and `Writer` writes into a `Builder` and refuses calls in a wrong order.
 - [`std::toml`](std/toml.md) reads TOML 1.1 into a tree, whose values know their places in the text.
 - [`std::ini`](std/ini.md) reads INI files: `Reader` steps through sections and entries without memory, and takes an argument for each thing that a dialect has beyond the default.
-- [`std::xml`](std/xml.md) reads and writes XML: `Reader` steps through a text without memory and never expands or loads what a document type declares, and `Writer` writes into a `Builder`.
+- [`std::xml`](std/xml.md) reads and writes XML: `Reader` steps through a text without memory and never expands or loads what a document type declares, and `Writer` writes into a `Builder` and refuses calls in a wrong order.
 - [`std::protobuf`](std/protobuf.md) reads and writes the binary format of Protocol Buffers without a schema: `Reader` steps through a message without memory, and `Writer` writes into a `Builder`. Generated messages are planned.
 - `utf8::is_valid` tells whether a text is UTF-8, and `string::Builder` has `as_slice_mut`, to change bytes already written.
 - `Str::line_and_column` gives the line and column of a byte in a text.

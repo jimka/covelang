@@ -925,9 +925,11 @@ Writes comma-separated values into a [`string::Builder`](string.md#Builder). A t
 the delimiter, a `"` or a line end. Two more texts are, so that a [`Reader`](#Reader) gives back what was written: the only
 field of a row when it is empty, since an empty line is no row, and a first field that starts with a byte order mark.
 
-It keeps its first error in the builder. Nothing is written after that, and [`finish()`](#Writer.finish) returns it.
+It writes nothing after a failure, which the builder keeps and [`finish()`](#Writer.finish) returns. Calls in a wrong order are
+mistakes of the program and fail an `assert`; without asserts they fail the builder with `INVALID_SYNTAX`.
 
 A program that writes more than it wants in memory takes the text out of the builder between two rows and clears it.
+That forgets a failure too, so test the builder's `error()` first.
 
 A spreadsheet runs a field that starts with `=`, `+`, `-` or `@` as a formula, and quotes do not prevent it. The
 writer does not change such a text, since every other program would then read another text. Where the texts come from
@@ -955,11 +957,11 @@ assert(text.as_str() == "\"5\"\" pipe\",3,2.5\n");
 
 Impls: [`impl Writer`](#impl-Writer).
 
-[lib/std/csv.cove:1453](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1453)
+[lib/std/csv.cove:1455](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1455)
 
 ## <a id="impl-Writer"></a>`impl Writer`
 
-[lib/std/csv.cove:1461](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1461)
+[lib/std/csv.cove:1463](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1463)
 
 ### <a id="Writer.over"></a>`Writer::over`
 
@@ -1001,7 +1003,7 @@ w.end_row();
 assert(text.as_str() == "1,5;\"a;b\"\r\n");
 ```
 
-[lib/std/csv.cove:1494](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1494)
+[lib/std/csv.cove:1496](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1496)
 
 ### <a id="Writer.write_str"></a>`Writer::write_str`
 
@@ -1037,7 +1039,7 @@ w.end_row();
 assert(text.as_str() == "plain text,\"red, green\"\n");
 ```
 
-[lib/std/csv.cove:1584](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1584)
+[lib/std/csv.cove:1601](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1601)
 
 ### <a id="Writer.write_int"></a>`Writer::write_int`
 
@@ -1073,7 +1075,7 @@ w.end_row();
 assert(text.as_str() == "-1,0,1\n");
 ```
 
-[lib/std/csv.cove:1638](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1638)
+[lib/std/csv.cove:1655](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1655)
 
 ### <a id="Writer.write_uint"></a>`Writer::write_uint`
 
@@ -1107,7 +1109,7 @@ w.end_row();
 assert(text.as_str() == "18446744073709551615\n");
 ```
 
-[lib/std/csv.cove:1668](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1668)
+[lib/std/csv.cove:1685](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1685)
 
 ### <a id="Writer.write_double"></a>`Writer::write_double`
 
@@ -1143,7 +1145,7 @@ w.end_row();
 assert(text.as_str() == "0.1,1e+100\n");
 ```
 
-[lib/std/csv.cove:1700](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1700)
+[lib/std/csv.cove:1717](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1717)
 
 ### <a id="Writer.end_row"></a>`Writer::end_row`
 
@@ -1151,10 +1153,11 @@ assert(text.as_str() == "0.1,1e+100\n");
 void end_row()
 ```
 
-Ends the row, which must have a field; debug builds assert it.
+Ends the row, which must have a field. Debug builds assert it; without asserts, a row without one fails the
+builder with `INVALID_SYNTAX`.
 
 Cost:  
-A test and one or two [`Builder::append`](string.md#Builder.append)s of at most 2 bytes.
+Two tests and one or two [`Builder::append`](string.md#Builder.append)s of at most 2 bytes.
 
 Example:
 
@@ -1174,7 +1177,7 @@ w.end_row();
 assert(text.as_str() == "\"\"\n2\n");    // without the quotes, the first line would be no row
 ```
 
-[lib/std/csv.cove:1728](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1728)
+[lib/std/csv.cove:1746](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1746)
 
 ### <a id="Writer.write_row"></a>`Writer::write_row`
 
@@ -1186,7 +1189,7 @@ Writes a whole row of texts: [`write_str`](#Writer.write_str) for each, then [`e
 
 Parameters:
 
-- `texts`: the fields, at least one.
+- `texts`: the fields, at least one, as for [`end_row`](#Writer.end_row).
 
 Cost:  
 What those calls cost.
@@ -1207,7 +1210,7 @@ w.write_row(header);
 assert(text.as_str() == "id,name\n");
 ```
 
-[lib/std/csv.cove:1763](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1763)
+[lib/std/csv.cove:1782](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1782)
 
 ### <a id="Writer.finish"></a>`Writer::finish`
 
@@ -1215,15 +1218,17 @@ assert(text.as_str() == "id,name\n");
 Error finish() const
 ```
 
-The first error of the writing, once the last row was ended, which debug builds assert. The text stays in the
-builder.
+The first error of the writing, once the last row was ended. When there is none, debug builds assert that it was;
+without asserts, a row that is still open is `INVALID_SYNTAX`. Writing no row at all is right. The text stays in
+the builder.
 
 Returns:
 
-- [`Error`](error.md#Error): the builder's: `OUT_OF_MEMORY` when it could not grow, with the text up to there; else success.
+- [`Error`](error.md#Error): `INVALID_SYNTAX` for a call in a wrong order, `OUT_OF_MEMORY` when the builder could not grow, with
+the text up to there, any failure that the builder kept before, or success.
 
 Cost:  
-A load.
+A test and a load, and an `assert`.
 
 Example:
 
@@ -1243,4 +1248,4 @@ csv::Error e = w.finish();
 assert(e.failed());
 ```
 
-[lib/std/csv.cove:1798](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1798)
+[lib/std/csv.cove:1819](https://github.com/jimka/covelang/blob/main/lib/std/csv.cove#L1819)
