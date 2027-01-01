@@ -1,6 +1,6 @@
 # Protocol Buffers
 
-`std::protobuf`, a tier 3 format written in Cove: a schema-free pull reader and writer of the binary format, a runtime for generated messages, and `protoc-gen-cove`, a protoc plugin written in Cove. The reader and the writer are implemented, from plan `std-protobuf-wire` (2026-12-31), the first of four; the rest is decided and not planned. The convention shared with the other parsers is in [Parsers](parsers.md). The guide is `docs/std/protobuf.md`, the reasons `docs/rationale/protobuf.md`.
+`std::protobuf`, a tier 3 format written in Cove: a schema-free pull reader and writer of the binary format, a runtime for generated messages, and `protoc-gen-cove`, a protoc plugin written in Cove. The reader and the writer are implemented, from plan `std-protobuf-wire` (2026-12-31), and the runtime, from plan `std-protobuf-messages` (2027-01-01), the first two of four; the rest is decided and not planned. The convention shared with the other parsers is in [Parsers](parsers.md). The guide is `docs/std/protobuf.md`, the reasons `docs/rationale/protobuf.md`.
 
 ## Decisions
 
@@ -45,14 +45,22 @@ Of plan `std-protobuf-wire`, not the user's, and open to change:
 - `std::protobuf::wire` holds the varints and zigzag alone, public, for generated code.
 - `Builder::as_slice_mut` is a method of its own, as `String`'s is, and not the trait's: a text does not pass for a writable `Slice<char>` by itself.
 
-## What the runtime for generated messages must know
+Of plan `std-protobuf-messages` (2027-01-01), the second of four, not the user's, and open to change:
 
-- It builds on `std::protobuf::wire`. A `switch` on whole tags over `wire::read_varint` read `items` at 3.6 GB/s, 2.1 times as fast as `Reader`. The sketch passes unknown fields with a `Reader` over the rest and `skip()`.
-- There are two faster ways to write lengths than the writer's. For 98,875 bytes in 2,000 messages, the plan's prototype took 30.0 µs when it computed all sizes first, and 20.6 µs when it wrote from the end backwards and copied the result. The writer took 36.8 µs, and protozero 112 µs. The runtime chooses; its choice does not touch the writer.
-- `finish()` does not look inside a `LEN` field that nobody entered. Generated code must decode every message that its schema names, or it passes damage on.
-- A nested message that is not repeated and comes twice is merged, as the protocol says. The last one counts only for numbers, strings and bytes.
-- A wrong wire type is an unknown field there, not `WRONG_TYPE`.
-- `wire::write_varint` checks no room.
+- The runtime is a module of its own, `std::protobuf::message`, beside the reader as `std::json::tree` is. A table row's kind is the number that `descriptor.proto` gives the type, so that ProtoJSON needs only names beside it.
+- **What a generated module promises** is the comment at the top of `lib/std/protobuf/message.cove`. `protoc-gen-cove` must keep to it, and the fixtures `tests/std/source/protobuf/{shop,old,kinds}.cove` show it: every kind of field, both paths, and messages of other files.
+- A direct message has its table too. What is rare goes to the walk over the rows (`_read_other`), so every rule stands once. The direct path adds two functions per message and no rule.
+- `_X_read`, `_X_write` and `_X_table` are exported on both paths. A direct message calls the functions of a nested one, and a walk uses the nested one's rows. So no module knows another's path.
+- Encoding goes from the last field to the first, into the builder's free room, and moves the result once. The prototype took 20.6 µs for `items` so, and 30.0 µs when it computed all sizes first.
+- Repeated messages lie in one array by value. An array of pointers was up to 5% slower. An array's capacity lies in the 8 bytes before its elements, so a `Slice` is all that the struct holds.
+- **An array has a capacity when its pointer is not null,** even at length 0. A map entry of a closed enum without a name is taken out again, and its array may then be empty. Judged by the length, each such entry would count and take room for all that follow it.
+- A tag of 32 set bits, `_NO_TAG`, ends the rows, so no reader of tags may let it through. `_read_long_tag` refuses it.
+- The row of a map entry's value has `_REQUIRED` when its message type has a required field of its own, since a null value is an empty message and lacks it. Without it, `encode` would write a message that no reader takes.
+- A required message or group has no bit in `_has`. Its pointer says whether it is there.
+- A tag is written `N << 3 | type`, with `NU` for a field number of 2^28 or more, whose tag passes `int`.
+- std refuses a varint of more than 64 bits and a tag of more than 32, as the reader does. upb gave the same answer on all 19,000 changed messages of the benchmark's test. protobuf's C++ cuts them (the plan's prototype).
+- `Builder::truncate` asserts that its length is not past the text. Without asserts such a length is the builder's failure `OUT_OF_RANGE`, and the text stays.
+- The user's guide says that the generator is still to come. The plan of `protoc-gen-cove` takes that out, in `docs/std/protobuf.md`, the tour, From C to Cove and the release notes.
 
 ## Measured
 
@@ -71,15 +79,31 @@ Of plan `std-protobuf-wire`, not the user's, and open to change:
 - For one small message, making the reader and `finish()` count. protozero has neither a kept error nor levels, and throws an exception instead. There was no target.
 - `docs/performance/results.md` has a later run's figures, of 2027-01-01 on the merged code: 1.5, 1.6, 2.7, 0.72, 2.9 and 1.7, in the table's order.
 
+Generated messages, `bench/compare/source/messages_test.cove` on 2027-01-01, the same machine and flags, upb 37.1 with its fast decoder and prost 0.14.6:
+
+| | Direct | Tables | upb | prost |
+| --- | --- | --- | --- | --- |
+| decode the items | 63 µs | 78 µs | 116 µs | 286 µs |
+| decode the tile | 1.04 ms | 1.28 ms | 2.56 ms | 3.88 ms |
+| decode one item | 15.6 ns | 22.4 ns | 36.4 ns | 50.4 ns |
+| encode the items | 31 µs | 79 µs | 102 µs | 65 µs |
+| encode the tile | 0.88 ms | 1.21 ms | 1.64 ms | 2.72 ms |
+| encode one item | 12.6 ns | 25.1 ns | 37.7 ns | 13.2 ns |
+
+- The target was 0.8 of the time of the faster of both for direct code, a ratio of 1.25, and the same against upb alone for tables. Every row meets it but one: direct code encodes one small item of 45 bytes in 12.6 ns and prost in 13.2, about 0.95 of prost's time. The user accepted that (user decision, 2027-01-01), so it is not tuned further. Leaving out the last move, the check for UTF-8 or both, copying the short text inline and inlining `_write_repeated` did not change that.
+- `docs/performance/results.md` does not have these works yet. The next full run adds them.
+
 ## Known gaps
 
 - A builder that is cleared inside a message and then filled past the message's start is not found. Without that, `end_message` finds it.
-- The test that a text lies outside the builder's memory has four copies: `std::protobuf`, `std::xml`, `std::json` and `std::csv`. One method of `Builder` could replace them.
+- The test that a text lies outside the builder's memory has five copies: `std::protobuf`, `std::protobuf::message`, `std::xml`, `std::json` and `std::csv`. One method of `Builder` could replace them, and could fail the builder. Without asserts, all five write a text from a block that growth has freed, and report nothing.
 - protozero reads no groups, so the benchmark's test of damaged messages leaves them out. The recursive reader in `tests/std/source/protobuf_test.cove` covers them.
-- Google's conformance suite is not run. It tests generated messages and needs protoc.
+- A null given to a `set_x` of a message in a `oneof` leaves the case at that member, and `encode` writes nothing for it. The plan of `protoc-gen-cove` decides what a null means there.
+- `encode` finds a message of 2 GiB or more only once it is written, so the builder takes that memory first.
+- `encode` copies unknown fields as they are, without counting the levels of groups in them. A message moved below another by the program can so be written deeper than 100 levels, which a reader refuses.
+- Google's conformance suite is not run. It needs a program built from its own schema, so it waits for `protoc-gen-cove`. Until then the fixtures are compared with samples that protoc 37.1 encoded, with `Reader` over every changed byte of them, and with upb.
 - The speed is not measured on Arm hardware. The code has no target files, and std's tests run under QEMU.
 
 ## Open
 
 - How a `.proto` file's path is chosen: in the file, on the `import generate` line or in the project. The plan of `protoc-gen-cove` decides it.
-- Whether std's own tests need protoc, or check in their generated code.
