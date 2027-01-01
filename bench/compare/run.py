@@ -13,6 +13,7 @@ standard output; build steps and cove's output go to standard error. It needs no
 library.
 """
 
+import concurrent.futures
 import datetime
 import hashlib
 import os
@@ -73,6 +74,11 @@ INIH_FLAGS: list[str] = ["-O2", "-DNDEBUG", "-DINI_ALLOW_MULTILINE=0", "-DINI_AL
 # The same for protozero and protobuf_test.cove's map tile.
 PROTOZERO_DIR: pathlib.Path = pathlib.Path(os.environ.get("PROTOZERO_DIR", ""))
 PROTOBUF_DIR: pathlib.Path = pathlib.Path(os.environ.get("PROTOBUF_DIR", ""))
+# The same for upb, whose directory's name ends in protobuf's version. -O3 and its fast decoder, whose tail calls it
+# leaves out unless asked. Its JSON and text formats and its tests are not compiled.
+UPB_DIR: pathlib.Path = pathlib.Path(os.environ.get("UPB_DIR", ""))
+UPB_FLAGS: list[str] = ["-O3", "-DNDEBUG", "-DUPB_ENABLE_FASTTABLE"]
+UPB_LEFT_OUT: set[str] = {"conformance", "json", "stage0", "text"}  # stage0: for a build without cmake/'s tables
 DIRECTXMATH_TAG: str = "oct2024"  # the release of the headers in cxx/third_party/DirectXMath
 GLM_VERSION: re.Pattern[str] = re.compile(r"#define GLM_VERSION_(MAJOR|MINOR|PATCH|REVISION) (\d+)")
 
@@ -159,7 +165,7 @@ def check_dependencies(cxx: str) -> None:
                             ("the CSV files", CSV_DIR), ("tomlc17", TOMLC17_DIR),
                             ("the TOML documents", TOML_DIR), ("pugixml", PUGIXML_DIR),
                             ("the XML documents", XML_DIR), ("inih", INIH_DIR), ("the INI files", INI_DIR),
-                            ("protozero", PROTOZERO_DIR), ("the map tile", PROTOBUF_DIR)):
+                            ("protozero", PROTOZERO_DIR), ("the map tile", PROTOBUF_DIR), ("upb", UPB_DIR)):
         if not (directory / "fetched").is_file():  # the stamp make bench-deps leaves once it has checked them
             stop(f"{name} not found in '{directory}'; run make bench-deps")
 
@@ -268,6 +274,7 @@ def build_foreign(flag_set: FlagSet, cxx: str, toolchain: str = "") -> None:
     run([clang, "-std=c17", *INIH_FLAGS, *flag_set.cflags, "-c", str(INIH_DIR / "ini.c"), "-o", objects[13]])
     run([cxx, *CXX_FLAGS, f"-I{PROTOZERO_DIR / 'include'}", *flag_set.cflags, "-c", "cxx/protobuf.cpp", "-o",
          objects[14]])
+    objects += build_upb(clang, flag_set, foreign)
     (foreign / "libcompare_cxx.a").unlink(missing_ok=True)
     run(["ar", "rcs", str(foreign / "libcompare_cxx.a"), *objects])
     target = HERE / "build" / (f"rust-{flag_set.name}" + ("-llvm20" if toolchain else ""))
@@ -277,6 +284,32 @@ def build_foreign(flag_set: FlagSet, cxx: str, toolchain: str = "") -> None:
     shutil.copyfile(target / "release/libcompare_rust.a", foreign / "libcompare_rust.a")
     run([ZIG, "build-lib", *ZIG_FLAGS, f"-mcpu={flag_set.zigcpu}", "--cache-dir", str(HERE / "build/zig-cache"),
          "zig/compare.zig", f"-femit-bin={foreign / 'libcompare_zig.a'}"])
+
+
+def build_upb(clang: str, flag_set: FlagSet, foreign: pathlib.Path) -> list[str]:
+    """
+    Compiles upb and its loops (cxx/upb.c), several files at a time.
+
+    Args:
+        clang: the C compiler.
+        flag_set: the target flags.
+        foreign: where the objects go.
+
+    Returns:
+        The objects' paths.
+    """
+    sources = [path for path in sorted((UPB_DIR / "upb").rglob("*.c")) if not UPB_LEFT_OUT & set(path.parts)]
+    sources += [UPB_DIR / "third_party/utf8_range/utf8_range.c", HERE / "cxx/upb.c"]
+    include = [f"-I{UPB_DIR / name}" for name in ("", "upb/reflection/cmake", "third_party/utf8_range")]
+    objects = [str(foreign / ("upb_" + "_".join(path.parts[-3:]) + ".o")) for path in sources]  # [-3:] tells all apart
+
+    def compile_one(source: pathlib.Path, target: str) -> None:
+        run([clang, "-std=c17", *UPB_FLAGS, *include, *flag_set.cflags, "-c", str(source), "-o", target])
+
+    with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+        list(pool.map(compile_one, sources, objects))  # list, so that a failure stops here
+
+    return objects
 
 
 def o3_project() -> pathlib.Path:
@@ -441,7 +474,8 @@ def describe_setup(cxx: str, v3_line: str) -> str:
         f"tomlc17 at {TOMLC17_DIR.name.removeprefix('tomlc17-')[:8]} and inih at "
         f"{INIH_DIR.name.removeprefix('inih-')[:8]} (all four compiled by clang at -O2 with the run's flags), "
         f"expat {versions[6]} (Ubuntu's library), protozero "
-        f"{protozero[1] if protozero else 'of no known version'} (headers), zsv at "
+        f"{protozero[1] if protozero else 'of no known version'} (headers), upb of protobuf "
+        f"{UPB_DIR.name.removeprefix('upb-')} (compiled by clang at -O3 with the run's flags), zsv at "
         f"{ZSV_DIR.name.removeprefix('zsv-')[:8]} (compiled by clang at -O3 with the run's flags); crates "
         + ", ".join(f"{name} {version}" for name, version in crates if name not in ("compare_rust", "cfg-if"))
         + ".",

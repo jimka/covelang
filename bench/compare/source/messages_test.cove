@@ -1,0 +1,337 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::protobuf::message against upb and prost: whole messages decoded into structs and encoded from them, on both of
+// std's paths, by the items, one of them and the map tile of protobuf_test (docs/performance.md).
+import harness;
+import foreign;
+import messages;
+import protobuf_test;
+import std::bench;
+import std::error { Error };
+import std::mem::arena { Arena };
+import std::protobuf::message;
+import std::string { Str, Builder };
+import std::test;
+import std::types;
+import std::libc::stdlib { free, malloc };
+import std::libc::string as cstring { memcpy };    // `as`, since std::string binds `string`
+
+/** The schema of the items in binary form, a FileDescriptorSet, from which upb builds its tables. protoc made it. */
+static const Str ITEMS_SCHEMA =
+    "\x0A\xD6\x01\x0A\x0Bitems.proto\x12\x05" "bench\"\x89\x01\x0A\x04Item\x12\x0E\x0A\x02id\x18\x01 \x01(\x05R\x02id"
+    "\x12\x12\x0A\x04name\x18\x02 \x01(\x09R\x04name\x12\x14\x0A\x05price\x18\x03 \x01(\x01R\x05price\x12\x12\x0A\x04t"
+    "ags\x18\x04 \x03(\x05R\x04tags\x12\x19\x0A\x08in_stock\x18\x05 \x01(\x08R\x07inStock\x12\x18\x0A\x07updated\x18"
+    "\x06 \x01(\x03R\x07updated\",\x0A\x07" "Catalog\x12!\x0A\x05items\x18\x01 \x03(\x0B" "2\x0B.bench.ItemR\x05itemsb"
+    "\x06proto3";
+
+/** The same of the map tile: https://github.com/mapbox/vector-tile-spec, without its extensions. */
+static const Str TILE_SCHEMA =
+    "\x0A\xE4\x05\x0A\x0Atile.proto\x12\x0Bvector_tile\"\xC8\x05\x0A\x04Tile\x12/\x0A\x06layers\x18\x03 \x03(\x0B" "2"
+    "\x17.vector_tile.Tile.LayerR\x06layers\x1A\xE8\x01\x0A\x05Value\x12!\x0A\x0Cstring_value\x18\x01 \x01(\x09R\x0Bst"
+    "ringValue\x12\x1F\x0A\x0B" "float_value\x18\x02 \x01(\x02R\x0A" "floatValue\x12!\x0A\x0C" "double_value\x18\x03 "
+    "\x01(\x01R\x0B" "doubleValue\x12\x1B\x0A\x09int_value\x18\x04 \x01(\x03R\x08intValue\x12\x1D\x0A\x0Auint_value"
+    "\x18\x05 \x01(\x04R\x09uintValue\x12\x1D\x0A\x0Asint_value\x18\x06 \x01(\x12R\x09sintValue\x12\x1D\x0A\x0A" "bool"
+    "_value\x18\x07 \x01(\x08R\x09" "boolValue\x1A\x8D\x01\x0A\x07" "Feature\x12\x11\x0A\x02id\x18\x01 \x01(\x04:\x01"
+    "0R\x02id\x12\x16\x0A\x04tags\x18\x02 \x03(\x0D" "B\x02\x10\x01R\x04tags\x12" "7\x0A\x04type\x18\x03 \x01(\x0E" "2"
+    "\x1A.vector_tile.Tile.GeomType:\x07UNKNOWNR\x04type\x12\x1E\x0A\x08geometry\x18\x04 \x03(\x0D" "B\x02\x10\x01R"
+    "\x08geometry\x1A\xD2\x01\x0A\x05Layer\x12\x1B\x0A\x07version\x18\x0F \x02(\x0D:\x01" "1R\x07version\x12\x12\x0A"
+    "\x04name\x18\x01 \x02(\x09R\x04name\x12" "5\x0A\x08" "features\x18\x02 \x03(\x0B" "2\x19.vector_tile.Tile.Feature"
+    "R\x08" "features\x12\x12\x0A\x04keys\x18\x03 \x03(\x09R\x04keys\x12/\x0A\x06values\x18\x04 \x03(\x0B" "2\x17.vect"
+    "or_tile.Tile.ValueR\x06values\x12\x1C\x0A\x06" "extent\x18\x05 \x01(\x0D:\x04" "4096R\x06" "extent\"?\x0A\x08Geom"
+    "Type\x12\x0B\x0A\x07UNKNOWN\x10\x00\x12\x09\x0A\x05POINT\x10\x01\x12\x0E\x0A\x0ALINESTRING\x10\x02\x12\x0B\x0A"
+    "\x07POLYGON\x10\x03";
+
+/** A small map tile, with every field that the large one has but the values of other types than text. */
+static const Str SMALL_TILE =
+    "\x1A\x1F\x0A\x01" "a\x12\x0D\x08\x01\x12\x02\x00\x00\x18\x01\"\x03\x09" "2\"\x1A\x01k\"\x03\x0A\x01v(\x80 x\x02";
+
+enum : size_t {
+    ROOM = (size_t)1 << 26,    // the arena: 64 MiB, more than any work needs
+};
+
+/** Where std decodes. Each pass starts at the same mark, so that it uses the same memory. */
+static Arena arena;
+
+/** What std's encode works write: one of the two is not null. They lie in the arena below each pass's mark. */
+static const messages::Catalog *items;
+static const messages::Tile *tile;
+
+/** Where std's encode works write. It keeps its memory from one pass to the next. */
+static Builder out;
+
+/** The loops of one kind of message, by std's two paths and by prost. upb's loops take both kinds. */
+struct Loops {
+    Loop decode;
+    Loop encode;
+    Loop decode_by_rows;
+    Loop encode_by_rows;
+    Loop prost_decode;
+    Loop prost_encode;
+}
+
+static void decode_items(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        char *mark = arena.mark();
+
+        const messages::Catalog *message, Error _, size_t _ = messages::Catalog::decode((Str){ in.text, in.text_len },
+                                                                                        &arena);
+
+        bench::keep(message);
+        in.result = message != nullptr;
+        arena.reset(mark);
+    }
+}
+
+static void decode_tile(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        char *mark = arena.mark();
+
+        const messages::Tile *message, Error _, size_t _ = messages::Tile::decode((Str){ in.text, in.text_len },
+                                                                                  &arena);
+
+        bench::keep(message);
+        in.result = message != nullptr;
+        arena.reset(mark);
+    }
+}
+
+/** Decodes by a table, as a module on the table path does. */
+static void decode_by_rows(Inputs *in, size_t n, const message::_Table *table) {
+    for (size_t i = 0; i < n; i++) {
+        char *mark = arena.mark();
+        const void *made, Error _, size_t _ = message::_decode(table, (Str){ in.text, in.text_len }, &arena);
+        bench::keep(made);
+        in.result = made != nullptr;
+        arena.reset(mark);
+    }
+}
+
+static void decode_items_by_rows(Inputs *in, size_t n) {
+    decode_by_rows(in, n, &messages::_Catalog_table);
+}
+
+static void decode_tile_by_rows(Inputs *in, size_t n) {
+    decode_by_rows(in, n, &messages::_Tile_table);
+}
+
+/** Ends a pass of an encode work: an error, which the builder keeps, leaves the bytes of none. */
+static void end_pass(Inputs *in) {
+    bench::keep(out.as_str().data);
+    in.result = out.error().failed() ? 0 : out.len();
+}
+
+static void encode_items(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        out.clear();
+        (void)items.encode(&out);    // whose error end_pass sees
+        end_pass(in);
+    }
+}
+
+static void encode_tile(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        out.clear();
+        (void)tile.encode(&out);
+        end_pass(in);
+    }
+}
+
+static void encode_items_by_rows(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        out.clear();
+        (void)message::_encode(&messages::_Catalog_table, items, &out);
+        end_pass(in);
+    }
+}
+
+static void encode_tile_by_rows(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        out.clear();
+        (void)message::_encode(&messages::_Tile_table, tile, &out);
+        end_pass(in);
+    }
+}
+
+static const Loops ITEMS_LOOPS = {
+    decode_items, encode_items, decode_items_by_rows, encode_items_by_rows, rust_items_decode, rust_items_encode
+};
+static const Loops TILE_LOOPS = {
+    decode_tile, encode_tile, decode_tile_by_rows, encode_tile_by_rows, rust_tile_decode, rust_tile_encode
+};
+
+/** Points the decode works at a message, and keeps it decoded for std's encode works. */
+static const Loops *use(Str text, bool is_tile) {
+    if (arena.mark() == nullptr) {
+        Arena made, Error e = Arena::reserve(ROOM);
+        test::succeeded(e);
+        arena = made;
+    }
+
+    protobuf_test::use_message(text);
+    Error e;
+
+    if (is_tile) {
+        tile, e, _ = messages::Tile::decode(text, &arena);
+    } else {
+        items, e, _ = messages::Catalog::decode(text, &arena);
+    }
+
+    test::succeeded(e);
+
+    return is_tile ? &TILE_LOOPS : &ITEMS_LOOPS;
+}
+
+/** upb's map for the message at inputs' text. */
+static void *make_upb(bool is_tile) {
+    Str schema = is_tile ? TILE_SCHEMA : ITEMS_SCHEMA;
+
+    void *made = upb_messages_new(&harness::inputs, schema.data, schema.len,
+                                  is_tile ? "vector_tile.Tile" : "bench.Catalog");
+
+    test::require(made != nullptr);
+
+    return made;
+}
+
+/** The four works of a message against both contenders. `names` are the works' names in the order of their loops. */
+static void measure(Str text, bool is_tile, const char *const names[4]) {
+    const Loops *loops = use(text, is_tile);
+    void *upb = make_upb(is_tile);
+    defer upb_messages_free(upb);
+    void *prost = rust_messages_new(&harness::inputs, is_tile);
+    defer rust_messages_free(prost);
+    Loop std_loops[] = { loops.decode, loops.decode_by_rows, loops.encode, loops.encode_by_rows };
+
+    for (size_t i = 0; i < 4; i++) {
+        bool decodes = i < 2;
+        harness::inputs.map = upb;
+        harness::measure(names[i], std_loops[i], "upb (C)", decodes ? upb_messages_decode : upb_messages_encode);
+        harness::inputs.map = prost;
+        harness::measure(names[i], std_loops[i], "prost (Rust)", decodes ? loops.prost_decode : loops.prost_encode);
+    }
+}
+
+[[bench]] void protobuf_messages() {
+    static const char *const ITEMS[] = {
+        "protobuf decode, items", "protobuf decode by tables, items", "protobuf encode, items",
+        "protobuf encode by tables, items"
+    };
+
+    static const char *const TILE[] = {
+        "protobuf decode, a map tile", "protobuf decode by tables, a map tile", "protobuf encode, a map tile",
+        "protobuf encode by tables, a map tile"
+    };
+
+    static const char *const ONE[] = {
+        "protobuf decode, one item", "protobuf decode by tables, one item", "protobuf encode, one item",
+        "protobuf encode by tables, one item"
+    };
+
+    harness::prepare();
+    protobuf_test::make_messages();
+    measure(protobuf_test::items_message.as_str(), false, ITEMS);
+    measure(protobuf_test::tile.as_str(), true, TILE);
+    measure(protobuf_test::one_item, false, ONE);
+}
+
+/** Checks that a contender decodes the message at inputs' text, and writes `expected` for the one at its map. */
+static void check_contender(Str expected, Loop decode, Loop encode, const char *(*written)(const void *)) {
+    Inputs *in = &harness::inputs;
+    harness::run(decode, 2);
+    test::equal<uint64_t>(in.result, 1);
+    harness::run(encode, 2);
+    test::check((Str){ written(in.map), in.result } == expected);
+}
+
+/** Checks that std's loops and the contenders' decode a message, and that all write `expected` for it. */
+static void check_all(Str text, bool is_tile, Str expected) {
+    const Loops *loops = use(text, is_tile);
+    Inputs *in = &harness::inputs;
+    Loop decodes[] = { loops.decode, loops.decode_by_rows };
+    Loop encodes[] = { loops.encode, loops.encode_by_rows };
+
+    for (size_t i = 0; i < 2; i++) {
+        harness::run(decodes[i], 2);
+        test::equal<uint64_t>(in.result, 1);
+        harness::run(encodes[i], 2);
+        test::check(in.result == expected.len && out.as_str() == expected);
+    }
+
+    in.map = make_upb(is_tile);
+    check_contender(expected, upb_messages_decode, upb_messages_encode, upb_messages_written);
+    upb_messages_free(in.map);
+    in.map = rust_messages_new(in, is_tile);
+    check_contender(expected, loops.prost_decode, loops.prost_encode, rust_messages_written);
+    rust_messages_free(in.map);
+}
+
+/** Checks all sides on a message, whose fields may be in any order, and then on the bytes that they wrote for it. */
+static void check_alike(Str text, bool is_tile) {
+    harness::run(use(text, is_tile).encode, 1);
+    Builder written = {};
+    defer written.free();
+    written.append(out.as_str());
+    test::check(written.len() != 0);
+    check_all(text, is_tile, written.as_str());
+    check_all(written.as_str(), is_tile, written.as_str());
+}
+
+[[test]] void protobuf_messages_alike() {
+    harness::prepare();
+    protobuf_test::make_messages();
+    check_alike(protobuf_test::items_message.as_str(), false);
+    check_alike(protobuf_test::tile.as_str(), true);
+    check_alike(protobuf_test::one_item, false);
+    check_alike(SMALL_TILE, true);
+}
+
+/** How many changed messages check_agreement compared, and how many of them were right. */
+static size_t compared;
+static size_t right;
+
+/** Checks that std and upb agree on whether a message, in a block of its size, is right. */
+static void check_agreement(const void *upb, const message::_Table *table, Str text) {
+    char *block = malloc(text.len);
+    defer free(block);
+    memcpy(block, text.data, text.len);
+    char *mark = arena.mark();
+    const void *made, Error e, size_t at = message::_decode(table, (Str){ block, text.len }, &arena);
+    arena.reset(mark);
+    compared++;
+    right += made != nullptr;
+
+    test::checkf(upb_messages_accept(upb, block, text.len) == (made != nullptr),
+                 "message %zu: %s at %zu, but upb does not agree", compared, e.message(), at);
+}
+
+/** Checks each truncation of a message, and at each place each byte. */
+static void check_changes(Str text, bool is_tile) {
+    (void)use(text, is_tile);
+    const message::_Table *table = is_tile ? &messages::_Tile_table : &messages::_Catalog_table;
+    void *upb = make_upb(is_tile);
+    defer upb_messages_free(upb);
+    char changed[64];    // 64: more than either text
+    test::require(text.len <= sizeof(changed));
+    memcpy(changed, text.data, text.len);
+
+    for (size_t at = 0; at < text.len; at++) {
+        check_agreement(upb, table, (Str){ changed, at });
+
+        for (int byte = 0; byte < 256; byte++) {
+            changed[at] = (char)byte;
+            check_agreement(upb, table, (Str){ changed, text.len });
+        }
+
+        changed[at] = text[at];
+    }
+}
+
+[[test]] void upb_agrees_on_which_messages_are_right() {
+    harness::prepare();
+    protobuf_test::make_messages();
+    check_changes(protobuf_test::one_item, false);
+    check_changes(SMALL_TILE, true);
+    test::checkf(right >= compared / 10 && right <= compared - compared / 10, "%zu of %zu are right", right, compared);
+}
