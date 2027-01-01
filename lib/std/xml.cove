@@ -1737,13 +1737,15 @@ impl Reader {
 /**
  * A writer of one XML document into a `string::Builder`. It writes the tags, quotes and line breaks, and escapes texts
  * and values. Each element is opened by `begin_element` and closed by `end_element`, and its attributes come right
- * after `begin_element`. A call in a wrong order is a mistake and fails an `assert`.
+ * after `begin_element`.
  *
- * It writes nothing after a failure, which the builder keeps and `finish()` returns. The writer holds no memory and no
- * place in the builder, so between two calls a program may write the builder's text to a file and `clear()` it. That
- * forgets a failure too, so test the builder's `error()` first. The writer keeps the names of the open elements as
- * views, so a name must live until its element ends. No text that a call is given may lie in the builder's own memory.
- * The writer takes 4.2 KB, so keep one rather than copy it.
+ * It writes nothing after a failure, which the builder keeps and `finish()` returns. Calls in a wrong order are
+ * mistakes of the program and fail an `assert`; without asserts they fail the builder with `INVALID_SYNTAX`.
+ *
+ * The writer holds no memory and no place in the builder, so between two calls a program may write the builder's text
+ * to a file and `clear()` it. That forgets a failure too, so test the builder's `error()` first. The writer keeps the
+ * names of the open elements as views, so a name must live until its element ends. No text that a call is given may lie
+ * in the builder's own memory. The writer takes 4.2 KB, so keep one rather than copy it.
  *
  * Example:
  * ```cove
@@ -1812,6 +1814,21 @@ impl Writer {
      */
     static inline Self over(Builder *out, uint32_t indent = 0) {
         return (Self){ ._out = out, ._indent = indent };
+    }
+
+    /**
+     * Fails the builder with `INVALID_SYNTAX` when a call comes in a wrong order, which the caller asserts first.
+     *
+     * Parameters:
+     * - `right`: whether its order is right.
+     *
+     * Cost:
+     * A test.
+     */
+    inline void _require(bool right) {
+        if (__builtin_expect(!right, 0)) {
+            self._out.fail(error::from_std(error::INVALID_SYNTAX));
+        }
     }
 
     /**
@@ -1981,7 +1998,7 @@ impl Writer {
 
     /**
      * Starts an element. Its attributes follow, then its content, then `end_element`. A document has one root, which
-     * debug builds assert.
+     * debug builds assert; without asserts, a second one fails the builder with `INVALID_SYNTAX`.
      *
      * Parameters:
      * - `name`: its name, which must live until the element ends. One that is no XML name fails the builder with
@@ -2007,6 +2024,7 @@ impl Writer {
      */
     void begin_element(Str name) {
         assert((self._depth > 0 || !self._after_element) && "a document has one root element");
+        self._require(self._depth > 0 || !self._after_element);
         self._begin_content(false);
 
         if (self._depth == MAX_DEPTH) {
@@ -2034,8 +2052,9 @@ impl Writer {
     }
 
     /**
-     * Writes an attribute of the element that was just started, before any of its content, which debug builds assert.
-     * The same name twice in an element is not found, and makes the document invalid.
+     * Writes an attribute of the element that was just started, before any of its content. Debug builds assert that;
+     * without asserts, one in another place fails the builder with `INVALID_SYNTAX`. The same name twice in an element
+     * is not found, and makes the document invalid.
      *
      * Parameters:
      * - `name`: its name; one that is no XML name fails the builder with `INVALID_SYNTAX`.
@@ -2064,6 +2083,7 @@ impl Writer {
      */
     void attribute(Str name, Str value) {
         assert((self._in_tag || self._out.error().failed()) && "an attribute comes right after begin_element()");
+        self._require(self._in_tag);
         self._out.append_byte(' ');
         self._write_name(name);
         self._out.append("=\"");
@@ -2072,7 +2092,8 @@ impl Writer {
     }
 
     /**
-     * Writes text inside an element, which debug builds assert. An empty text writes nothing.
+     * Writes text inside an element. Debug builds assert that one is open; without asserts, a text outside fails the
+     * builder with `INVALID_SYNTAX`. An empty text writes nothing.
      *
      * Parameters:
      * - `text`: the text, which is escaped so that it reads back as it is. One that is not UTF-8 fails the builder with
@@ -2100,6 +2121,7 @@ impl Writer {
      */
     void write_text(Str text) {
         assert((self._depth > 0 || self._out.error().failed()) && "text stands only inside an element");
+        self._require(self._depth > 0);
 
         if (text.len > 0) {
             self._begin_content(true);
@@ -2140,8 +2162,8 @@ impl Writer {
     }
 
     /**
-     * Ends the element that was started last and is still open. Debug builds assert that there is one, and others then
-     * do nothing. An element without content is written as `<a/>`.
+     * Ends the element that was started last and is still open. Debug builds assert that there is one; without asserts,
+     * an end with none fails the builder with `INVALID_SYNTAX`. An element without content is written as `<a/>`.
      *
      * Cost:
      * At most four appends to the builder.
@@ -2169,6 +2191,7 @@ impl Writer {
         }
 
         assert(self._depth > 0 && "no element is open");
+        self._require(self._depth > 0);
 
         if (self._depth == 0) {    // without the assert, so that no name is read before the array
             return;
@@ -2194,15 +2217,16 @@ impl Writer {
     }
 
     /**
-     * Ends the document, and gives the builder's first failure. Debug builds assert that a root was written and that
-     * no element is left open.
+     * Ends the document, and gives the builder's first failure. When there is none, debug builds assert that
+     * `begin_element` started a root and that no element is left open; without asserts, a mistake is `INVALID_SYNTAX`.
      *
      * Returns:
-     * - `Error`: `INVALID_SYNTAX`, `INVALID_ENCODING` or `TOO_DEEP` for what XML cannot hold, `OUT_OF_MEMORY` when the
-     *   builder could not grow, any failure that the builder kept before, or success.
+     * - `Error`: `INVALID_SYNTAX`, `INVALID_ENCODING` or `TOO_DEEP` for what XML cannot hold, `INVALID_SYNTAX` for a
+     *   call in a wrong order too, `OUT_OF_MEMORY` when the builder could not grow, any failure that the builder kept
+     *   before, or success.
      *
      * Cost:
-     * A load, and an `assert`.
+     * Two tests and a load, and an `assert`.
      *
      * Example:
      * ```cove
@@ -2224,6 +2248,8 @@ impl Writer {
     Error finish() {
         assert(((self._depth == 0 && self._after_element) || self._out.error().failed()) &&
                "a document has a root element, and every element an end");
+
+        self._require(self._depth == 0 && self._after_element);
 
         return self._out.error();
     }

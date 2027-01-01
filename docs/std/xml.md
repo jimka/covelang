@@ -361,7 +361,9 @@ The calls return nothing. `finish()` gives the first error:
 | a text with a character that XML cannot hold, such as `\x01` | `INVALID_SYNTAX` |
 | a text that is not UTF-8 | `INVALID_ENCODING` |
 | more than `xml::MAX_DEPTH` levels | `TOO_DEEP` |
-| an attribute after content, or an element that is not ended | an `assert` in debug builds |
+| an attribute after content, or text outside the root | an `assert` in debug builds, else `INVALID_SYNTAX` |
+| a second root, or none from `begin_element()` | an `assert` in debug builds, else `INVALID_SYNTAX` |
+| an element that is not ended, or an end without one | an `assert` in debug builds, else `INVALID_SYNTAX` |
 | the same attribute twice in a tag | not found |
 
 ## What is left out
