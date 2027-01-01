@@ -9,7 +9,7 @@ read-only form, a type of its own whose `data` is a `const T *`, to which a `Sli
 An array converts to a slice where one is wanted, `Slice<int> s = a;` ([spec 7.14](../spec/7-14-arrays-as-slices.md)),
 `a[1:3]` is a sub-slice of an array or a slice, and a slice is written as a brace list, `Slice<int> s = { p, n };`.
 A container such as a [`List`](list.md) becomes its slice when it is an argument for a slice parameter, `sum(list)`.
-Elsewhere `list[:]` is the slice of a `List` or a `SmallList`. A [`String`](string.md) gives its
+Elsewhere `list[:]` is the slice of a `List` or another such container. A [`String`](string.md) gives its
 bytes as a `Slice<char>` with `as_slice_mut()`. [std::sort](sort.md) sorts and searches one: `sort::sort(s)` and
 `sort::search(s, key)`. `import std::slice;` gives `slice::Slice`, and passes on `size_t`.
 
@@ -98,8 +98,8 @@ which the C compiler inlines.
   through `const T *`, which Cove reports at the call, naming the line of `std::sort` that writes
   ([spec 8.4](../spec/8-generics.md#84-checking-generic-bodies)).
 - A container whose elements lie side by side implements one or both of two traits. The compiler calls their functions
-  where a container is an argument for a slice parameter ([spec 7.14](../spec/7-14-arrays-as-slices.md)). An impl for a
-  type of your own makes it pass in the same way.
+  where a container is an argument for a slice parameter, and for `c[a:b]`, a part of the slice
+  ([spec 7.14](../spec/7-14-arrays-as-slices.md)). An impl for a type of your own gives it both.
 
     | Trait | Function | Implemented by |
     | --- | --- | --- |
@@ -107,10 +107,10 @@ which the C compiler inlines.
     | `AsSliceMut<T>` | `as_slice_mut()`, a `Slice<T>` to change | `List`, `SmallList`, `Builder` |
 
 - `std::list`, `std::heap` and `std::mem::arena` pass `Slice` on.
-- `c[i]` on one of std's lists or on a `Deque` is checked as a slice's is, and so is `list[a:b]` on a `List` or a
-  `SmallList`, which is a `Slice` ([spec 7.14](../spec/7-14-arrays-as-slices.md)). So `list[:]` is the short form of
+- `c[i]` on one of std's lists or on a `Deque` is checked as a slice's is, and so is `c[a:b]` on each container of
+  the table, which is a `Slice` ([spec 7.14](../spec/7-14-arrays-as-slices.md)). So `list[:]` is the short form of
   `list.as_slice_mut()`, or of `list.as_slice()` on a `const` list ([std::list](list.md)), for a slice in a variable or
-  a `return`.
+  a `return`. `heap[:]` is always read-only, as a `Heap` has no `as_slice_mut()`.
 - `Str` stays std's view of bytes, with the same `s[i]`, `x[a:b]`, `at`, `slice` and `slice_from`, checked as a slice's
   are ([std::string](string.md)). Functions that write, send or hash untyped bytes, such as
   `hash::rapidhash` and `file.write`, take a `Str`, which `bytes_of(slice)` of `std::string` gives. The

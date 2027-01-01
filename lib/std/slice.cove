@@ -5,7 +5,8 @@
 /**
  * `Slice<T>`, a pointer and a length, the way std passes arrays; `Slice<const T>` is its read-only form. A slice's
  * `s[i]`, `at(i)`, `x[a:b]`, `slice` and `slice_from` check the index or the range in every build (spec 7.14). A
- * container with an impl of `AsSlice` or `AsSliceMut`, such as a `List`, becomes its slice as an argument.
+ * container with an impl of `AsSlice` or `AsSliceMut`, such as a `List`, becomes its slice as an argument, and has
+ * `x[a:b]`.
  *
  * Example:
  * ```cove
@@ -390,7 +391,7 @@ impl<T> Slice<T> {
 
 /**
  * A container whose elements lie side by side, which gives a slice of them to read. A value of one passed for a
- * parameter declared as a slice of `const` elements becomes that slice (spec 7.14).
+ * parameter declared as a slice of `const` elements becomes that slice, and `x[a:b]` gives a part of it (spec 7.14).
  *
  * Type parameters:
  * - `T`: an element.
@@ -422,7 +423,7 @@ impl<T> Slice<T> {
  */
 trait AsSlice<T> {
     /**
-     * The elements, read-only. An argument for a slice parameter needs no call of it.
+     * The elements, read-only. An argument for a slice parameter and `x[a:b]` need no call of it.
      *
      * Returns:
      * - `Slice<const T>`: the elements; valid while the container keeps them where they are.
@@ -451,7 +452,8 @@ trait AsSlice<T> {
 /**
  * A container whose elements lie side by side and may be changed in any way. A variable of one passed for a parameter
  * declared as a slice of elements that are not `const` becomes that slice, so the callee changes the container's own
- * elements (spec 7.14). Without an impl of `AsSlice`, it also becomes a slice of `const` elements.
+ * elements (spec 7.14). Without an impl of `AsSlice`, it also becomes a slice of `const` elements. On a value that is
+ * not `const`, `x[a:b]` gives a part whose elements may be changed.
  *
  * Type parameters:
  * - `T`: an element.
@@ -485,7 +487,7 @@ trait AsSlice<T> {
  */
 trait AsSliceMut<T> {
     /**
-     * The elements, writable. An argument for a slice parameter needs no call of it.
+     * The elements, writable. An argument for a slice parameter and `x[a:b]` need no call of it.
      *
      * Returns:
      * - `Slice<T>`: the elements; valid while the container keeps them where they are.

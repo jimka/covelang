@@ -749,17 +749,19 @@ static bool array_parameter(const Expr *value) {
 }
 
 /**
- * The type of `(*p)[i]` when `value`, checked, is `p[i]` or `p[a:b]` with `p` a pointer to a type of std_subscripts,
- * else null (spec 7.14): also where a parameter `p` is written as an array, or the type has no `[a:b]` written.
+ * The type of `(*p)[i]`, or of an element of `(*p)[a:b]`, when `value`, checked, is `p[i]` or `p[a:b]` with `p` a
+ * pointer to a type that has the subscript (std_subscripts, slice_view), else null (spec 7.14): also where a parameter
+ * `p` is written as an array.
  */
 const SemType *Checker::pointed_element(const Expr *value) {
     const Expr *e = value != nullptr ? strip_parens(value) : nullptr;
     bool written = e != nullptr && e->kind == ExprKind::Index && !e->made && !e->lhs->made;
-    const SemType *type = written && is_pointer(e->lhs->sem) ? e->lhs->sem->base : nullptr;
+    const SemType *type = written && is_pointer(e->lhs->sem) && !array_parameter(e->lhs) ? e->lhs->sem->base : nullptr;
     const StdSubscripts *own = std_subscripts(type);
 
-    if (own == nullptr || (e->op == ":" && !own->parts) || array_parameter(e->lhs)) {
-        return nullptr;
+    // A container has `[a:b]` by its impl, with or without a row for `[i]`.
+    if (own == nullptr || (e->op == ":" && own->owns)) {
+        return type != nullptr && e->op == ":" ? slice_view(type, true).element : nullptr;
     }
 
     return is_std_str(type) ? _types.with_quals(_types.builtin(BuiltinKind::Char), QUAL_CONST)
@@ -771,7 +773,7 @@ const SemType *Checker::pointed_element(const Expr *value) {
  * none, as for an element that would not do either. There is none where `p[i]` spans lines, which a note cannot show,
  * or a `?.` in `p` may give a null pointer, which `*p` would read through. The fix that writes the element comes where
  * that solves the error (`fits`), the type owns its elements, as a pointer to a view is often one to an array of them,
- * and has its module in scope, and the pointer's text has no macro.
+ * and has the modules of its subscript in scope, and the pointer's text has no macro.
  */
 void Checker::note_element(const Expr *value, const Loc &loc, std::optional<bool> fits) {
     const Expr *e = strip_parens(value);
@@ -796,7 +798,9 @@ void Checker::note_element(const Expr *value, const Loc &loc, std::optional<bool
                                           "', as in C; an element of the one '" + pointer + "' points to is " + meant +
                                           ", of type '" + describe_type(element) + "'";
     note(loc, "'" + pointer + "' is a pointer" + says + " (spec 7.14)");
-    bool offered = *fits && std_subscripts(type)->owns && impl_in_scope(*_at.module, *type->tag->sym->module);
+    const StdSubscripts *own = std_subscripts(type);
+    bool scoped = e->op == ":" ? sub_slice_imports(type)->empty() : impl_in_scope(*_at.module, *type->tag->sym->module);
+    bool offered = *fits && (own == nullptr || own->owns) && scoped;
 
     if (offered && !uses_macro(e->lhs)) {
         offer(*_at.module, "Write " + meant,
@@ -848,26 +852,55 @@ const SemType *held_object(const Expr *value) {
     return is_pointer(value->sem) && !array_parameter(value) ? value->sem->base : value->sem;
 }
 
-/**
- * The container of std that sub_slice_type takes where the checker stands, so that `x[:]` is its slice (spec 7.14),
- * which `value`, checked, is or points to, no parameter declared as an array; else null.
- */
-const SemType *Checker::sliced_container(const Expr *value) {
-    const SemType *object = held_object(value);
-    const StdSubscripts *own = std_subscripts(object);
-    bool takes = own != nullptr && own->owns && own->parts;
+/** The program's module named `name`, or null. */
+static const Module *find_module(const Program &program, std::string_view name) {
+    auto found = std::ranges::find_if(program.modules, [&](const auto &module) { return module->name == name; });
 
-    return takes && impl_in_scope(*_at.module, *object->tag->sym->module) ? object : nullptr;
+    return found != program.modules.end() ? found->get() : nullptr;
 }
 
 /**
- * Note at `loc` why `value`, checked, is no slice of `element`, or the slice of it that would do: `x[:]`, or for a type
- * without it the method, where that calls its impl's function, naming the impl's module out of scope (spec 3.5, 7.14).
+ * What `x[a:b]` lacks on an `x` of type `type` (spec 3.5, 7.14): the imports that would bring the impls it calls
+ * into scope, a container's by slice_view before std::slice's, which that one may bring too; none, not an empty list,
+ * for a type without `[a:b]`.
+ */
+std::optional<std::vector<std::string>> Checker::sub_slice_imports(const SemType *type) {
+    const StdSubscripts *own = std_subscripts(type);
+    const TraitFunctions *given = slice_view(type, true).functions;
+    std::vector<std::string> homes;
+
+    if (given != nullptr) {
+        homes = {given->impl->module->name, "std::slice"};
+    } else if (type->kind == SemKind::Array || (own != nullptr && !own->owns)) {
+        homes = {is_std_str(type) ? "std::string" : "std::slice"};
+    } else {
+        return std::nullopt;
+    }
+
+    std::vector<std::string> missing;
+    const Module *imported = nullptr;  // by the import that `missing` ends with
+
+    for (const std::string &name : homes) {
+        const Module *module = find_module(_program, name);
+        bool brought = module != nullptr && imported != nullptr && brings_impls(*imported, *module);
+
+        if (!brought && (module == nullptr || !impl_in_scope(*_at.module, *module))) {
+            missing.push_back(name);
+            imported = module;
+        }
+    }
+
+    return missing;
+}
+
+/**
+ * Note at `loc` why `value`, checked, is no slice of `element`, or the slice of it that would do, `x[:]`, with the
+ * imports that are missing (sub_slice_imports, spec 3.5, 7.14).
  */
 void Checker::note_slice_refusal(const Expr *value, const SemType *element, const Loc &loc) {
     bool array = value->sem->kind == SemKind::Array;
     const SemType *object = held_object(value);
-    SliceView view = slice_view(object, (element->quals & QUAL_CONST) == 0);
+    SliceView view = slice_view(object, true);
     bool first_element = is_pointer(value->sem) && adds_qualifiers(value->sem->base, element);
 
     if (value->kind == ExprKind::StringLiteral) {
@@ -876,17 +909,16 @@ void Checker::note_slice_refusal(const Expr *value, const SemType *element, cons
         note(loc, "the array belongs to a value that is not an lvalue, which ends with its full expression; store the "
                   "value in a variable first (spec 7.14)");
     } else if (adds_qualifiers(view.element, element)) {
-        const Module &impl = *view.functions->impl->module;
-        std::string hint = impl_in_scope(*_at.module, impl) ? "" : out_of_scope_hint(view.method, {impl.name});
-        bool subscript = sliced_container(value) != nullptr;
+        std::vector<std::string> homes = sub_slice_imports(object).value();
+        std::string imports;
 
-        if (subscript || lookup_impl_member(object, view.method).function == view.functions->find(view.method)) {
-            note(loc, "the slice of its elements is '" + object_example(value, true) +
-                          (subscript ? "[:]" : "." + view.method + "()") +
-                          "'; a container becomes its slice by itself only as an argument for a parameter declared as "
-                          "a slice, never through a pointer, and a writable slice only when it is an lvalue "
-                          "(spec 7.14)" + hint);
+        for (const std::string &home : homes) {
+            imports += (imports.empty() ? " with 'import " : " and 'import ") + home + ";'";
         }
+
+        note(loc, "the slice of its elements is '" + object_example(value, true) + "[:]'" + imports +
+                      "; a container becomes its slice by itself only as an argument for a parameter declared as a "
+                      "slice, never through a pointer, and a writable slice only when it is an lvalue (spec 7.14)");
     } else if (view.element != nullptr && !first_element) {
         note(loc, "a '" + describe_type(object) + "' gives a slice of '" + describe_type(view.element) +
                       "', which converts only to a slice of that type, to which qualifiers such as 'const' may be "
@@ -2612,8 +2644,8 @@ bool Checker::convert_to_float_param(Expr *a, Expr *b, const Loc &loc) {
 }
 
 /**
- * Report `position`, checked, as the index or bound of an array or of a type of `std_subscripts`, as `what` names it,
- * unless it is an integer and no negative constant, which would convert to a `size_t` past the end (spec 7.14).
+ * Report `position`, checked, as the index or bound of a value that has the subscript, as `what` names it, unless it is
+ * an integer and no negative constant, which would convert to a `size_t` past the end (spec 7.14).
  */
 void Checker::check_slice_position(const Expr *position, const std::string &what) {
     const SemType *type = _types.decayed(position->sem);
@@ -2655,9 +2687,9 @@ bool Checker::end_slice_wait(Expr *expr, const SemType *target) {
 }
 
 /**
- * A new node of `kind` at `loc` in the module's own AST, marked `Expr::made`, such as the `s.at(i)` a slice's `s[i]`
- * is made into (spec 7.14), the `x.as_str()` a value of a string type becomes as a comparison's operand or an argument
- * (view_as_str, spec 7.7, 8.8) and the `x.as_slice()` a container becomes as an argument (view_as_slice, spec 7.14).
+ * A new node of `kind` at `loc` in the module's own AST, marked `Expr::made`, such as the `s.at(i)` a slice's `s[i]` is
+ * made into (spec 7.14), the `x.as_str()` a value of a string type becomes as a comparison's operand or an argument
+ * (view_as_str, spec 7.7, 8.8) and the `x.as_slice()` a container becomes as an argument or in `x[a:b]` (spec 7.14).
  */
 Expr *Checker::made_expr(ExprKind kind, const Loc &loc) {
     Expr *made = const_cast<Ast &>(_at.module->ast).make<Expr>(kind, loc);
@@ -2667,29 +2699,16 @@ Expr *Checker::made_expr(ExprKind kind, const Loc &loc) {
 }
 
 /**
- * The type of `x[a:b]`, a bound left out or not (spec 7.14), on an array, with std::slice in scope, or on a type of std
- * whose elements lie side by side (`parts` of std_subscripts), with its own module: on an array of known length with
- * constant bounds, checked here, the node, converted from the array (`converted_from`); else the call `x.slice(a, b)`
- * or `x.slice_from(a)`, on the array converted first, or on the slice of the list's `as_slice_mut()` or `as_slice()`,
- * a missing start being 0.
+ * The type of `x[a:b]`, a bound left out or not (spec 7.14), on an array, a slice, a `Str` or a type that gives a slice
+ * of its elements (slice_view), with the modules of the impls it calls in scope (sub_slice_imports): on an array of
+ * known length with constant bounds, checked here, the node, converted from the array (`converted_from`); else the call
+ * `x.slice(a, b)` or `x.slice_from(a)`, on the array converted first, or on the slice that a container's
+ * `as_slice_mut()` or `as_slice()` gives, a missing start being 0.
  */
 const SemType *Checker::sub_slice_type(Expr *expr) {
     const SemType *object = check_expr(expr->lhs);
-    const StdSubscripts *own = std_subscripts(object);
-
-    // A container's part is its slice's. Out of scope, the error below names the import.
-    if (!is_pointer(object) && sliced_container(expr->lhs) != nullptr) {
-        SliceView view = slice_view(object, true);
-        make_view(expr->lhs, view.functions, view.method, "", expr->loc);
-        object = expr->lhs->sem;
-    }
-
     bool array = object->kind == SemKind::Array;
-    bool takes = array || (own != nullptr && own->parts);
     const SemType *element = array ? object->base : nullptr;
-    std::string home = takes && !array ? object->tag->sym->module->name : "std::slice";
-    auto methods =
-        std::ranges::find_if(_program.modules, [&](const auto &module) { return module->name == home; });
 
     if (expr->rhs == nullptr) {
         expr->rhs = made_expr(ExprKind::IntLiteral, expr->loc);
@@ -2702,30 +2721,40 @@ const SemType *Checker::sub_slice_type(Expr *expr) {
         }
     }
 
-    if (is_unknown(object) || (array && is_unknown(element))) {
+    if (is_unknown(object) || (array && is_unknown(element)) ||
+        reject_type_parameter(object, nullptr, expr->loc, "'[a:b]'")) {
         return _types.unknown();
     }
 
+    std::optional<std::vector<std::string>> homes = sub_slice_imports(object);
     std::string unusable = array ? unusable_type_argument(element, true) : "";
 
-    if (!takes || !unusable.empty() || methods == _program.modules.end() || !impl_in_scope(*_at.module, **methods)) {
-        error(expr->loc, !takes ? "'[a:b]' takes an array, a slice, a 'Str', a 'List' or a 'SmallList', not '" +
-                                      describe_type(object) + "' (spec 7.14)"
-                         : !unusable.empty() ? "'[a:b]' would make a slice of '" + describe_type(element) +
-                                                   "', which cannot be a type argument: " + unusable + " (spec 8.3)"
-                                             : "'[a:b]' needs 'import " + home + ";' (spec 7.14)");
+    if (!homes.has_value() || !homes->empty() || !unusable.empty()) {
+        error(expr->loc, !homes.has_value() ? "'[a:b]' takes an array, a slice, a 'Str' or a container, such as a "
+                                              "'List', with an impl of std::slice's 'AsSlice' or, if it is not const, "
+                                              "'AsSliceMut', but this has type '" + describe_type(object) +
+                                                  "' (spec 7.14)"
+                         : !unusable.empty()  ? "'[a:b]' would make a slice of '" + describe_type(element) +
+                                                    "', which cannot be a type argument: " + unusable + " (spec 8.3)"
+                                              : "'[a:b]' needs 'import " + homes->front() + ";' (spec 7.14)");
         note_element(expr, expr->loc, true);
 
-        if (takes && unusable.empty()) {
-            offer_import(*_at.module, home);
+        if (homes.has_value() && unusable.empty()) {
+            offer_import(*_at.module, homes->front());
         }
 
         return _types.unknown();
     }
 
-    const SemType *view =
-        array ? _types.tag_type(_types.instance_tag(*(*methods)->scope.find_own("Slice"), {element}))
-              : _types.without_quals(object);
+    // A container's part is its slice's.
+    if (SliceView given = slice_view(object, true); given.functions != nullptr) {
+        make_view(expr->lhs, given.functions, given.method, "", expr->loc);
+        object = expr->lhs->sem;
+    }
+
+    const SemType *view = array ? _types.tag_type(_types.instance_tag(
+                                      *find_module(_program, "std::slice")->scope.find_own("Slice"), {element}))
+                                : _types.without_quals(object);
 
     if (array && object->length.has_value() && converts_to_slice(expr->lhs, element)) {
         std::optional<bool> within = constant_bounds_within(expr, *object->length);

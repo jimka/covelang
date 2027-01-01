@@ -612,3 +612,13 @@ generic 2, sizeof 1
 [^temporary]: `make()[:]` on a non-`const` type gives a writable slice of the copy, so a write to a `SmallList`'s inline elements is lost. A slice argument needs an lvalue for that reason: there, nothing at the call shows the conversion. Here the subscript is written, `make()[:]` compiles today for a `List` and a `SmallList`, and spec 7.14 gives `raise(make()[:])` as the way to pass such a value. The copy lives until the block ends (C23 6.5.3.6), which was tried with a `SmallList` and a struct with an array.
 
 [^note]: A type may implement `AsSlice<int>` and `AsSliceMut<long>`. The note asked by the target's element type and would have shown `x[:]` for a `Slice<const int>`, though `x[:]` is a `Slice<long>` there. With one question for both, the second note, on what slice the type gives, says `long`. For a `List<int>` beside a `Slice<const long>` that note now says `int` and no longer `const int`; both are true.
+
+---
+
+## Implementation Notes
+
+- **`sub_slice_import` became `sub_slice_imports`.** The plan has it answer with the first module that is not in scope, or `""`. The audit showed that the note after a refused conversion then named one import where a type of the user's own needs two, `import rows;` and `import std::slice;`, so following it gave another error. The function now gives every import that is missing, but not `std::slice` where the container's module passes it on, as `std::list` does. The error `'[a:b]' needs 'import rows;'` and its quick fix take the first, as planned; the note names all; the fix for a pointer asks whether there are none.
+    - **Invariant:** adding the imports of the list, and no fewer, puts in scope the impls that `x[a:b]` calls, so it is empty exactly when `x[a:b]` finds its impls. Its three readers are `sub_slice_type`, `note_slice_refusal` and `note_element`; none of them works out a scope for `[a:b]` itself.
+    - **Test:** `tests/project/test_slice_scope.sh`, the two programs with `holds::Holder`, for a `Row` and for a `List`, each of which failed before its part of the change.
+    - **`brings_impls`** (`src/sema/impls.cpp`) says whether importing one module brings another's impls. `impl_in_scope` and the check for unused imports each had that test written out, and both now ask it.
+- **`docs/editors/checking-and-navigation.md`** also changed at the row of the fix `Write '(*p)[0]'`, which now comes for `p[a:b]` on every container that gives a slice.

@@ -112,14 +112,10 @@ public:
         }
     }
 
-    /** Mark every import whose module is `module` or re-exports it, as impl_in_scope decides (spec 3.5). */
+    /** Mark every import that brings the impls of `module` (brings_impls, spec 3.5). */
     void brings(const Module &module) {
         for (Use &use : _uses) {
-            const Module &target = *use.import->target;
-
-            if (&target == &module || std::ranges::count(target.reexports, &module) > 0) {
-                use.whole = true;
-            }
+            use.whole = use.whole || brings_impls(*use.import->target, module);
         }
     }
 

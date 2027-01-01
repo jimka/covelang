@@ -1,0 +1,38 @@
+// `x[a:b]` by the impls of std::slice's `AsSlice` and `AsSliceMut` that is an error (spec 7.14): on a const value whose
+// type has the writable slice alone, by composition or through a pointer, a write to a read-only part, a wrong bound,
+// and on a type parameter with the bound.
+import std::heap { Heap };
+import std::slice { Slice, AsSlice, AsSliceMut };
+
+/** A writable slice alone. */
+struct Pair { int cells[2]; }
+impl AsSliceMut<int> for Pair { Slice<int> as_slice_mut() { return self.cells; } }
+
+/** A slice to read alone. */
+struct Named { int cells[2]; }
+impl AsSlice<int> for Named { Slice<const int> as_slice() const { return self.cells; } }
+
+struct Bag { compose Named named; }
+
+void has_none(const Pair still, Bag bag, Heap<int> *p, Heap<int> heaps[]) {
+    (void)still[:];
+    (void)bag[:];
+    (void)bag.named[:];
+    (void)p[0:1];
+    (void)heaps[0:1];
+}
+
+void uses(Heap<int> heap, Slice<const int> s, double d) {
+    heap[0:1][0] = 1;
+    Slice<int> w = heap[:];
+    heap[0:1] = s;
+    (void)&heap[0:1];
+    (void)heap[-1:];
+    (void)heap[0:d];
+    (void)heap[0];
+    (void)w;
+}
+
+size_t bounded<T: AsSlice<int>>(T x) {
+    return x[0:1].len;
+}

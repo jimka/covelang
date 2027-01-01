@@ -431,7 +431,6 @@ struct StdSubscripts {
     std::string_view module;
     std::string_view name;
     bool owns;    // it owns its elements, which its own `const` makes const: `[i]` calls `at_mut` on one not const
-    bool parts;   // its elements lie side by side, so it has `[a:b]`
     bool inside;  // its elements may be in the object itself, so their addresses are addresses in the object
 };
 

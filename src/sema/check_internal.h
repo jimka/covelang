@@ -865,7 +865,7 @@ private:
     void note_slice_refusal(const Expr *value, const SemType *element, const Loc &loc);
     void note_slice_type(const SemType *type, const SemType *element, const Loc &loc);
     std::string composed_part(const Expr *value, const SemType *target);
-    const SemType *sliced_container(const Expr *value);
+    std::optional<std::vector<std::string>> sub_slice_imports(const SemType *type);
     const SemType *pointed_element(const Expr *value);
     void note_element(const Expr *value, const Loc &loc, std::optional<bool> fits);
     static bool element_converts(const SemType *from, const SemType *to);

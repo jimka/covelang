@@ -670,7 +670,7 @@ std::string collect_locals(const Module &module, uint32_t begin, uint32_t end, M
 
 /**
  * The row of the type whose `s[i]` or `s[a:b]`, or whose value passed for a slice parameter (spec 7.14), Cove made the
- * call `e` of, with its address; null for another `e`.
+ * call `e` of, with its address; null for another `e`, and for a type without a row, whose `s[a:b]` Cove makes too.
  */
 const StdSubscripts *made_subscript(const Expr *e) {
     bool made = e->kind == ExprKind::Call && e->receiver == ReceiverKind::Address && e->lhs->made;

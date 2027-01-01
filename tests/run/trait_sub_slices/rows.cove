@@ -1,0 +1,45 @@
+// Types of a user's own whose impls of std::slice's traits give them `x[a:b]` (spec 7.14).
+import std::slice { Slice, AsSlice, AsSliceMut };
+
+/** Up to 4 numbers, of which `used` count. */
+struct Row {
+    int cells[4];
+    size_t used;
+}
+
+impl Row {
+    /** Not the row's elements: `row[a:b]` calls the impl's function and never this one. */
+    Slice<const int> as_slice() const {
+        return (Slice<const int>){};
+    }
+}
+
+impl AsSlice<int> for Row {
+    Slice<const int> as_slice() const {
+        return self.cells[:self.used];
+    }
+}
+
+impl AsSliceMut<int> for Row {
+    Slice<int> as_slice_mut() {
+        return self.cells[:self.used];
+    }
+}
+
+/** Three numbers, with a writable slice alone. */
+struct Pack {
+    int cells[3];
+}
+
+impl AsSliceMut<int> for Pack {
+    Slice<int> as_slice_mut() {
+        return self.cells;
+    }
+}
+
+/** A row by its address: the pointer type itself has the impl. */
+impl AsSlice<int> for Row * {
+    Slice<const int> as_slice() const {
+        return (*self)->cells[:(*self)->used];
+    }
+}

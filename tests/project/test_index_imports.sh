@@ -81,6 +81,7 @@ row("import own;\n\nint main() {\n    return own::waiting()[0];\n}\n", "'[]' on 
 
 # `p[i]` with a pointer `p` to a list, where the element solves the error; TEXT is the body of a method `int f(…)`.
 LISTS = """import std::deque { Deque };
+import std::heap { Heap };
 import std::list { List };
 import std::slice { Slice };
 import std::string { Str, String };
@@ -113,7 +114,7 @@ int sum(Slice<const int> values);
 
 impl Box {
     int f(List<int> *p, List<Str> *names, List<String> *owned, List<Node> *nodes, List<Node *> *ptrs,
-          const List<int> *fixed, const List<Node> *still, List<const Node *> *views, Str *t, Slice<int> *s, Deque<int> *d, Str one, Box *box, int *out, size_t i,
+          const List<int> *fixed, const List<Node> *still, List<const Node *> *views, Str *t, Slice<int> *s, Deque<int> *d, Heap<int> *h, Str one, Box *box, int *out, size_t i,
           List<int> a[], List<int> b[3]) const {
         int x = 0;
         %s
@@ -132,7 +133,7 @@ for code, pointer, fault in [
         ("switch (p[i]) { default: break; }", "p", "'switch' takes"), ("x = out[p[i]];", "p", "'[]' takes"),
         ("x = *p[i] + 1;", None, "'*' takes"), ("x = (int)p[i];", "p", "cannot cast"),
         ("x = x ? p[i] : 0;", "p", "branches"), ("x = x ? 0 : p[i];", "p", "branches"),
-        ("x = sum(p[1:2]);", "p", "'[a:b]' takes"), ("x = box.items[0];", "box.items", "cannot convert"),
+        ("x = sum(p[1:2]);", "p", "'[a:b]' takes"), ("(void)h[0:1];", "h", "'[a:b]' takes"), ("x = box.items[0];", "box.items", "cannot convert"),
         ("x = self.items[i];", "self.items", "cannot convert"), ("x = get()[0];", "get()", "cannot convert"),
         ("x = (p + 1)[0];", "(p + 1)", "cannot convert"), ("x = nodes[i].value;", "nodes", "no member named"),
         ("x = ptrs[i]->value;", "ptrs", "'->value' needs"), ("x = ptrs[i].value;", "ptrs", "no member named"),

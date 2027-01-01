@@ -152,12 +152,14 @@ bool in_std_ops(const Symbol &trait) {
 
 } // namespace
 
+bool brings_impls(const Module &target, const Module &impl_module) {
+    return &target == &impl_module || std::ranges::count(target.reexports, &impl_module) > 0;
+}
+
 /** Spec 3.5: the impl's module is the current module, one it imports directly, or one such a module re-exports. */
 bool impl_in_scope(const Module &from, const Module &impl_module) {
     auto imports_it = [&impl_module](const Import &import) {
-        return import.target != nullptr &&
-               (import.target == &impl_module || std::ranges::find(import.target->reexports, &impl_module) !=
-                                                     import.target->reexports.end());
+        return import.target != nullptr && brings_impls(*import.target, impl_module);
     };
 
     return &from == &impl_module || std::any_of(from.imports.imports.begin(), from.imports.imports.end(), imports_it);

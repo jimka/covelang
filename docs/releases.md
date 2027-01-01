@@ -13,7 +13,7 @@ Changes on `main` that are in no release yet. This website describes `main`. [Al
 
 ### New in the language
 
-- A `List`, a `SmallList`, a `Heap` and an arena's `Builder` pass to a `Slice` parameter [as their elements](rationale/arrays-as-slices.md): `sort::sort(list)`. A type of your own does with an impl of `std::slice`'s `AsSlice` or `AsSliceMut`.
+- A `List`, a `SmallList`, a `Heap` and an arena's `Builder` pass to a `Slice` parameter [as their elements](rationale/arrays-as-slices.md): `sort::sort(list)`. A type of your own does with an impl of `std::slice`'s `AsSlice` or `AsSliceMut`. `x[a:b]` works on each of them too: `heap[0:3]`.
 
 ### New in the standard library
 

@@ -41,7 +41,7 @@
       `test::succeeded(e)`.
 - Give a new function one of the two forms, not both.
 - A function that only reads or changes elements takes a `Slice`, not a `List *`. Pass an array or a container to it as
-  it is, `sort::sort(names)`; write `names[:]` or `as_slice()` only where the slice is no argument
+  it is, `sort::sort(names)`; write `names[:]` only where the slice is no argument
   ([spec 7.14](../spec/7-14-arrays-as-slices.md)).
 - Implement `std::slice`'s `AsSlice` for a type of your own whose elements lie side by side, and `AsSliceMut` too where
   a caller may change them freely.

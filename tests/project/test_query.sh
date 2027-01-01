@@ -1416,7 +1416,7 @@ rm -r ordered
 cat >made.cove <<'COVE'
 import std::string { Str, String };
 import std::map { Map };
-import std::list { List, Slice };
+import std::list { List, Slice }; import std::heap { Heap };
 import std::ops;
 import std::hash;
 import std::io;
@@ -1531,6 +1531,10 @@ void copies(const String *name) {
 void view<T>(T x) {
     io::printf("%s\n", x);
 }
+
+int heaps(const Heap<int> *heap) {
+    return (int)(*heap)[0:1].len;
+}
 COVE
 w='where no name is written (an operator, a subscript or a conversion)'
 made_rows=(
@@ -1542,7 +1546,8 @@ made.cove:42:5: function strings: calls on line 44 $w"
     "String::Key::key|callers|made.cove:34:6: function has: calls through trait 'Key' on line 35, which may call another impl
 made.cove:42:5: function strings: calls on line 46 $w"
     "Slice::at|callers|made.cove:51:5: function slices: calls on line 57 $w"
-    "Slice::slice|callers|made.cove:51:5: function slices: calls on line 54 $w"
+    "Slice::slice|callers|made.cove:51:5: function slices: calls on line 54 $w
+made.cove:119:5: function heaps: calls on line 120 $w"
     "Slice::slice_from|callers|made.cove:51:5: function slices: calls on line 55 $w
 made.cove:80:5: function lists: calls on line 82 $w"
     "Str::at|callers|made.cove:73:5: function views: calls on line 77 $w"
@@ -1550,6 +1555,7 @@ made.cove:80:5: function lists: calls on line 82 $w"
     "List::at|callers|made.cove:80:5: function lists: calls on line 84 $w"
     "List::AsSliceMut::as_slice_mut|callers|made.cove:80:5: function lists: calls on line 82 $w"
     "List::AsSlice::as_slice|callers|made.cove:80:5: function lists: calls on line 84 $w"
+    "Heap::AsSlice::as_slice|callers|made.cove:119:5: function heaps: calls on line 120 $w"
     "Money::Add::add|callers|made.cove:60:5: function money: calls on line 62 $w"
     "Money::Ord::compare|callers|made.cove:60:5: function money: calls on line 64 $w"
     "Money::Eq::equals|callers|made.cove:60:5: function money: calls on line 64

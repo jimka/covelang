@@ -706,12 +706,15 @@ import std::libc::assert;
 import std::libc::string as libc;
 import std::list { Cap4, List, SmallList };
 import std::map { Map };
-import std::slice { Slice };
+import std::slice { AsSlice, Slice };
 import std::string { Str, String };
 
 typedef unsigned long Count;
 
 typedef int Row[2];
+struct Cells { int cells[2]; }
+impl AsSlice<int> for Cells { Slice<const int> as_slice() const { return self.cells; } }
+int first_of(Slice<const int> part) { return part[0]; }
 
 struct P {
     char name[8];
@@ -865,6 +868,10 @@ int addresses() {
     {
         SmallList<int, Cap4> few6 = {}; int sum6 = length_of(few6);
         (void)(sum6 + (int)few6.len());
+    }
+    {
+        Cells own = {}; int sum7 = first_of(own[1:]);
+        (void)(sum7 + own.cells[0]);
     }
     {
         Deque<int> line = {}; int lead3 = line[0];
@@ -1027,6 +1034,9 @@ message|The new function returns copies. If a call in it keeps the address of 'f
 prints "+        SmallList<int, Cap4> few6, int sum6 = helper();
 +static (SmallList<int, Cap4>, int) helper() {
 message|The new function returns copies. If a call in it keeps the address of 'few6', that address is invalid once the function returns." results 'SmallList<int, Cap4> few6' $'\n'
+prints "+        Cells own, int sum7 = helper();
++static (Cells, int) helper() {
+message|The new function returns copies. If a call in it keeps the address of 'own', that address is invalid once the function returns." results 'Cells own' $'\n'
 prints "+        SmallList<int, Cap4> few2, Slice<int> tail3 = helper();
 +static (SmallList<int, Cap4>, Slice<int>) helper() {
 message|The new function returns copies. If a call in it keeps the address of 'few2', that address is invalid once the function returns." results 'SmallList<int, Cap4> few2' $'\n'

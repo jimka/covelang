@@ -46,8 +46,31 @@ Slice<int> give() {
 int main() {
     return (int)give().len - 1;
 }
+-- row.cove
+import std::slice { AsSlice, Slice };
+
+struct Row {
+    int cells[2];
+}
+
+impl AsSlice<int> for Row {
+    Slice<const int> as_slice() const {
+        return self.cells;
+    }
+}
+
+Slice<const int> give() {
+    Row row = { { 1, 2 } };
+    return row[0:2];
+}
+
+int main() {
+    return (int)give().len - 2;
+}
 $ cove check main.cove
 $ cove build main.cove
+$ cove check row.cove
+$ cove build row.cove
 
 == sizeof-of-converted-slices
 -- main.cove
