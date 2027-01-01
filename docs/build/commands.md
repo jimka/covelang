@@ -164,7 +164,13 @@ A text may be a C header's too, which libclang then reads in place of the saved 
 
 ## Formatting
 
-`cove fmt` lays out Cove code by the Formatting rules of the [code conventions](../conventions/formatting-and-comments.md#formatting). It keeps your line breaks and changes only the whitespace between tokens: the spaces inside a line, the indentation, runs of blank lines and the gap before an end-of-line comment. It also adds the braces that a one-statement body of `if`, `else`, `for`, `while` or `do` lacks, the one change that adds tokens:
+`cove fmt` lays out Cove code by the Formatting rules of the [code conventions](../conventions/formatting-and-comments.md#formatting). It changes the whitespace between tokens:
+
+- the spaces inside a line, the indentation and the gap before an end-of-line comment;
+- line breaks: each statement, declaration, field, enumerator and label starts a line of its own, and every block opens over lines, except an empty one, `{}`. A `{`, and an `else` after a `}`, join the line before them;
+- blank lines: it adds one above and below a statement or declaration over several lines, above a `return`, and between the imports and the export lines. It removes all but one of several in a row, any directly after a block's `{` or before its `}`, and any at the start of the file.
+
+It also adds the braces that a one-statement body of `if`, `else`, `for`, `while` or `do` lacks, the one change that adds tokens:
 
 ```cove
 int sum(Point *ps,size_t n) {
@@ -187,18 +193,41 @@ int sum(Point *ps, size_t n) {
     for (size_t i = 0; i < n; i++) {
         total += ps[i].x * ps[i].y;    // area
     }
-    if (total < 0) { return 0; }
+
+    if (total < 0) {
+        return 0;
+    }
+
     return total;
 }
 ```
 
 What it leaves alone:
 
-- Where lines break, so a line over 120 characters stays long, and so does a list you broke over several lines. A continuation line keeps lining up with the token it lined up with before.
-- The blank lines the conventions ask for, before a `return` or around a statement over several lines. It only removes blank lines: more than one in a row, any directly after a block's `{` or before its `}`, and any at the start of the file.
+- The line breaks inside a statement. So a line over 120 characters stays long, and a list you broke over several lines stays that way. A continuation line keeps lining up with the token it lined up with before.
+- The blank lines between the groups of a body, which only you can judge.
 - The lines that `#if` skips in this build, a `#!` first line and the text of each preprocessor line, which moves to column 1.
 - The text of comments. A comment that spans lines moves as a whole, by blanks at the start of its lines only.
 - The arguments of an attribute, and the tokens a macro call hands to the preprocessor as they are, such as an argument a macro stringizes.
+
+A comment keeps what it documents. When a line is split, the comment at its end goes to the first declaration that the line declares: `int one() { return 1; } // one` becomes `int one() {    // one`, over three lines. In `enum { LOW = 1, HIGH = 2 }; // the lowest`, the comment goes after `LOW = 1,`. Without a declaration on its line, the comment follows the code it stood after. When a `{` or `{}` joins the line before, a comment after it goes on the next line, with a blank line below it, so that it does not document the function.
+
+A comment with code after it moves with that code. A blank line added above a statement goes above the comment lines directly over it. `{` and `else` do not join the line before when a comment line or a preprocessor line stands between.
+
+A few comments can still lose what they document, or come to document something else:
+
+- one above an unnamed `enum`, `struct` or `union`, or an `impl`, written on one line: it documents the first member only until the block is split, so write it on the member's line or above it;
+- one above a line that starts with a `}` or another declaration, when it documents a later declaration on that line;
+- one after `[[doc(abs)]]; int z = 0;`: it stays with the doc statement, and `z` loses it;
+- one after `int _, int _ = pair(); int kept = 0;`: it goes to the discards, and `kept` loses it;
+- one between a `}` and the name after it, as in `} // a` and then `Key; // b`: `// a` comes to document `Key`.
+
+No blank line is added:
+
+- above the first statement of a block or the first after a label;
+- above a `case` or `default` label;
+- around an import or export line over several lines, except between the last import and the first export line;
+- next to a preprocessor line, or to a line that `#if` skips.
 
 A `*` in `a * b` is a multiplication when `a` is a variable and a pointer declaration when `a` is a type, and only the parser can tell which. So `cove fmt` runs the front end that `cove check` runs, through both parse passes and the collection of declarations, and formats only a program that gets there without an error. Otherwise it reports the errors as `cove check` does, writes nothing, and adds `cove: note: nothing is formatted: cove fmt needs a program that parses`.
 

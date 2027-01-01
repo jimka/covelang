@@ -10,6 +10,7 @@ Changes on `main` that are in no release yet. This website describes `main`. [Al
 
 - Cove checks the arguments of `io::printf`, C's `printf` and every function with `gnu::format` [against the format](rationale/named-variadic-parameters.md). A wrong type, a missing argument and an argument that no conversion uses are now errors. `%s` now takes a `Str`, a `String` and every other string type, so `io::printf("%s\n", s)` replaces `%.*s` with `(int)s.len, s.data`, which still works. `%.3s` prints at most three bytes of one.
 - `as_slice` and `as_slice_mut` of `List`, `SmallList`, `Heap` and an arena's `Builder` are now functions of the traits `AsSlice` and `AsSliceMut` of [`std::slice`](std/slice.md). If a trait of your own gives one of these types a method of the same name, name the trait in the call: `AsSlice::as_slice(&list)`.
+- `cove fmt` now puts each statement, field and label on a line of its own, opens every block over lines, and adds the blank lines that the [conventions](conventions/formatting-and-comments.md) ask for. So `cove fmt --check` may fail on a project that passed before; run `cove fmt` once.
 
 ### New in the language
 

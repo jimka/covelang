@@ -63,7 +63,7 @@ Line 6 looks fine, and it is. The semicolon is missing from line 4, but Cove not
 
 ## Keeping the code tidy
 
-`cove fmt` tidies the spaces and the indentation in your files, and prints the names of the files it changed. The program still does the same.
+`cove fmt` tidies the spaces and the indentation in your files, puts each statement on its own line, and prints the names of the files it changed. The program still does the same.
 
 ## Exercises
 

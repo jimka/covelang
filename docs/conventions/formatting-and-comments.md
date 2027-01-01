@@ -2,17 +2,17 @@
 
 ## Formatting
 
-`cove fmt` applies the spacing, indentation, brace and comment rules below and keeps your line breaks
-([Formatting](../build/commands.md#formatting)). Where lines break, the blank lines between steps and the length of a
-line stay the writer's. In Cove's repository, `make test` checks `lib/` with `tools/style_check.py` against nine of the
-layout rules below, those that need no judgment.
+`cove fmt` applies the rules below ([Formatting](../build/commands.md#formatting)), except for three things that stay
+the writer's: line breaks inside a statement, the length of a line, and the blank lines between the groups of a body. In
+Cove's repository, `make test` checks `lib/` with `tools/style_check.py` against nine of the layout rules below, those
+that need no judgment.
 
 - Indent by four spaces per level, never tabs. The first line of each statement or declaration has four spaces for
   each block it is in.
 - A continuation line is the second or a later line of one statement or declaration. It lines up with what it
   continues: an opening parenthesis, the first operand, or four spaces more. The rows of a brace list do the same.
 - `case` and `default` labels sit at their `switch`'s indentation, and the statements under them one level in. A
-  label stands on its own line.
+  `goto` label sits at the indentation of the statements around it. Each label stands on its own line.
 - Preprocessor lines, such as `#pragma clang loop unroll(full)`, start in column 1.
 - Lines end in LF; Cove rejects a carriage return ([spec 7.1](../spec/7-1-supported-c.md)). A line has at most 120
   characters.
@@ -38,13 +38,18 @@ How the block rule applies:
 | `(Error){ error::OUT_OF_MEMORY, error::STD }`, `= { 1, 2 }`, `import m { a, b };` | allowed: a brace list, not a block |
 | `[[maybe_unused]] size_t align) {}` | allowed: an empty body |
 
-Blank lines separate the steps of a body:
+Blank lines separate the steps of a body, and the declarations of a file or a type:
 
 - between the logical groups of a body;
-- before and after a statement that spans several lines, such as an `if` with its block or an initializer broken over
-  lines, except before the first statement of a scope and after the last;
+- before and after a statement or declaration that spans several lines, such as an `if` with its block or an
+  initializer broken over lines, except before the first of a scope and after the last. This holds in every block and
+  at file scope, but not for an import or export line over several lines;
 - before every `return`, unless it is the only statement of its scope;
-- after a call that changes state and ends a logical step.
+- after a call that changes state and ends a logical step;
+- between the last import and the first export line.
+
+Next to a preprocessor line, such as `#endif`, `cove fmt` adds no blank line. In `lib/`, `tools/style_check.py` still
+asks for one between a statement over several lines and a preprocessor line below it.
 
 Inside a `case`, its statements up to `break` count as a scope's statements. So a statement over several lines before
 `break;` gets a blank line before `break;`.
