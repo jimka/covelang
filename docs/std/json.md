@@ -451,7 +451,9 @@ It prints:
 - Without `.indent`, everything is on one line, without spaces.
 - The builder keeps the first failure, and `w.finish()` returns it: a text that is not UTF-8, a NaN or an infinity, or
   no memory. After a failure nothing more is written.
-- A wrong order of calls, such as a value in an object without a key, fails an `assert`.
+- A wrong order of calls, such as a value in an object without a key, fails an `assert`. So does a `w.finish()` with
+  something open or nothing written. Without asserts, as in a release build, such a call fails the builder with
+  `INVALID_SYNTAX`, and `w.finish()` returns that.
 - The writer does not look for a key that an object gets twice.
 - `value.write_to(&w)` writes a value of a tree, and all in it.
 - A text that is written may lie in the writer's own builder only while the builder need not grow, as for
@@ -480,7 +482,7 @@ int main() {
         w.write_int(i * i);
 
         if (out.len() >= PIECE) {
-            if (stdout.write(out.as_str()).failed()) {
+            if (out.error().failed() || stdout.write(out.as_str()).failed()) {    // clear() forgets a failure
                 return 1;
             }
 

@@ -1159,7 +1159,7 @@ static void check_failed_write(Writer *w, Builder *out, int32_t code, Str writte
         defer out.free();
         Writer w = Writer::over(&out);
 
-        // Objects and arrays in a period that no word of 64 bits repeats, so that a wrong bit of a level is an assert.
+        // Objects and arrays in turn, so that a level that goes back to the wrong kind refuses what follows.
         for (size_t i = 0; i < levels; i++) {
             if (i % 3 == 0) {
                 w.begin_object();
@@ -1189,6 +1189,336 @@ static void check_failed_write(Writer *w, Builder *out, int32_t code, Str writte
     }
 }
 
+/**
+ * Makes the call that a letter names: a bracket, `k` for a key, `i`, `s` and `r` for a value of three kinds, and `.`
+ * for finish().
+ */
+static void make_call(Writer *w, char call) {
+    switch (call) {
+    case '{':
+        w.begin_object();
+        break;
+    case '}':
+        w.end_object();
+        break;
+    case '[':
+        w.begin_array();
+        break;
+    case ']':
+        w.end_array();
+        break;
+    case 'k':
+        w.key("k");
+        break;
+    case 'i':
+        w.write_int(7);
+        break;
+    case 's':
+        w.write_str("s");
+        break;
+    case 'r':
+        w.write_raw("true");
+        break;
+    default:
+        (void)w.finish();
+        break;
+    }
+}
+
+/** Makes the calls that a text names, a letter each. */
+static void make_calls(Writer *w, Str calls) {
+    for (size_t i = 0; i < calls.len; i++) {
+        make_call(w, calls[i]);
+    }
+}
+
+/** Calls in a right order, then one in a wrong place. */
+struct Mistake {
+    Str before;     // the right ones, a letter each, as for make_call
+    char wrong;     // the wrong one
+    Str message;    // what its assert says
+}
+
+static const Mistake MISTAKES[] = {
+    { "{", 'i', "a value needs a key in an object, and a document has one value" },
+    { "{", 's', "a value needs a key in an object, and a document has one value" },
+    { "{", 'r', "a value needs a key in an object, and a document has one value" },
+    { "{ki", 'i', "a value needs a key in an object, and a document has one value" },
+    { "{", '{', "a value needs a key in an object, and a document has one value" },
+    { "{", '[', "a value needs a key in an object, and a document has one value" },
+    { "i", 'i', "a value needs a key in an object, and a document has one value" },
+    { "{}", 's', "a value needs a key in an object, and a document has one value" },
+    { "[]", '[', "a value needs a key in an object, and a document has one value" },
+    { "[", 'k', "a key belongs in an object, and a value must follow it" },
+    { "", 'k', "a key belongs in an object, and a value must follow it" },
+    { "{}", 'k', "a key belongs in an object, and a value must follow it" },
+    { "{k", 'k', "a key belongs in an object, and a value must follow it" },
+    { "[", '}', "end_object() closes an object, and its last key needs a value" },
+    { "{k", '}', "end_object() closes an object, and its last key needs a value" },
+    { "", '}', "end_object() closes an object, and its last key needs a value" },
+    { "{}", '}', "end_object() closes an object, and its last key needs a value" },
+    { "{", ']', "end_array() closes an array" },
+    { "[{k", ']', "end_array() closes an array" },
+    { "", ']', "end_array() closes an array" },
+    { "[]", ']', "end_array() closes an array" },
+    { "[", '.', "an object or array is still open" },
+    { "{", '.', "an object or array is still open" },
+    { "{k", '.', "an object or array is still open" },
+    { "", '.', "a document has a value" },
+};
+
+/** Makes a mistake, which must fail its assert, or without asserts the builder, which then gets nothing more. */
+static void check_mistake(size_t which) {
+    const Mistake *m = &MISTAKES[which];
+    Builder out = {};
+    defer out.free();
+    Writer w = Writer::over(&out, .indent = 2);
+    make_calls(&w, m->before);
+    test::succeeded(out.error());
+    Str kept = out.as_str();
+
+    if (test::debug_checks()) {
+        test::expect_abort(m->message);
+        make_call(&w, m->wrong);
+
+        return;
+    }
+
+    make_call(&w, m->wrong);
+    test::check(out.error().is(INVALID_SYNTAX, STD));    // before finish(), which finds more
+    test::equal_text(out.as_str(), kept);
+    make_calls(&w, "{k[i]}s");
+    test::check(w.finish().is(INVALID_SYNTAX, STD));
+    test::equal_text(out.as_str(), kept);
+}
+
+[[test]] void a_value_without_a_key_is_refused() {
+    check_mistake(0);
+}
+
+[[test]] void a_string_without_a_key_is_refused() {
+    check_mistake(1);
+}
+
+[[test]] void a_raw_value_without_a_key_is_refused() {
+    check_mistake(2);
+}
+
+[[test]] void a_value_after_a_member_is_refused() {
+    check_mistake(3);
+}
+
+[[test]] void an_object_without_a_key_is_refused() {
+    check_mistake(4);
+}
+
+[[test]] void an_array_without_a_key_is_refused() {
+    check_mistake(5);
+}
+
+[[test]] void a_second_value_at_the_top_is_refused() {
+    check_mistake(6);
+}
+
+[[test]] void a_second_string_at_the_top_is_refused() {
+    check_mistake(7);
+}
+
+[[test]] void a_second_array_at_the_top_is_refused() {
+    check_mistake(8);
+}
+
+[[test]] void a_key_in_an_array_is_refused() {
+    check_mistake(9);
+}
+
+[[test]] void a_key_outside_everything_is_refused() {
+    check_mistake(10);
+}
+
+[[test]] void a_key_after_the_document_is_refused() {
+    check_mistake(11);
+}
+
+[[test]] void two_keys_in_a_row_is_refused() {
+    check_mistake(12);
+}
+
+[[test]] void ending_an_array_as_an_object_is_refused() {
+    check_mistake(13);
+}
+
+[[test]] void ending_an_object_after_a_key_is_refused() {
+    check_mistake(14);
+}
+
+[[test]] void ending_no_object_is_refused() {
+    check_mistake(15);
+}
+
+[[test]] void ending_an_object_twice_is_refused() {
+    check_mistake(16);
+}
+
+[[test]] void ending_an_object_as_an_array_is_refused() {
+    check_mistake(17);
+}
+
+[[test]] void ending_an_array_after_a_key_is_refused() {
+    check_mistake(18);
+}
+
+[[test]] void ending_no_array_is_refused() {
+    check_mistake(19);
+}
+
+[[test]] void ending_an_array_twice_is_refused() {
+    check_mistake(20);
+}
+
+[[test]] void finishing_an_open_array_is_refused() {
+    check_mistake(21);
+}
+
+[[test]] void finishing_an_open_object_is_refused() {
+    check_mistake(22);
+}
+
+[[test]] void finishing_after_a_key_is_refused() {
+    check_mistake(23);
+}
+
+[[test]] void finishing_an_empty_document_is_refused() {
+    check_mistake(24);
+}
+
+[[test]] void finish_after_a_failure_may_leave_levels_open() {
+    char buffer[4];    // less than the text takes
+    Builder out = Builder::over(buffer, &mem::failing);
+    Writer w = Writer::over(&out);
+    w.begin_array();
+    w.write_str("a text");
+    test::check(w.finish().is(OUT_OF_MEMORY, STD));
+}
+
+[[test]] void a_refused_writer_stays_refused() {
+    for (size_t levels = 1; levels <= json::MAX_DEPTH + 1; levels += json::MAX_DEPTH) {
+        Builder out = {};
+        defer out.free();
+        Writer w = Writer::over(&out);
+
+        for (size_t i = 0; i < levels; i++) {
+            w.begin_array();
+        }
+
+        if (levels == 1) {
+            if (test::debug_checks()) {
+                continue;    // the assert would end the test
+            }
+
+            w.key("k");
+        }
+
+        test::check(out.error().failed());
+        out.clear();    // which forgets the failure
+        w.write_int(1);
+        w.end_array();
+        test::check(w.finish().is(INVALID_SYNTAX, STD) && out.len() == 0);
+    }
+}
+
+/** The end of the value that the calls from `at` on write, or 0 when they write none: JSON's grammar, as letters. */
+static size_t value_end(Str calls, size_t at) {
+    char first = at < calls.len ? calls[at] : '.';
+    at++;
+
+    if (first == 'i' || first == 's' || first == 'r') {
+        return at;
+    }
+
+    if (first != '{' && first != '[') {
+        return 0;
+    }
+
+    char end = first == '{' ? '}' : ']';
+
+    while (at < calls.len && calls[at] != end) {
+        if (first == '{' && calls[at] != 'k') {
+            return 0;
+        }
+
+        at = value_end(calls, at + (first == '{'));
+
+        if (at == 0) {
+            return 0;
+        }
+    }
+
+    return at < calls.len ? at + 1 : 0;
+}
+
+/** Checks that the steps of a reader over `text` are the calls that wrote it. */
+static void check_steps(Str text, Str calls) {
+    static const char LETTERS[] = {
+        [END] = '.',
+        [KEY] = 'k',
+        [OBJECT_END] = '}',
+        [ARRAY_END] = ']',
+        [OBJECT] = '{',
+        [ARRAY] = '[',
+        [STRING] = 's',
+        [NUMBER] = 'i',
+        [BOOLEAN] = 'r',
+        [NULL_VALUE] = '0',
+    };
+
+    Reader r = Reader::over(text);
+
+    for (size_t i = 0; i < calls.len; i++) {
+        char call = LETTERS[r.next()];
+        test::checkf(call == calls[i], "%.*s wrote %.*s", (int)calls.len, calls.data, (int)text.len, text.data);
+    }
+
+    test::check(r.next() == END);
+    test::succeeded(r.finish());
+}
+
+// Every order of up to six calls: finish() gives success for those that write a document, and for no other.
+[[test]] void every_order_is_right_or_refused() {
+    static const Str CALLS = "{}[]kisr";
+    Builder out = {};
+    defer out.free();
+
+    for (size_t len = 0; len <= 6; len++) {                    // 6: an array with an item in an object
+        for (size_t n = 0; n < (size_t)1 << 3 * len; n++) {    // 3: the bits that choose one of eight calls
+            char letters[6];
+
+            for (size_t i = 0; i < len; i++) {
+                letters[i] = CALLS[n >> 3 * i & 7];
+            }
+
+            Str calls = { letters, len };
+            bool right = len > 0 && value_end(calls, 0) == len;
+
+            if (!right && test::debug_checks()) {
+                continue;    // an assert would end the test
+            }
+
+            for (uint32_t indent = 0; indent <= 2; indent += 2) {
+                out.clear();
+                Writer w = Writer::over(&out, indent);
+                make_calls(&w, calls);
+                Error e = w.finish();
+                test::checkf(right ? !e.failed() : e.is(INVALID_SYNTAX, STD), "%.*s", (int)len, letters);
+
+                if (right) {
+                    check_steps(out.as_str(), calls);
+                }
+            }
+        }
+    }
+}
+
 /** Starts a writer in the state that a misuse test needs, and skips the test in a build without asserts. */
 static Writer writer_with_asserts(Builder *out) {
     if (!test::debug_checks()) {
@@ -1196,61 +1526,6 @@ static Writer writer_with_asserts(Builder *out) {
     }
 
     return Writer::over(out);
-}
-
-[[test]] void a_value_without_a_key_is_refused() {
-    Builder out = {};
-    Writer w = writer_with_asserts(&out);
-    w.begin_object();
-    test::expect_abort("a value needs a key in an object, and a document has one value");
-    w.write_int(1);
-}
-
-[[test]] void a_string_without_a_key_is_refused() {
-    Builder out = {};
-    Writer w = writer_with_asserts(&out);
-    w.begin_object();
-    test::expect_abort("a value needs a key in an object, and a document has one value");
-    w.write_str("x");
-}
-
-[[test]] void a_second_value_at_the_top_is_refused() {
-    Builder out = {};
-    Writer w = writer_with_asserts(&out);
-    w.write_int(1);
-    test::expect_abort("a value needs a key in an object, and a document has one value");
-    w.write_int(2);
-}
-
-[[test]] void a_key_in_an_array_is_refused() {
-    Builder out = {};
-    Writer w = writer_with_asserts(&out);
-    w.begin_array();
-    test::expect_abort("a key belongs in an object, and a value must follow it");
-    w.key("x");
-}
-
-[[test]] void an_end_that_does_not_match_is_refused() {
-    Builder out = {};
-    Writer w = writer_with_asserts(&out);
-    w.begin_array();
-    test::expect_abort("end_object() closes an object, and its last key needs a value");
-    w.end_object();
-}
-
-[[test]] void an_end_of_nothing_is_refused() {
-    Builder out = {};
-    Writer w = writer_with_asserts(&out);
-    test::expect_abort("end_array() closes an array");
-    w.end_array();
-}
-
-[[test]] void finish_with_something_open_is_refused() {
-    Builder out = {};
-    Writer w = writer_with_asserts(&out);
-    w.begin_array();
-    test::expect_abort("an object or array is still open");
-    (void)w.finish();
 }
 
 [[test]] void a_text_of_a_builder_that_must_grow_is_refused() {
