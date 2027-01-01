@@ -32,16 +32,18 @@ Not the user's, and open to change:
 
 ## Measured
 
-`bench/compare`, the CSV works alone, on 2026-12-31, Ryzen 9 7900, clang 20, default flags. The figures are the other side's time divided by std's, so above 1 std is faster. The published tables ([results](../../docs/performance/results.md)) do not have these rows until the next full run.
+`bench/compare` on 2027-01-01, Ryzen 9 7900, clang 20, default flags, the middle of three passes ([results](../../docs/performance/results.md)). The figures are the other side's time divided by std's, so above 1 std is faster.
 
 | Work | nfl | worldcitiespop | gtfs | mixed | quoted |
 | --- | --- | --- | --- | --- | --- |
-| read, against zsv's fast engine (target 1) | 1.38 | 1.22 | 1.21 | 1.22 | 1.12 |
-| read, against the crate `csv` (target 1.5) | 2.65 | 2.54 | 2.08 | 2.61 | 2.56 |
-| write, against `csv` (target 1) | 1.35 | 1.32 | 1.07 | 1.52 | 1.56 |
-| `from` through 64 KiB, against `over` | 0.76 | 0.73 | 0.80 | 0.73 | 0.71 |
+| read, against zsv's fast engine (target 1) | 1.29 | 1.19 | 1.18 | 1.23 | 1.12 |
+| read, against the crate `csv` (target 1.5) | 2.64 | 2.57 | 2.15 | 2.65 | 2.73 |
+| write, against `csv` (target 1) | 1.22 | 1.16 | 0.98 | 1.36 | 1.41 |
+| `from` through 64 KiB, against `over` | 0.75 | 0.74 | 0.79 | 0.72 | 0.71 |
 
-Two columns of numbers of worldcitiespop.csv with `double_at`: 1.68 against `csv`. The plan set no target for it.
+Two columns of numbers of worldcitiespop.csv with `double_at`: 1.65 against `csv`. The plan set no target for it.
+
+Two figures miss their target. Writing gtfs-mbta-stop-times.csv takes 2% longer than `csv`. With `x86-64-v3`, where zsv uses AVX2, zsv reads `quoted` 3% faster.
 
 `skip_unchecked()` of `std::json` went from 7.2 to 7.6 GB/s on canada.json, 7.6 to 8.0 on citm_catalog.json and 7.7 to 8.3 on twitter.json when it moved to `std::text::marks`.
 

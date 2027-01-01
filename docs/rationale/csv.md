@@ -36,22 +36,23 @@ loop would need a state for every place where a buffer can end.
 put a `'` in front would also change a phone number such as `+46…`, for every reader that is no spreadsheet. So the
 guide warns, and shows the function that a program needs.
 
-**Cost.** These figures are from `bench/compare` on 2026-12-31, on a Ryzen 9 7900, with clang 20 and no target flags, in
+**Cost.** These figures are from `bench/compare` on 2027-01-01, on a Ryzen 9 7900, with clang 20 and no target flags, in
 GB of text a second. The first three texts are files that CSV benchmarks share. `mixed` and `quoted` are 4 MB of random
 rows, with a fifth of the rows and all of the fields in quotes. zsv is a reader in C that uses SIMD, here with its fast
 engine. `csv` is Rust's crate, version 1.4.0.
 
 | Work | nfl.csv | worldcitiespop.csv | gtfs-mbta-stop-times.csv | mixed | quoted |
 | --- | --- | --- | --- | --- | --- |
-| `Reader::over` | 3.34 | 2.17 | 2.34 | 2.35 | 2.82 |
-| zsv | 2.44 | 1.78 | 1.93 | 1.93 | 2.53 |
-| `csv` | 1.26 | 0.85 | 1.12 | 0.91 | 1.10 |
-| `Reader::from`, through 64 KiB | 2.55 | 1.60 | 1.84 | 1.72 | 1.99 |
-| `Writer` | 1.92 | 1.21 | 1.58 | 1.41 | 2.04 |
-| `csv`'s writer | 1.42 | 0.92 | 1.47 | 0.93 | 1.31 |
+| `Reader::over` | 3.39 | 2.18 | 2.37 | 2.36 | 2.81 |
+| zsv | 2.63 | 1.84 | 2.01 | 1.92 | 2.52 |
+| `csv` | 1.28 | 0.85 | 1.11 | 0.89 | 1.04 |
+| `Reader::from`, through 64 KiB | 2.52 | 1.56 | 1.88 | 1.71 | 2.01 |
+| `Writer` | 1.72 | 1.08 | 1.48 | 1.30 | 1.92 |
+| `csv`'s writer | 1.42 | 0.93 | 1.51 | 0.95 | 1.37 |
 
 zsv copies its input into a buffer of its own, as its interface asks. Summing two columns of numbers of
-worldcitiespop.csv takes the crate 1.7 times as long as `double_at`.
+worldcitiespop.csv takes the crate 1.6 times as long as `double_at`. The writer is faster than the crate's on four texts
+and 2% slower on the fifth, gtfs-mbta-stop-times.csv.
 
 The speed comes from the search. The reader compares 64 bytes at once, and keeps a bit for each that is a delimiter or a
 line end, and one for each quote. The end of a field is then the next bit. A search of its own for each field was 1.3 to
@@ -62,7 +63,8 @@ A reader is 152 bytes and a field 24, both the program's.
 
 **Not chosen.**
 
-- Binding zsv or libcsv: std's own reader is faster than zsv on every text above.
+- Binding zsv or libcsv: std's own reader is faster than zsv on every text above. Built for `x86-64-v3`, zsv uses AVX2
+  and std does not. There zsv reads `quoted` 3% faster, and std the others 8 to 23% faster.
 - A field at a time, as a `next()` that returns a kind. Every program would collect the fields of a row itself.
 - An array that the reader allocates. It would need an allocator and a `free`, for a size that most programs know.
 - A table in memory with rows and columns. It would copy what most programs read once.

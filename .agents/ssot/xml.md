@@ -44,16 +44,16 @@ In `bench/compare`, the reader and expat agree on some 20,000 texts, each a samp
 
 ## Measured
 
-`bench/compare` on 2026-12-31, Ryzen 9 7900, clang 20, default flags, three runs, the last on the final code. The figures are the other parser's time divided by std's, so above 1 std is faster. pugixml builds a tree and checks less.
+`bench/compare` on 2027-01-01, Ryzen 9 7900, clang 20, default flags, the middle of three passes ([results](../../docs/performance/results.md)). The figures are the other parser's time divided by std's, so above 1 std is faster. pugixml builds a tree and checks less.
 
 | Work | vk.xml | gl.xml | records |
 | --- | --- | --- | --- |
-| everything, against expat (target 4) | 5.3 to 5.5 | 4.9 to 5.2 | 4.5 |
-| everything, against quick-xml (target 2) | 1.6 | 1.7 | 1.7 |
-| elements only, against quick-xml | 1.1 to 1.2 | 1.3 | 1.4 to 1.5 |
-| everything, against pugixml | 0.94 to 0.99 | 0.93 to 0.94 | 0.86 to 0.87 |
+| everything, against expat (target 4) | 5.20 | 4.86 | 4.38 |
+| everything, against quick-xml (target 2) | 1.51 | 1.56 | 1.68 |
+| elements only, against quick-xml | 1.09 | 1.25 | 1.43 |
+| everything, against pugixml | 0.93 | 0.90 | 0.85 |
 
-- The target against quick-xml is missed. The plan's prototype is no faster on the same files. quick-xml is: `bench/compare` builds it with Cargo's release level and whole-program optimization, and it reads 0.94 GB/s of vk.xml there, where the plan measured 0.66.
+- The target against quick-xml is missed. The plan's prototype is no faster on the same files. quick-xml is: `bench/compare` builds it with Cargo's release level and whole-program optimization, and it reads 0.98 GB/s of vk.xml there, where the plan measured 0.66.
 - Reaching it would take dropping two checks, of which quick-xml makes neither here. Those of characters and UTF-8 take 8% of the time on gl.xml, 9% on vk.xml and 17% on records. Without the one for repeated attributes the prototype ran 13 to 21% faster.
 
 `docs/performance/results.md` has no XML rows until the next full `make bench-compare`.

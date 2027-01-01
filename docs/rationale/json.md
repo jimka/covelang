@@ -47,22 +47,22 @@ integer beyond 2^53 without a word. The text of a number is in `r.raw`, for what
 caller's, and keeps the first failure. The writer remembers no place in it, so a program can write out and empty the
 builder at any time.
 
-**Cost.** These times are from `bench/compare` on 2026-12-31, on a Ryzen 9 7900, with clang 20 and no target flags. The
+**Cost.** These times are from `bench/compare` on 2027-01-01, on a Ryzen 9 7900, with clang 20 and no target flags. The
 documents are three files that JSON benchmarks share, and `records`, 4 MB of random objects. yyjson 0.13.0 is a JSON
 library in C, and the fastest that std was compared with.
 
 | Work, in microseconds | twitter.json | citm_catalog.json | canada.json | records |
 | --- | --- | --- | --- | --- |
-| `Document::parse`, repeated keys kept | 145 | 350 | 1,408 | 4,079 |
-| yyjson's parse | 147 | 393 | 1,252 | 3,456 |
-| `Document::parse` | 176 | 380 | 1,438 | 4,437 |
-| `Reader`, every step, numbers converted | 215 | 502 | 1,689 | 4,415 |
-| `Writer`, from the tree | 160 | 321 | 2,290 | 4,120 |
-| yyjson's writer | 97 | 161 | 1,845 | 3,057 |
+| `Document::parse`, repeated keys kept | 140 | 346 | 1,452 | 3,991 |
+| yyjson's parse | 144 | 365 | 1,294 | 3,584 |
+| `Document::parse` | 170 | 384 | 1,435 | 4,388 |
+| `Reader`, every step, numbers converted | 229 | 542 | 1,742 | 4,589 |
+| `Writer`, from the tree | 167 | 344 | 2,366 | 4,225 |
+| yyjson's writer | 93 | 159 | 1,889 | 3,097 |
 
-With repeated keys kept, as yyjson does, the tree is level with yyjson on twitter.json and faster on citm_catalog.json.
-It takes 13% longer on canada.json, which is numbers, and 18% longer on `records`. Rust's `serde_json` and Zig's
-`std.json` took 4 to 11 times as long as the tree. The check for repeated keys added at most 21%. The writer runs at 0.5
+With repeated keys kept, as yyjson does, the tree is 3% faster than yyjson on twitter.json and 5% on citm_catalog.json.
+It takes 12% longer on canada.json, which is numbers, and 11% longer on `records`. Rust's `serde_json` and Zig's
+`std.json` took 4 to 11 times as long as the tree. The check for repeated keys added at most 22%. The writer runs at 0.5
 to 0.8 of yyjson's speed.
 
 The speed comes from how the code meets the processor, more than from SIMD:
