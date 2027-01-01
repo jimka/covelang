@@ -1,0 +1,60 @@
+// A generic struct's instance names its enum argument through a pointer or in a function type only. C cannot declare an
+// enum ahead, so its definition comes first wherever it stands, also in another module of an import cycle.
+import std::io;
+import std::list { List };
+import std::slice { Slice };
+import std::types { int32_t, uint8_t };
+import paint { Coat, Gloss };
+
+struct Hook<T> {
+    T (*pick)(const T *from, void (*seen)(T));
+}
+
+struct Order {
+    Slice<Colour> colours;
+    List<Size> sizes;
+    Hook<Finish> hook;
+    Slice<Gloss> glosses;
+}
+
+enum Colour : int32_t {
+    RED,
+    BLUE = 7,
+}
+
+enum Size {
+    SMALL,
+    LARGE,
+}
+
+enum Finish : uint8_t {
+    DULL,
+    SHINY,
+}
+
+static void seen(Finish finish) {
+    io::printf("seen %d\n", (int)finish);
+}
+
+static Finish first(const Finish *from, void (*then)(Finish)) {
+    then(from[0]);
+
+    return from[0];
+}
+
+int main() {
+    Colour colours[] = { BLUE, RED };
+    Gloss glosses[] = { paint::WET };
+    Finish finishes[] = { SHINY };
+    Order order = { .colours = colours, .glosses = glosses };
+    defer order.sizes.free();
+    order.hook.pick = first;
+    Coat coat = { .order = &order, .glosses = order.glosses };
+
+    if (order.sizes.push(LARGE).failed()) {
+        return 1;
+    }
+
+    io::printf("%d %d %d\n", (int)order.colours[0], (int)order.sizes[0], (int)coat.glosses[0]);
+    io::printf("picked %d\n", (int)order.hook.pick(finishes, seen));
+}

@@ -1,0 +1,13 @@
+import main { Order };
+import std::slice { Slice };
+import std::types { int32_t };
+
+struct Coat {
+    const Order *order;
+    Slice<Gloss> glosses;
+}
+
+enum Gloss : int32_t {
+    DRY,
+    WET = 3,
+}
