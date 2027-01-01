@@ -2,9 +2,9 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::protobuf::message (docs/std/protobuf.md), by three generated modules: shop and kinds on the direct path, and old
-// on the table path, with direct functions beside. Each case runs on both paths, over one table. The messages lie in
-// blocks of their exact size, so that a run with `--cflag -fsanitize=address` finds a read past them.
+// std::protobuf::message (docs/std/protobuf.md), by three generated modules on the direct path: shop, kinds and old.
+// Each case runs on both paths, over one table. The messages lie in blocks of their exact size, so that a run with
+// `--cflag -fsanitize=address` finds a read past them.
 import std::error {
     Error, INVALID_ENCODING, MISSING_KEY, OUT_OF_MEMORY, OUT_OF_RANGE, STD, TOO_DEEP, UNKNOWN, ERRNO,
 };
@@ -42,7 +42,7 @@ struct Root {
 static const Root ROOTS[] = {
     [ORDER] = { &shop::_Order_table, shop::_Order_read, shop::_Order_write },
     [KINDS] = { &kinds::_Kinds_table, kinds::_Kinds_read, kinds::_Kinds_write },
-    [OLD] = { &old::_Old_table, old::_Old_direct_read, old::_Old_direct_write },
+    [OLD] = { &old::_Old_table, old::_Old_read, old::_Old_write },
 };
 
 static Arena reserve(size_t bytes = ROOM) {

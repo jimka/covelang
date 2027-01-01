@@ -123,7 +123,7 @@ while (r.field(0)) {
 protobuf::Error e = r.finish();
 ```
 
-[The guide](../std/protobuf.md) shows nested messages, repeated numbers and unknown fields. It also shows [generated messages](../std/protobuf.md#generated-messages), where each message of a `.proto` file is a struct with a `decode` and an `encode`. Their runtime, `std::protobuf::message`, is done, and the generator is still to come.
+[The guide](../std/protobuf.md) shows nested messages, repeated numbers and unknown fields. It also shows [generated messages](../std/protobuf.md#generated-messages), where each message of a `.proto` file is a struct with a `decode` and an `encode`. `protoc-gen-cove`, a plugin of `protoc`, [writes them](../std/protobuf.md#generating-a-module).
 
 - **Command-line arguments:** `import std::cli { Args, Arg };` gives `Args`, a walk over `main`'s arguments: `Args args = Args::make(argc, argv); Arg arg; while (args.next(&arg))` gives each one, `arg.is_option` tells `-v` or `--release` from a file name, and `Str value, bool given = args.value();` takes an option's value. `std::cli::parser` reads a command line you declare instead: an array of items, such as `Item::option("-n --times", &times)`. Its `Parser` stores the values, words the messages and prints the help. [The reference](../std/cli.md) has the details.
 

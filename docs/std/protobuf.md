@@ -6,8 +6,8 @@
 message field by field and allocates no memory. `Writer` writes fields into a [`string::Builder`](string.md#builder).
 
 The program names each field's number and type itself, as the `.proto` file gives them.
-`std::protobuf::message` is the runtime for code generated from a `.proto` file, where each message is a struct
-([Generated messages](#generated-messages)). The generator itself is still to come.
+`protoc-gen-cove` generates a module from a `.proto` file instead, where each message is a struct. Such a module stands
+on `std::protobuf::message` ([Generated messages](#generated-messages)).
 
 This program writes an order and reads it back:
 
@@ -296,9 +296,9 @@ A message of 128 bytes or more needs a longer length, and its bytes are then mov
 
 ## Generated messages
 
-A generated module holds a struct for each message of a `.proto` file, with a `decode` and an `encode`. Cove's generator,
-`protoc-gen-cove`, is the next step and does not exist yet. What its modules look like, and the module that they stand
-on, `std::protobuf::message`, are done. This section describes them by this schema, `shop.proto`:
+A generated module holds a struct for each message of a `.proto` file, with a `decode` and an `encode`.
+`protoc-gen-cove`, which is installed beside `cove`, writes it. This section describes such a module by this schema,
+`shop.proto`:
 
 ```text
 syntax = "proto3";
@@ -364,6 +364,57 @@ Order order = { .id = 4711, .customer = "Zoë", .lines = lines };
 order.set_note("ring twice");
 ```
 
+### Generating a module
+
+`protoc-gen-cove` is a plugin of `protoc`, Google's compiler for `.proto` files, which you install yourself. `protoc`
+finds the plugin on `PATH`:
+
+```sh
+protoc --cove_out=source -I source api/v1/shop.proto
+```
+
+This writes `source/api/v1/shop.cove`, the module `api::v1::shop`. Only this step needs `protoc`. The program that uses
+the module does not.
+
+- **Each file becomes a module.** The file's path names it, and its `package` does not.
+- **Name every file whose types you use,** also those that your files import. A schema with a `Timestamp` needs
+  `google/protobuf/timestamp.proto` on the command line too. `cove` says which module it cannot find.
+- **Do not edit a generated module.** Change the `.proto` file and generate again. Its comments become doc comments.
+- The plugin takes proto2, proto3 and the editions 2023, 2024 and 2026. It has no parameters. What a file asks for
+  stands in the file ([Two paths](#two-paths)).
+
+The names follow from those of the schema:
+
+| In the `.proto` file | In Cove |
+| --- | --- |
+| a file `google/protobuf/struct.proto`, whose last part is a keyword | the module `google::protobuf::struct_` |
+| a message `Inner` in a message `Outer` | `Outer_Inner` |
+| a value `RED` of an enum outside every message | `RED` |
+| a value `RED` of an enum in a message `Car` | `Car_RED` |
+| a `oneof payment` of `Order` | the enum `Order_PaymentCase`, with `Order_PAYMENT_NOT_SET` and, for the field `card`, `Order_CARD_CASE` |
+| a `map<string, string> labels` of `Order` | `Order_LabelsEntry`, which is an `Entry<Str, Str>` |
+
+Some names cannot stay as they are:
+
+- **Underscores.** Cove keeps a leading `_` and a `__` for itself. So several in a row become one, and those at either
+  end go away. An `x` goes before a name that would then start with a digit: `_1` becomes `x1`.
+- **A field whose name is taken** gets its number behind it: `default = 4` becomes `default_4`, with `has_default_4()`.
+  Taken are keywords, the names that every module imports, such as `message`, and the names of the struct's methods,
+  such as `encode`. So are lower-case macros of C, such as `errno`. Of two fields that want one name, the one with the
+  lower number keeps it.
+- **Any other name that is taken** gets `_2`, `_3` and so on: a message `message` becomes `message_2`.
+- **A message or enum named `d`, `e`, `end`, `from`, `m`, `p` or `to`** gets `_2`. The generated functions use
+  these names themselves.
+
+The plugin writes nothing when it cannot keep these rules, and `protoc` prints why:
+
+```text
+--cove_out: my-file.proto: a module cannot have the name my-file
+```
+
+A field can also have the name of a C macro in capitals, such as `EOF`. Cove then refuses the generated module and
+names the field. Rename it in the schema, which changes no byte of the messages.
+
 ### Fields and accessors
 
 Some fields have *presence*: a field that was sent as 0 then differs from one that was not sent. Those have accessors,
@@ -379,6 +430,8 @@ since a program that set the value alone could forget to say that it is there. T
 | a member of a `oneof` | `x()` and `set_x(v)`; the `oneof`'s own name gives the case | `x()` gives the default, or null |
 
 - A name that starts with `_` is not for programs. The value behind an accessor is such a field.
+- A null passed to the `set_x` of a message in a `oneof` makes the `oneof` unset: `order.set_invoice(nullptr)` leaves
+  `order.payment()` at `Order_PAYMENT_NOT_SET`.
 - To add to a repeated field, fill a [`List`](list.md) and assign its slice.
 - An enum is a number of 32 bits. An *open* one, as in proto3, keeps a number that has no name. For a *closed* one, as in
   proto2, such a number leaves the field unset and goes to the unknown fields.
@@ -389,6 +442,14 @@ Each `.proto` file is generated in one of two ways:
 
 - **Direct,** the default: two functions for each message name its fields one by one.
 - **Tables:** the two functions hand the message's table to one walk that all messages share.
+
+A file asks for tables by a standard option, which other languages' plugins know too:
+
+```text
+syntax = "proto3";
+
+option optimize_for = CODE_SIZE;
+```
 
 Direct code is faster, and tables are smaller. On a Ryzen 9 7900 with clang 20:
 
@@ -443,7 +504,8 @@ Str *color = message::get(order.labels, "color");    // null without that key
   on loses nothing that a newer sender added. A known number with another wire type counts as unknown.
 - **A field that is not repeated may come twice.** The last number or text counts. A message is merged: the second sets
   its fields in the first and adds to its repeated ones. Of a `oneof`, the last member counts.
-- **Required fields,** which only proto2 has, must be there. Both `decode` and `encode` give `MISSING_KEY` without one.
+- **Required fields,** those of proto2 and an edition's with `LEGACY_REQUIRED`, must be there. Both
+  `decode` and `encode` give `MISSING_KEY` without one.
 
 ### What can fail
 
@@ -468,9 +530,14 @@ that knows its schema and wants the last bit of speed, such as generated code. I
 
 ## What is left out
 
-- **The generator.** It is planned as a plugin for `protoc`.
-- **JSON.** The mapping of messages to JSON needs their schema, so it comes after the generator.
-- **Extensions.** Generated messages keep them as unknown fields, without access to them by name.
+- **Generating as part of a build.** An import line that names the `.proto` file is planned. Until then, run `protoc`
+  yourself.
+- **JSON.** The mapping of messages to JSON is planned. The well-known types, such as `Timestamp`, are ordinary messages
+  until then.
+- **Extensions.** Generated messages keep them as unknown fields, without access to them by name. A text in one is not
+  checked to be UTF-8. A comment at the top of the module names each extension that its file declares.
+- **Services.** A comment at the top of the module names them too.
+- **Custom options.** The plugin ignores them.
 - **Reflection:** the description of a message while the program runs, and access to a field by its name.
 - **The text format.**
 - **A message in pieces.** The whole message must be in memory. `cut_delimited` splits a stream into messages.

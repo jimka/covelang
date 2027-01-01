@@ -68,13 +68,36 @@ also reads and writes without a schema.
 
 ## Generated messages
 
-`std::protobuf::message` is what generated code stands on. The generator is the next step. [The
-guide](../std/protobuf.md#generated-messages) shows a schema and the program that uses it.
+`protoc-gen-cove`, a plugin of `protoc`, writes a module for each `.proto` file. `std::protobuf::message` is what these
+modules stand on. [The guide](../std/protobuf.md#generated-messages) shows a schema and the program that uses it.
+
+For the field `Invoice invoice = 7;` in a `oneof payment`, the plugin writes this method among others:
+
+```cove
+inline void set_invoice(Invoice *value) {
+    self._invoice = value;
+    self._payment = value != nullptr ? Order_INVOICE_CASE : Order_PAYMENT_NOT_SET;
+}
+```
+
+Cove turns it into this C, in the header of the module `shop`, and the C compiler inlines it:
+
+```c
+[[maybe_unused]] static inline void shop__Order__set_invoice__inline__(
+        [[maybe_unused]] struct shop__Order *self, struct shop__Invoice *value) {
+    self->_invoice = value;
+    self->_payment = value != nullptr ? shop__Order_INVOICE_CASE : shop__Order_PAYMENT_NOT_SET;
+}
+```
 
 **Why two paths.** A function that names the fields of its message is the fastest way to read one. It is also large. A
 walk over a table is small, and every message shares it. Neither suits every program, so each `.proto` file chooses.
 Speed is the usual reason to take Protocol Buffers, so direct code is the default. A program with hundreds of messages
 that it rarely reads takes tables.
+
+**The file says which path it takes.** `option optimize_for = CODE_SIZE;` is a standard option, and Google's C++ plugin
+reads it in the same sense. So the schema needs no import, and other languages' plugins accept it. Every program that
+uses the schema gets the same module.
 
 **A direct message has its table too.** The direct functions hold no code for what is rare: an unknown field, a group, a
 map to a closed enum, a repeated number in the form that its schema does not name. They give such a field to the walk
@@ -84,6 +107,10 @@ two paths cannot drift apart. Both give the same values, bytes, errors and place
 **Accessors only where they are needed.** A field with presence needs a bit beside its value. If both were plain fields,
 a program could set the value and forget the bit, and `encode` would leave the field out without a word. `set_x` does
 both. A field without presence has no such trap, so it is plain.
+
+**A null makes a `oneof` unset.** A case that names a message which is not there would mislead: the program reads
+`INVOICE`, while `encode` has nothing to write. The test disappears when the argument is the address of a variable.
+Google's C++ does the same.
 
 **An arena holds the message.** With an allocator, each message would need a generated function that frees it. A program
 that replaced a decoded text by one of its own would have to say who frees which. In the prototype, `malloc` and `free`
@@ -98,6 +125,13 @@ the same message always gives the same bytes. A program that wants a hash table 
 **The encoder writes backwards.** The length of a nested message stands before it, and is known once it is written. So
 the encoder starts with the last field, at the far end of the builder's free room, and moves the result into place once.
 No pass computes sizes, and no message stores its own.
+
+**The plugin is a program in Cove.** It decodes its own request with a module that it generated. That module takes
+tables, as a program that reads one message and ends gains nothing from more code. `protoc` is needed only to generate.
+
+**Tested against Google's conformance suite.** `make conformance` runs the suite's tests of the binary format on both
+paths. Every required test passes. One recommended test does not. It expects the text in an extension to be checked for
+UTF-8, and Cove keeps an extension as unknown bytes.
 
 **Cost.** These times are from `bench/compare` on 2027-01-01, on a Ryzen 9 7900, with clang 20 and no target flags. The
 items and the tile are those of the table above. upb is Google's C runtime, which walks tables. prost is the common Rust
@@ -128,6 +162,10 @@ The runtime takes 26 KB once.
 
 **Not chosen.**
 
+- A parameter of the plugin for the path. Everyone who calls `protoc` would have to repeat it, and two programs could
+  disagree over one schema. A key in `cove.project` does not reach a single file or a library.
+- Keeping the case when `set_x` gets a null, or writing an empty message for it. The second would send something that the
+  program did not make.
 - Functions that direct code calls instead of holding a copy. Each one that was tried made the code 6 to 19% smaller, and
   some work 4 to 27% slower.
 - Direct code without tables. It would need its own code for groups, unknown enums and required fields, and a second

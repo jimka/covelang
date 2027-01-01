@@ -1,0 +1,596 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/** The messages and enums of a request with their Cove names, and each field with what the schema means by it. */
+import names { Names, is_free, is_keyword, join, numbered, plain, take, take_type };
+import schema;
+import std::fmt;
+import std::map { Map };
+import std::mem { Allocator };
+import std::mem::arena { Arena };
+import std::ops;
+import std::slice { Slice };
+import std::sort;
+import std::string { Builder, Str };
+import std::text::ascii;
+import std::types { int32_t, size_t, uint32_t };
+
+export { Arena, Names, Slice, Str, int32_t, size_t, uint32_t };
+
+/** `FieldDescriptorProto.Type`, where a generated module differs by it. */
+enum Kind : int32_t {
+    DOUBLE = 1,
+    FLOAT = 2,
+    BOOL = 8,
+    STRING = 9,
+    GROUP = 10,
+    MESSAGE = 11,
+    BYTES = 12,
+    ENUM = 14,
+    LAST = 18,    // SINT64, which has the highest number
+}
+
+/** `FieldDescriptorProto.Label`. */
+enum Label : int32_t {
+    REQUIRED = 2,
+    REPEATED = 3,
+}
+
+/** `Edition`, those that the plugin knows. */
+enum Edition : int32_t {
+    PROTO2 = 998,
+    PROTO3 = 999,
+    OLDEST = 998,     // the first edition of the response
+    NEWEST = 1002,    // the last: edition 2026
+}
+
+/** Values of `FeatureSet`'s features. */
+enum Feature : int32_t {
+    EXPLICIT = 1,
+    IMPLICIT = 2,
+    LEGACY_REQUIRED = 3,
+    OPEN = 1,
+    CLOSED = 2,
+    PACKED = 1,
+    EXPANDED = 2,
+    VERIFY = 2,
+    NO_CHECK = 3,
+    LENGTH_PREFIXED = 1,
+    DELIMITED = 2,
+}
+
+/** How a type of numbers, texts or messages stands in a generated module and on the wire. */
+struct Scalar {
+    Str kind;    // the runtime's `_Kind`
+    Str type;    // in a struct; empty where the schema names it
+    int wire;
+}
+
+// By `FieldDescriptorProto.Type`.
+static const Scalar SCALARS[] = {
+    {},
+    { "DOUBLE", "double", 1 },
+    { "FLOAT", "float", 5 },
+    { "INT64", "int64_t", 0 },
+    { "UINT64", "uint64_t", 0 },
+    { "INT32", "int32_t", 0 },
+    { "FIXED64", "uint64_t", 1 },
+    { "FIXED32", "uint32_t", 5 },
+    { "BOOL", "bool", 0 },
+    { "STRING", "message::Str", 2 },
+    { "GROUP", "", 3 },
+    { "MESSAGE", "", 2 },
+    { "BYTES", "message::Str", 2 },
+    { "UINT32", "uint32_t", 0 },
+    { "ENUM", "", 0 },
+    { "SFIXED32", "int32_t", 5 },
+    { "SFIXED64", "int64_t", 1 },
+    { "SINT32", "int32_t", 0 },
+    { "SINT64", "int64_t", 0 },
+};
+
+/** A `oneof` with its names. */
+struct Choice {
+    Str name;       // of its accessor
+    Str type;       // of the enum of its cases
+    Str not_set;    // of the case without a member
+}
+
+/** A field as a generated module sees it. */
+struct Field {
+    const schema::Field *schema;
+    Type *type;              // of a message, group or enum
+    const Choice *choice;    // the `oneof` that it is a member of
+    Str name;                // of the field, or of its accessor
+    Str member;              // in the struct
+    Str case_name;           // of its enumerator in a `oneof`
+    Scalar scalar;           // `wire` as it is written, so 2 for a packed field
+    int32_t kind;            // a `Kind`, GROUP for a message between tags
+    uint32_t bit;            // in `_has`, plus 1; 0 for none
+    bool repeated;
+    bool required;
+    bool is_map;
+}
+
+impl ops::Ord for Field {
+    int compare(const Field *other) const {
+        return ops::compare(self.schema.number, other.schema.number);
+    }
+}
+
+impl Field {
+    /** Whether the field is a message or group, which a struct holds by a pointer. */
+    bool is_message() const {
+        return self.kind == MESSAGE || self.kind == GROUP;
+    }
+
+    /** Whether the field is an enum that takes only the numbers with a name. */
+    bool is_closed() const {
+        return self.kind == ENUM && self.type.closed;
+    }
+}
+
+/** An enumerator with its name in the module. */
+struct Value {
+    Str name;
+    int32_t number;
+}
+
+/** A message or an enum. */
+struct Type {
+    File *file;
+    Str full;                          // as the schema writes it, `.package.Outer.Inner`
+    Str name;                          // in the module, `Outer_Inner`
+    const schema::Message *message;    // null for an enum
+    const schema::Enum *values_of;     // null for a message
+    Slice<int32_t> path;               // the place in the file's descriptor, by which its comment is found
+    Slice<Field> fields;               // of a message, by their numbers
+    Slice<Choice> choices;             // of a message, without those that protoc makes for `optional`
+    Slice<Value> values;               // of an enum
+    uint32_t bits;                     // of the message's `_has`
+    bool closed;
+    bool required;    // whether a field of the message itself is required
+}
+
+impl Type {
+    /** Whether this is the message that stands for a map's entries. */
+    bool is_entry() const {
+        return self.message?.options?.map_entry ?? false;
+    }
+}
+
+/** A `.proto` file. */
+struct File {
+    const schema::File *schema;
+    Str module;             // `api::v1::shop`
+    Str output;             // `api/v1/shop.cove`
+    Slice<Type *> types;    // each message before those in it
+    size_t count;           // of `types` so far
+    bool wanted;            // whether the request asks for its module
+    Names names;            // of the module
+    schema::Features features;
+}
+
+/** Everything of a request. */
+struct Model {
+    Arena *arena;
+    Allocator room;    // the arena's
+    Slice<File> files;
+    Map<Str, Type *> types;    // by their full names
+    Str error;                 // the first thing that cannot be generated; empty without one
+}
+
+/** An array of zeros in the arena. */
+static Slice<T> make_slice<T>(Arena *arena, size_t len) {
+    return (Slice<T>){ arena.make_n<T>(len), len };
+}
+
+/** Keeps the first error. */
+static void refuse(Model *m, Str file, Str what, Str name = "") {
+    if (m.error.len == 0) {
+        m.error = join(m.arena, file, ": ", what, name);
+    }
+}
+
+/** Extends a place in a file's descriptor by a field's number and an index. */
+Slice<int32_t> below(Arena *arena, Slice<int32_t> path, int32_t number, size_t index) {
+    int32_t *longer = arena.make_n<int32_t>(path.len + 2);
+
+    for (size_t i = 0; i < path.len; i++) {
+        longer[i] = path[i];
+    }
+
+    longer[path.len] = number;
+    longer[path.len + 1] = (int32_t)index;
+
+    return (Slice<int32_t>){ longer, path.len + 2 };
+}
+
+/** A file's edition, which its `syntax` stands for in an older one. */
+static int32_t edition_of(Model *m, const schema::File *file) {
+    bool old = file.syntax.len == 0 || file.syntax == "proto2";    // protoc leaves out the syntax of proto2
+    int32_t edition = file.edition != 0 ? file.edition : file.syntax == "proto3" ? PROTO3 : old ? PROTO2 : 0;
+
+    if (edition < OLDEST || edition > NEWEST) {
+        refuse(m, file.name, "this plugin does not know the edition of the file");
+    }
+
+    return edition;
+}
+
+/** What an edition means where a schema says nothing. */
+static schema::Features features_of(int32_t edition) {
+    if (edition == PROTO2) {
+        return (schema::Features){ .field_presence = EXPLICIT, .enum_type = CLOSED, .repeated_field_encoding = EXPANDED,
+                                   .utf8_validation = NO_CHECK, .message_encoding = LENGTH_PREFIXED };
+    }
+
+    return (schema::Features){ .field_presence = edition == PROTO3 ? IMPLICIT : EXPLICIT, .enum_type = OPEN,
+                               .repeated_field_encoding = PACKED, .utf8_validation = VERIFY,
+                               .message_encoding = LENGTH_PREFIXED };
+}
+
+/** A feature's own value, one from `first` to `last`, or the outer one where it is not set. */
+static int32_t either(Model *m, const File *file, int32_t own, int32_t outer, int32_t first, int32_t last) {
+    if (own != 0 && (own < first || own > last)) {
+        refuse(m, file.schema.name, "a feature has a value that this plugin does not know");
+    }
+
+    return own != 0 ? own : outer;
+}
+
+/** The features of a declaration: its own where it sets them, else those around it. */
+static schema::Features refine(Model *m, const File *file, schema::Features outer, const schema::Features *own) {
+    if (own == nullptr) {
+        return outer;
+    }
+
+    return (schema::Features){
+        .field_presence = either(m, file, own.field_presence, outer.field_presence, EXPLICIT, LEGACY_REQUIRED),
+        .enum_type = either(m, file, own.enum_type, outer.enum_type, OPEN, CLOSED),
+        .repeated_field_encoding = either(m, file, own.repeated_field_encoding, outer.repeated_field_encoding, PACKED,
+                                          EXPANDED),
+        .utf8_validation = either(m, file, own.utf8_validation, outer.utf8_validation, VERIFY, NO_CHECK),
+        .message_encoding = either(m, file, own.message_encoding, outer.message_encoding, LENGTH_PREFIXED, DELIMITED),
+    };
+}
+
+/** How many messages and enums a message holds, at any depth, with itself. */
+static size_t count_types(const schema::Message *message) {
+    size_t count = 1 + message.enum_type.len;
+
+    for (size_t i = 0; i < message.nested_type.len; i++) {
+        count += count_types(&message.nested_type[i]);
+    }
+
+    return count;
+}
+
+/** Adds a message or enum to its file and to the map, with its name. `outer` is the type around it. */
+static Type *add_type(Model *m, File *file, const Type *outer, Str name, Slice<int32_t> path) {
+    Type *type = m.arena.make<Type>();
+    Str package = file.schema.package;
+    Str scope = outer != nullptr ? outer.full : package.len > 0 ? join(m.arena, ".", package) : "";
+    type.file = file;
+    type.full = join(m.arena, scope, ".", name);
+    name = plain(m.arena, name);
+    type.name = take_type(m.arena, &file.names, outer != nullptr ? join(m.arena, outer.name, "_", name) : name);
+    type.path = path;
+    file.types[file.count++] = type;
+    (void)m.types.put(type.full, type);    // the arena aborts when it is full
+
+    return type;
+}
+
+/** Adds an enum. Its values' names follow when every type has one. */
+static void add_enum(Model *m, File *file, const Type *outer, const schema::Enum *e, Slice<int32_t> path) {
+    Type *type = add_type(m, file, outer, e.name, path);
+    type.values_of = e;
+    type.closed = refine(m, file, file.features, e.options?.features).enum_type == CLOSED;
+}
+
+/** Adds a message, then what it holds. */
+static void add_message(Model *m, File *file, const Type *outer, const schema::Message *message, Slice<int32_t> path) {
+    Type *type = add_type(m, file, outer, message.name, path);
+    type.message = message;
+
+    for (size_t i = 0; i < message.enum_type.len; i++) {
+        add_enum(m, file, type, &message.enum_type[i], below(m.arena, path, 4, i));
+    }
+
+    for (size_t i = 0; i < message.nested_type.len; i++) {
+        add_message(m, file, type, &message.nested_type[i], below(m.arena, path, 3, i));
+    }
+}
+
+/** Names an enum's values: as the schema does, behind the name of the message around the enum. */
+static void name_values(Model *m, Type *type) {
+    Str short_name = type.values_of.name;
+    size_t outer = type.full.len - short_name.len - 1;
+    Type **around = m.types.get_mut(type.full[:outer]);
+    Str prefix = around != nullptr ? join(m.arena, (*around).name, "_") : "";
+    Slice<schema::Enum_Value> values = type.values_of.value;
+    type.values = make_slice<Value>(m.arena, values.len);
+
+    for (size_t i = 0; i < values.len; i++) {
+        type.values[i].name = take(m.arena, &type.file.names, join(m.arena, prefix, plain(m.arena, values[i].name)));
+        type.values[i].number = values[i].number;
+    }
+}
+
+/** A name in CamelCase, or in capitals. */
+static Str recase(Arena *arena, Str name, bool camel) {
+    Allocator room = arena.allocator();
+    Builder text = Builder::make(&room);
+
+    for (size_t i = 0; i < name.len; i++) {
+        bool starts = !camel || i == 0 || name[i - 1] == '_';
+        char c = name[i];
+
+        if (camel && c == '_') {
+            continue;
+        }
+
+        text.append_byte(starts && c >= 'a' && c <= 'z' ? (char)(c - 'a' + 'A') : c);
+    }
+
+    return text.as_str();
+}
+
+/** A field's name as a message shows it, `.package.Outer.field`. */
+static Str field_name(Model *m, const Type *type, const schema::Field *schema) {
+    return join(m.arena, type.full, ".", schema.name);
+}
+
+/** Finds the type that a field names, and what the schema says about the field. */
+static void read_field(Model *m, Type *type, const schema::Field *schema, Field *f) {
+    schema::Features features = refine(m, type.file, type.file.features, schema.options?.features);
+    Type **found = m.types.get_mut(schema.type_name);
+    bool named = schema.type == MESSAGE || schema.type == GROUP || schema.type == ENUM;
+    f.schema = schema;
+    f.kind = schema.type;
+
+    if (f.kind < DOUBLE || f.kind > LAST || (named && found == nullptr)) {
+        refuse(m, type.file.schema.name, "this plugin does not know the type of the field ", field_name(m, type, schema));
+
+        return;
+    }
+
+    f.type = found != nullptr ? *found : nullptr;
+    f.repeated = schema.label == REPEATED;
+    f.is_map = f.kind == MESSAGE && f.type.is_entry();
+    f.required = schema.label == REQUIRED || features.field_presence == LEGACY_REQUIRED;
+
+    if (f.kind == MESSAGE && features.message_encoding == DELIMITED && !f.is_map && !type.is_entry()) {
+        f.kind = GROUP;
+    } else if (f.kind == STRING && features.utf8_validation != VERIFY) {
+        f.kind = BYTES;
+    }
+
+    f.scalar = SCALARS[f.kind];
+
+    if (f.is_closed()) {
+        f.scalar.kind = "CLOSED_ENUM";
+    }
+
+    bool packed = features.repeated_field_encoding == PACKED;
+    packed = schema.options != nullptr && schema.options.has_packed() ? schema.options.packed() : packed;
+
+    if (f.repeated && packed && f.scalar.wire != 2 && f.scalar.wire != 3) {
+        f.scalar.wire = 2;
+    }
+
+    bool member = schema.has_oneof_index() && !schema.proto3_optional;
+    bool presence = features.field_presence != IMPLICIT || schema.proto3_optional || f.required;
+
+    if (presence && !f.repeated && !member && !f.is_message() && !type.is_entry()) {
+        f.bit = ++type.bits;
+    }
+}
+
+/** What stands before a field's name in the other names that it takes in its struct. */
+static Slice<const Str> prefixes_of(const Field *f) {
+    static const Str PLAIN[] = { "" };
+    static const Str CHOSEN[] = { "", "_", "set_" };
+    static const Str PRESENT[] = { "", "_", "set_", "has_", "clear_" };
+
+    return f.choice != nullptr ? CHOSEN[:] : f.bit != 0 ? PRESENT[:] : PLAIN[:];
+}
+
+/** Takes a name with each of its prefixes in a struct's scope, or none of them. */
+static bool take_all(Model *m, Names *taken, Str name, Slice<const Str> prefixes) {
+    for (size_t i = 0; i < prefixes.len; i++) {
+        if (!is_free(taken, join(m.arena, prefixes[i], name))) {
+            return false;
+        }
+    }
+
+    for (size_t i = 0; i < prefixes.len; i++) {
+        (void)taken.put(join(m.arena, prefixes[i], name), true);    // the arena aborts when it is full
+    }
+
+    return true;
+}
+
+/** Names a field: as the schema does, or with its number behind it when that name cannot be used. */
+static void name_field(Model *m, Names *taken, const Type *type, Field *f) {
+    Slice<const Str> prefixes = prefixes_of(f);
+    f.name = plain(m.arena, f.schema.name);
+
+    if (!take_all(m, taken, f.name, prefixes)) {
+        f.name = numbered(m.arena, f.name, (size_t)f.schema.number);
+
+        if (!take_all(m, taken, f.name, prefixes)) {
+            refuse(m, type.file.schema.name, "no name is left for the field ", field_name(m, type, f.schema));
+        }
+    }
+
+    f.member = prefixes.len > 1 ? join(m.arena, "_", f.name) : f.name;
+}
+
+/** Names the accessor and the enum of each `oneof` that the schema has. */
+static void name_choices(Model *m, Type *type, Names *taken, Slice<schema::Oneof> oneofs) {
+    static const Str PREFIXES[] = { "", "_", "clear_" };
+    type.choices = make_slice<Choice>(m.arena, oneofs.len);
+
+    for (size_t i = 0; i < oneofs.len; i++) {
+        Choice *c = &type.choices[i];
+        Str base = plain(m.arena, oneofs[i].name);
+        c.name = base;
+
+        for (size_t k = 2; !take_all(m, taken, c.name, PREFIXES); k++) {
+            c.name = numbered(m.arena, base, k);
+        }
+
+        Names *names = &type.file.names;
+        c.type = join(m.arena, type.name, "_", recase(m.arena, c.name, true), "Case");
+        c.type = take(m.arena, names, c.type);
+        c.not_set = join(m.arena, type.name, "_", recase(m.arena, c.name, false), "_NOT_SET");
+        c.not_set = take(m.arena, names, c.not_set);
+    }
+}
+
+/** Names a message's fields, in the order of their numbers, and the cases of those in a `oneof`. */
+static void name_fields(Model *m, Type *type, Names *taken) {
+    for (size_t i = 0; i < type.fields.len; i++) {
+        Field *f = &type.fields[i];
+
+        if (f.schema.has_oneof_index() && !f.schema.proto3_optional) {
+            f.choice = &type.choices[(size_t)f.schema.oneof_index()];
+        }
+
+        name_field(m, taken, type, f);
+
+        if (f.choice != nullptr) {
+            Str name = join(m.arena, type.name, "_", recase(m.arena, f.name, false), "_CASE");
+            f.case_name = take(m.arena, &type.file.names, name);
+        }
+    }
+}
+
+/** Reads the fields of a message, puts them in the order of their numbers and names them. */
+static void read_fields(Model *m, Type *type) {
+    static const Str OWN[] = { "decode", "encode", "_unknown", "_has" };
+    Slice<schema::Field> fields = type.message.field;
+    Slice<schema::Oneof> oneofs = type.message.oneof_decl;
+    Names taken = Names::make(&m.room);
+    size_t made = 0;                       // the `oneof`s that protoc makes, one for each `optional` field of proto3
+    (void)take_all(m, &taken, "", OWN);    // the first names of the scope are free
+    type.fields = make_slice<Field>(m.arena, fields.len);
+
+    for (size_t i = 0; i < fields.len; i++) {
+        read_field(m, type, &fields[i], &type.fields[i]);
+        type.required |= type.fields[i].required;
+        made += fields[i].proto3_optional;
+    }
+
+    sort::sort(type.fields);
+    name_choices(m, type, &taken, oneofs[:oneofs.len - made]);    // protoc puts those that it makes last
+    name_fields(m, type, &taken);
+}
+
+/** Turns a directory's or file's name into a module's. A keyword gets an `_`; what is no name is refused. */
+static Str name_segment(Model *m, const File *file, Str segment) {
+    bool valid = segment.len > 0 && !ascii::is_digit(segment[0]) && !segment.contains("__");    // which Cove keeps
+
+    for (size_t i = 0; i < segment.len; i++) {
+        valid &= ascii::is_alnum(segment[i]) || segment[i] == '_';
+    }
+
+    if (!valid) {
+        refuse(m, file.schema.name, "a module cannot have the name ", segment);
+    }
+
+    return is_keyword(segment) ? join(m.arena, segment, "_") : segment;
+}
+
+/** Turns a file's name into its module's: `api/v1/shop.proto` into `api::v1::shop`. */
+static void name_module(Model *m, File *file) {
+    Str rest = file.schema.name;
+    Builder module = Builder::make(&m.room);
+    Builder output = Builder::make(&m.room);
+    rest = rest.ends_with(".proto") ? rest[:rest.len - sizeof(".proto") + 1] : rest;    // 1: for the literal's end
+    bool more = true;
+
+    while (more) {
+        Str segment;
+        segment, rest, more = rest.cut("/");
+        Str name = name_segment(m, file, segment);
+        module.printf("%s%s", name, more ? "::" : "");
+        output.printf("%s%s", name, more ? "/" : ".cove");
+    }
+
+    file.module = module.as_str();
+    file.output = output.as_str();
+}
+
+/** Makes a file with its types. */
+static void add_file(Model *m, File *file, const schema::File *schema) {
+    size_t count = schema.enum_type.len;
+    file.schema = schema;
+    file.names = Names::make(&m.room);
+    file.features = refine(m, file, features_of(edition_of(m, schema)), schema.options?.features);
+    name_module(m, file);
+
+    for (size_t i = 0; i < schema.message_type.len; i++) {
+        count += count_types(&schema.message_type[i]);
+    }
+
+    file.types = make_slice<Type *>(m.arena, count);
+
+    for (size_t i = 0; i < schema.enum_type.len; i++) {
+        add_enum(m, file, nullptr, &schema.enum_type[i], below(m.arena, (Slice<int32_t>){}, 5, i));
+    }
+
+    for (size_t i = 0; i < schema.message_type.len; i++) {
+        add_message(m, file, nullptr, &schema.message_type[i], below(m.arena, (Slice<int32_t>){}, 4, i));
+    }
+}
+
+/** Names what is in a file's types, once every type of the request has a name. */
+static void fill_types(Model *m, const File *file) {
+    for (size_t i = 0; i < file.types.len; i++) {
+        if (file.types[i].message == nullptr) {
+            name_values(m, file.types[i]);
+        }
+    }
+
+    for (size_t i = 0; i < file.types.len; i++) {
+        if (file.types[i].message != nullptr) {
+            read_fields(m, file.types[i]);
+        }
+    }
+}
+
+/** Marks a file that the request asks for. */
+static void mark_wanted(Model *m, Str name) {
+    for (size_t i = 0; i < m.files.len; i++) {
+        if (m.files[i].schema.name == name) {
+            m.files[i].wanted = true;
+
+            return;
+        }
+    }
+
+    refuse(m, name, "the request does not describe the file");
+}
+
+/** Reads all files of a request. Each file's names are the same whichever files the request asks for. */
+void read(Model *m, const schema::Request *request) {
+    m.room = m.arena.allocator();
+    m.types = Map<Str, Type *>::make(&m.room);
+    m.files = make_slice<File>(m.arena, request.proto_file.len);
+
+    for (size_t i = 0; i < m.files.len; i++) {
+        add_file(m, &m.files[i], &request.proto_file[i]);
+    }
+
+    for (size_t i = 0; i < m.files.len; i++) {
+        fill_types(m, &m.files[i]);
+    }
+
+    for (size_t i = 0; i < request.file_to_generate.len; i++) {
+        mark_wanted(m, request.file_to_generate[i]);
+    }
+}

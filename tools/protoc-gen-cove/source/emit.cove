@@ -1,0 +1,842 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/** Writes a generated module. Each piece of it is a template, in which `$` and a letter stand for a part of it. */
+import model {
+    Arena, Choice, Field, File, Model, Slice, Str, Type, below, int32_t, size_t, BOOL, BYTES, DOUBLE,
+    ENUM, FLOAT, GROUP, STRING
+};
+import names { join, take };
+import schema;
+import std::fmt;
+import std::list { List };
+import std::map { Map };
+import std::sort;
+import std::string { Builder, bytes_of };
+import std::text::ascii;
+
+// `FileOptions.optimize_for` of a file whose messages go by their tables.
+static constexpr int32_t CODE_SIZE = 2;
+
+/**
+ * A module while it is written. What the letters of a template stand for:
+ *
+ * | Letter | Part |
+ * | --- | --- |
+ * | `F` | the name of the `.proto` file |
+ * | `M` | the name of the message or enum being written |
+ * | `D` | the doc comment of an accessor |
+ * | `n`, `N` | a field's number, and its tag |
+ * | `i` | the index of a field's row |
+ * | `x`, `m`, `v` | a field's name, its member in the struct, and what gives its value |
+ * | `K` | a field's kind in the runtime |
+ * | `E`, `T` | a field's type as an element, and before the name of a member or accessor |
+ * | `S` | what the names of a field's type start with, such as `_Order` for `_Order_table` |
+ * | `w`, `b` | the word and the bit of a field in `_has` |
+ * | `c`, `s` | a condition that a field is set, and the statement that marks it |
+ * | `Z` | what an accessor gives for an unset field |
+ * | `o`, `O` | a `oneof`'s name, and the enum of its cases |
+ * | `C`, `U` | a field's case in its `oneof`, and the case without a field |
+ */
+struct Writer {
+    Model *model;
+    const File *file;
+    Builder *out;
+    Slice<Str> imports;                                      // by file, the name that its module is imported as
+    Map<Str, const schema::Comments_Location *> comments;    // by their places, as the bytes of the numbers
+    bool by_table;                                           // the path of the file
+    Str parts['z' + 1];                                      // by letter; `data` is null for one without a part
+}
+
+impl Writer {
+    /** Writes a template. A letter without a part stays as it is, so a fault shows in the module. */
+    void put(Str template) {
+        for (size_t i = 0; i < template.len; i++) {
+            size_t letter = template[i] == '$' && i + 1 < template.len ? (size_t)template[i + 1] : 0;
+
+            if (letter <= 'z' && self.parts[letter].data != nullptr) {
+                self.out.append(self.parts[letter]);
+                i++;
+            } else {
+                self.out.append_byte(template[i]);
+            }
+        }
+    }
+
+    /** Sets a part to a text. */
+    void set(char letter, Str text) {
+        self.parts[(size_t)letter] = text;
+    }
+
+    /** Sets a part to a number. */
+    void set_number(char letter, size_t number) {
+        Builder text = Builder::make(&self.model.room);
+        text.append_uint(number);
+        self.set(letter, text.as_str());
+    }
+}
+
+/** A name of a type's module: as it is when that is the module being written, else behind the name of its import. */
+static Str qualified(const Writer *w, const Type *type, Str name) {
+    return type.file == w.file ? name : join(w.model.arena, w.imports[type.file - w.model.files.data], "::", name);
+}
+
+/** Writes a line of a comment, without the blanks at its end. A `*` and `/` that would end the comment are parted. */
+static void put_line(Builder *out, Str line) {
+    Str body = ascii::trim(line);
+    line = body.len > 0 ? line[:(size_t)(body.data - line.data) + body.len] : body;
+
+    for (size_t i = 0; i < line.len; i++) {
+        out.append_byte(line[i] == '\r' ? ' ' : line[i]);    // Cove takes no carriage return
+        out.append(line[i:].starts_with("*/") ? " " : "");
+    }
+}
+
+/** Writes text as a doc comment, on one line when it has only one. */
+static void put_comment(Writer *w, Str text, Str margin) {
+    bool block = text.contains("\n");
+    bool more = true;
+    w.out.append(margin);
+    w.out.append(block ? "/**\n" : "/** ");
+
+    while (more) {
+        Str line;
+        line, text, more = text.cut("\n");
+
+        if (block) {
+            w.out.append(margin);
+            w.out.append(ascii::trim(line).len == 0 || line[0] == ' ' ? " *" : " * ");
+        }
+
+        put_line(w.out, line);
+        w.out.append(block ? "\n" : "");
+    }
+
+    w.out.append(block ? margin : "");
+    w.out.append(" */\n");
+}
+
+/** Writes a declaration's doc comment: what the schema says above and beside it, then `note`, a template. */
+static void put_doc(Writer *w, Slice<int32_t> path, Str margin, Str note) {
+    const schema::Comments_Location **found = w.comments.get_mut(bytes_of(path));
+    Builder *out = w.out;
+    Builder text = Builder::make(&w.model.room);
+
+    if (found != nullptr) {
+        Str above = ascii::trim((*found).leading_comments);
+        Str beside = ascii::trim((*found).trailing_comments);
+        text.append(above);
+        text.append(above.len > 0 && beside.len > 0 ? "\n\n" : "");
+        text.append(beside);
+        text.append(note.len > 0 ? "\n\n" : "");
+    }
+
+    w.out = &text;
+    w.put(note);
+    w.out = out;
+    put_comment(w, text.as_str(), margin);
+}
+
+/** Keeps a method's doc comment for the part `$D` of its template. */
+static void set_doc(Writer *w, Slice<int32_t> path, Str note) {
+    Builder *out = w.out;
+    Builder doc = Builder::make(&w.model.room);
+    w.out = &doc;
+    put_doc(w, path, "    ", note);
+    w.out = out;
+    w.set('D', doc.as_str());
+}
+
+/** A field's place in its file's descriptor. */
+static Slice<int32_t> field_path(const Writer *w, const Type *type, const Field *f) {
+    return below(w.model.arena, type.path, 2, (size_t)(f.schema - type.message.field.data));
+}
+
+static const Str HEADER = "// Generated by protoc-gen-cove from $F. Do not edit it: change that file and generate anew.\n";
+
+static const Str READ_START =
+    "/** Reads the fields of a `$M`. */\n"
+    "const char *_$M_read(message::_Decoder *d, void *to, const char *p, const char *end) {\n"
+    "    $M *m = to;\n"
+    "\n"
+    "    while (p < end) {\n"
+    "        const char *at = p;\n"
+    "        uint32_t tag;\n"
+    "        p, tag = message::_read_tag(d, p, end);\n"
+    "\n"
+    "        switch (tag) {\n";
+
+static const Str READ_END =
+    "        default:\n"
+    "            p = message::_read_other(d, &_$M_table, m, at, end);\n"
+    "            break;\n"
+    "        }\n"
+    "\n"
+    "        if (p == nullptr) {\n"
+    "            return nullptr;\n"
+    "        }\n"
+    "    }\n"
+    "\n"
+    "    return p;\n"
+    "}\n"
+    "\n";
+
+static const Str READ_CLOSED =
+    "        case $N: {\n"
+    "            bool named;\n"
+    "            p, named = message::_read_closed(d, &$S_values, m, at, p, end, &m.$m);\n"
+    "\n"
+    "            if (named) {\n"
+    "                $s\n"
+    "            }\n"
+    "\n"
+    "            break;\n"
+    "        }\n";
+
+static const Str WRITE_START =
+    "/** Writes the fields of a `$M`, the last one first. */\n"
+    "char *_$M_write(message::_Encoder *e, char *p, const void *from) {\n"
+    "    const $M *m = from;\n";
+
+static const Str WRITE_END =
+    "\n"
+    "    return p;\n"
+    "}\n"
+    "\n";
+
+static const Str BY_TABLE =
+    "/** Reads the fields of a `$M`, by its table. */\n"
+    "const char *_$M_read(message::_Decoder *d, void *to, const char *p, const char *end) {\n"
+    "    return message::_read_table(d, &_$M_table, to, p, end);\n"
+    "}\n"
+    "\n"
+    "/** Writes the fields of a `$M`, by its table. */\n"
+    "char *_$M_write(message::_Encoder *e, char *p, const void *from) {\n"
+    "    return message::_write_table(e, p, &_$M_table, from);\n"
+    "}\n"
+    "\n";
+
+static const Str METHODS =
+    "impl $M {\n"
+    "    /**\n"
+    "     * Makes a `$M` from its bytes.\n"
+    "     *\n"
+    "     * Parameters:\n"
+    "     * - `bytes`: the message. Its texts stay views of them.\n"
+    "     * - `arena`: where the message and all that it holds are made.\n"
+    "     * - `copy`: whether the texts are views of a copy in `arena` instead.\n"
+    "     *\n"
+    "     * Returns:\n"
+    "     * - `Self *`: the message; null after an error.\n"
+    "     * - `message::Error`: the error.\n"
+    "     * - `size_t`: its place in `bytes`.\n"
+    "     */\n"
+    "    static (Self *, message::Error, size_t) decode(message::Str bytes, message::Arena *arena, bool copy = false) {\n"
+    "        void *made, message::Error e, size_t at = message::_decode(&_$M_table, bytes, arena, copy, _$M_read);\n"
+    "\n"
+    "        return made, e, at;\n"
+    "    }\n"
+    "\n"
+    "    /**\n"
+    "     * Appends the message's bytes to `out`.\n"
+    "     *\n"
+    "     * Parameters:\n"
+    "     * - `out`: the builder. After an error it holds what it held before.\n"
+    "     *\n"
+    "     * Returns:\n"
+    "     * - `message::Error`: the error.\n"
+    "     */\n"
+    "    message::Error encode(message::Builder *out) const {\n"
+    "        return message::_encode(&_$M_table, self, out, _$M_write);\n"
+    "    }\n";
+
+static const Str PRESENCE =
+    "\n"
+    "    /** Whether `$x` is set. */\n"
+    "    inline bool has_$x() const {\n"
+    "        return (self._has[$w] >> $b & 1) != 0;\n"
+    "    }\n"
+    "\n"
+    "$D"
+    "    inline $T$x() const {\n"
+    "        return self.has_$x() ? self.$m : $Z;\n"
+    "    }\n"
+    "\n"
+    "    /** Sets `$x`. */\n"
+    "    inline void set_$x($Tvalue) {\n"
+    "        self.$m = value;\n"
+    "        self._has[$w] |= (uint32_t)1 << $b;\n"
+    "    }\n"
+    "\n"
+    "    /** Makes `$x` unset. */\n"
+    "    inline void clear_$x() {\n"
+    "        self._has[$w] &= ~((uint32_t)1 << $b);\n"
+    "    }\n";
+
+static const Str CHOICE =
+    "\n"
+    "$D"
+    "    inline $O $o() const {\n"
+    "        return self._$o;\n"
+    "    }\n"
+    "\n"
+    "    /** Makes `$o` unset. */\n"
+    "    inline void clear_$o() {\n"
+    "        self._$o = $U;\n"
+    "    }\n";
+
+static const Str MEMBER =
+    "\n"
+    "$D"
+    "    inline $T$x() const {\n"
+    "        return self._$o == $C ? self.$m : $Z;\n"
+    "    }\n"
+    "\n";
+
+static const Str SET_MEMBER =
+    "    /** Sets `$x`, and so `$o` to it. */\n"
+    "    inline void set_$x($Tvalue) {\n"
+    "        self.$m = value;\n"
+    "        self._$o = $C;\n"
+    "    }\n";
+
+static const Str SET_MESSAGE =
+    "    /** Sets `$x`, and so `$o` to it. A null makes `$o` unset. */\n"
+    "    inline void set_$x($Tvalue) {\n"
+    "        self.$m = value;\n"
+    "        self._$o = value != nullptr ? $C : $U;\n"
+    "    }\n";
+
+/** A text as a literal of Cove. One that protoc has escaped already, as C writes it, lacks only the `?`. */
+static Str literal(Writer *w, Str text, bool escaped) {
+    Builder out = Builder::make(&w.model.room);
+    out.append("\"");
+
+    for (size_t i = 0; i < text.len; i++) {
+        unsigned char c = (unsigned char)text[i];
+
+        if (c == '?' || (!escaped && (c == '"' || c == '\\'))) {    // of `?`, two in a row could be a trigraph
+            out.printf("\\%c", c);
+        } else if (c < ' ' || c > '~') {
+            out.printf("\\%03o", (unsigned)c);    // three digits, so that a digit behind it is not part of it
+        } else {
+            out.append_byte((char)c);
+        }
+    }
+
+    out.append("\"");
+
+    return out.as_str();
+}
+
+/** A number's default as Cove writes it. */
+static Str number_default(const Writer *w, const Field *f) {
+    Arena *arena = w.model.arena;
+    Str text = f.schema.default_value;
+
+    if (text == "nan") {
+        return "__builtin_nan(\"\")";
+    }
+
+    if (text.ends_with("inf")) {
+        return text[0] == '-' ? "-__builtin_inf()" : "__builtin_inf()";
+    }
+
+    if (f.kind == DOUBLE || f.kind == FLOAT) {    // with a point, as an integer has no -0, and a float's own rounding
+        bool whole = !text.contains(".") && !text.contains("e");
+
+        return join(arena, text, whole ? ".0" : "", f.kind == FLOAT ? "f" : "");
+    }
+
+    if (text == "-9223372036854775808") {
+        return "-9223372036854775807 - 1";    // C has no literal for the least number
+    }
+
+    return f.scalar.type.starts_with("u") ? join(arena, text, "U") : text;
+}
+
+/** What an accessor gives for an unset field: the schema's default, or the type's. */
+static Str default_of(Writer *w, const Field *f) {
+    Str text = f.schema.default_value;
+
+    if (f.is_message()) {
+        return "nullptr";
+    }
+
+    if (f.kind == ENUM) {
+        size_t i = 0;
+
+        while (text.len > 0 && f.type.values_of.value[i].name != text) {
+            i++;
+        }
+
+        return qualified(w, f.type, f.type.values[i].name);
+    }
+
+    if (f.kind == STRING || f.kind == BYTES) {
+        return literal(w, text, f.schema.type == BYTES);
+    }
+
+    if (text.len == 0) {
+        return f.kind == BOOL ? "false" : "0";
+    }
+
+    return f.kind == BOOL ? text : number_default(w, f);
+}
+
+/** Sets the parts of a template that say what a `oneof` is. */
+static void set_choice(Writer *w, const Choice *c) {
+    w.set('o', c.name);
+    w.set('O', c.type);
+    w.set('U', c.not_set);
+}
+
+/** Sets the parts of a template that say what field `i` of a message is. */
+static void set_field(Writer *w, const Type *type, size_t i) {
+    const Field *f = &type.fields[i];
+    Arena *arena = w.model.arena;
+    Builder tag = Builder::make(&w.model.room);
+    bool wide = f.schema.number >= 1 << 28;    // whose tag passes `int`
+    tag.printf("%d%s << 3 | %d", f.schema.number, wide ? "U" : "", f.scalar.wire);
+    w.set('N', tag.as_str());
+    w.set_number('n', (size_t)f.schema.number);
+    w.set_number('i', i);
+    w.set('x', f.name);
+    w.set('m', f.member);
+    w.set('v', f.choice != nullptr ? join(arena, f.name, "()") : f.member);
+    w.set('K', f.scalar.kind);
+    Str text = f.scalar.type;
+
+    if (f.type != nullptr) {
+        text = qualified(w, f.type, f.type.name);
+        w.set('S', qualified(w, f.type, join(arena, "_", f.type.name)));
+    }
+
+    w.set('T', join(arena, text, f.is_message() && !f.repeated ? " *" : " "));
+    w.set('E', text);
+
+    if (f.bit != 0) {
+        w.set_number('w', (f.bit - 1) / 32);    // the bits of a word of `_has`
+        w.set_number('b', (f.bit - 1) % 32);
+        w.set('c', join(arena, "m.has_", f.name, "()"));
+    } else if (f.choice != nullptr) {
+        set_choice(w, f.choice);
+        w.set('C', f.case_name);
+        w.set('c', join(arena, "m._", f.choice.name, " == ", f.case_name));
+    } else {
+        w.set('c', join(arena, "m.", f.member, ".len != 0"));
+    }
+}
+
+/** Writes an enum and, when it is closed, the numbers that it takes. */
+static void put_enum(Writer *w, const Type *type) {
+    w.set('M', type.name);
+    put_doc(w, type.path, "", "The enum `$M` of $F.");
+    w.put("enum $M : int32_t {\n");
+
+    for (size_t i = 0; i < type.values.len; i++) {
+        Slice<int32_t> path = below(w.model.arena, type.path, 2, i);
+
+        if (w.comments.get(bytes_of(path)) != nullptr) {
+            put_doc(w, path, "    ", "");
+        }
+
+        w.out.printf("    %s = %d,\n", type.values[i].name, type.values[i].number);
+    }
+
+    w.put("}\n\n");
+}
+
+/** Writes the numbers of a closed enum in order, each once. */
+static void put_values(Writer *w, const Type *type) {
+    List<int32_t> numbers = List<int32_t>::make(&w.model.room);
+    defer numbers.free();
+
+    for (size_t i = 0; i < type.values.len; i++) {
+        (void)numbers.push(type.values[i].number);    // the arena aborts when it is full
+    }
+
+    sort::sort(numbers);
+    size_t count = 0;
+    size_t dense = 0;
+    w.put("static const int32_t _$M_numbers[] = { ");
+
+    for (size_t i = 0; i < numbers.len(); i++) {
+        int32_t number = *numbers.at(i);
+
+        if (i > 0 && number == *numbers.at(i - 1)) {
+            continue;
+        }
+
+        w.out.printf("%s%d", i > 0 ? ", " : "", number);
+        dense += dense == count && number == *numbers.at(0) + (int32_t)count;
+        count++;
+    }
+
+    w.out.printf(" };\nconst message::_Values _%s_values = { _%s_numbers, %zu, %zu };\n\n", type.name, type.name, count, dense);
+}
+
+/** Writes a member of a struct. */
+static void put_member(Writer *w, const Type *type, size_t i, Str margin) {
+    const Field *f = &type.fields[i];
+    set_field(w, type, i);
+    put_doc(w, field_path(w, type, f), margin,
+            f.member == f.name ? "Field $n." : "Field $n, behind `$x()`.");
+
+    w.out.append(margin);
+    w.put(f.repeated ? "message::Slice<$E> $m;\n" : "$T$m;\n");
+}
+
+/** Writes a `oneof`'s case and its members. */
+static void put_union(Writer *w, const Type *type, const Choice *c) {
+    set_choice(w, c);
+    w.put("    /** Which field of the union is set. */\n    $O _$o;\n\n    union {\n");
+
+    for (size_t i = 0; i < type.fields.len; i++) {
+        if (type.fields[i].choice == c) {
+            put_member(w, type, i, "        ");
+        }
+    }
+
+    w.put("    };\n");
+}
+
+/** Writes the enum of a `oneof`'s cases. */
+static void put_cases(Writer *w, const Type *type, const Choice *c) {
+    set_choice(w, c);
+    w.put("/** Which field of `$M`'s `$o` is set. */\nenum $O : uint32_t {\n    $U = 0,\n");
+
+    for (size_t i = 0; i < type.fields.len; i++) {
+        const Field *f = &type.fields[i];
+
+        if (f.choice == c) {
+            w.out.printf("    %s = %d,\n", f.case_name, f.schema.number);
+        }
+    }
+
+    w.put("}\n\n");
+}
+
+/** Writes a message's struct. */
+static void put_struct(Writer *w, const Type *type) {
+    put_doc(w, type.path, "", "The message `$M` of $F.");
+    w.put("struct $M {\n    /** The fields that the schema does not have. */\n    message::Slice<message::Str> _unknown;\n");
+
+    if (type.bits > 0) {
+        w.out.printf("    /** Which fields are set. */\n    uint32_t _has[%u];\n", (type.bits + 31) / 32);
+    }
+
+    for (size_t i = 0; i < type.fields.len; i++) {
+        const Choice *c = type.fields[i].choice;
+
+        if (c == nullptr) {
+            put_member(w, type, i, "    ");
+        }
+    }
+
+    for (size_t i = 0; i < type.choices.len; i++) {
+        put_union(w, type, &type.choices[i]);
+    }
+
+    w.put("}\n\n");
+}
+
+/** Writes the methods of a message. */
+static void put_methods(Writer *w, const Type *type) {
+    w.put(METHODS);
+
+    for (size_t i = 0; i < type.choices.len; i++) {
+        set_choice(w, &type.choices[i]);
+        set_doc(w, below(w.model.arena, type.path, 8, i), "Which field of the `oneof` is set.");
+        w.put(CHOICE);
+    }
+
+    for (size_t i = 0; i < type.fields.len; i++) {
+        const Field *f = &type.fields[i];
+
+        if (f.bit == 0 && f.choice == nullptr) {
+            continue;
+        }
+
+        set_field(w, type, i);
+        w.set('Z', default_of(w, f));
+        set_doc(w, field_path(w, type, f), "Field $n; `$Z` when it is unset.");
+        w.put(f.bit != 0 ? PRESENCE : MEMBER);
+
+        if (f.choice != nullptr) {
+            w.put(f.is_message() ? SET_MESSAGE : SET_MEMBER);
+        }
+    }
+
+    w.put("}\n\n");
+}
+
+/** Writes the rows of a message's fields, and its table. */
+static void put_table(Writer *w, const Type *type) {
+    size_t dense = 0;
+    bool any_required = false;
+    w.put("static const message::_Field _$M_fields[] = {\n");
+
+    for (size_t i = 0; i < type.fields.len; i++) {
+        const Field *f = &type.fields[i];
+        bool required = f.required || (type.is_entry() && f.is_message() && f.type.required);
+        any_required |= required;
+        set_field(w, type, i);
+        dense += dense == i && f.schema.number == (int32_t)i + 1;
+        // Not the macro offsetof, each call of which costs cove a question to libclang.
+        w.put("    { $N, __builtin_offsetof($M, $m), ");
+
+        if (f.choice != nullptr) {
+            w.put("message::_ONEOF | __builtin_offsetof($M, _$o)");
+        } else {
+            w.out.append_uint(f.bit);
+        }
+
+        w.put(f.repeated ? ", message::_$K | message::_REPEATED, " : ", message::_$K, ");
+        w.put(required ? "message::_REQUIRED, " : f.is_map ? "message::_MAP, " : "0, ");
+        w.put(f.is_message() ? "&$S_table },\n" : f.is_closed() ? "&$S_values },\n" : "nullptr },\n");
+    }
+
+    w.put("    { message::_NO_TAG, 0, 0, 0, 0, nullptr },\n};\n\n");
+    w.out.printf("const message::_Table _%s_table = { _%s_fields, %zu, %zu, sizeof(%s), %s };\n\n", type.name, type.name,
+                 type.fields.len, dense, type.name, any_required ? "true" : "false");
+}
+
+/** Writes the case of a field in a direct `_X_read`, unless the table serves it. */
+static void put_read(Writer *w, const Field *f) {
+    if (f.kind == GROUP || (f.is_map && f.type.fields[1].is_closed())) {
+        return;
+    }
+
+    Str mark = "";
+
+    if (f.bit != 0) {
+        mark = join(w.model.arena, "m._has[", w.parts['w'], "] |= (uint32_t)1 << ", join(w.model.arena, w.parts['b'], ";"));
+    } else if (f.choice != nullptr) {
+        mark = join(w.model.arena, "m._", f.choice.name, " = ", join(w.model.arena, f.case_name, ";"));
+    }
+
+    w.set('s', mark);
+
+    if (f.is_closed() && !f.repeated) {
+        w.put(READ_CLOSED);
+
+        return;
+    }
+
+    w.put("        case $N:\n");
+
+    if (f.is_message() && f.choice != nullptr) {
+        w.put("            m.$m = m.$x();\n");
+    }
+
+    w.put(f.is_message() && f.repeated
+              ? "            p = message::_read_messages(d, &$S_table, $S_read, tag, at, p, end, &m.$m);\n"
+          : f.is_message() ? "            p = message::_read_message(d, &$S_table, $S_read, at, p, end, &m.$m);\n"
+          : f.repeated ? "            p = message::_read_repeated(d, &_$M_fields[$i], m, p, end);\n"
+          : f.scalar.wire == 2 ? "            p = message::_read_text(d, message::_$K, p, end, &m.$m);\n"
+                               : "            p = message::_read_number(d, message::_$K, p, end, &m.$m);\n");
+
+    w.put(mark.len > 0 ? "            $s\n            break;\n" : "            break;\n");
+}
+
+/** Writes the line of a field in a direct `_X_write`. */
+static void put_write(Writer *w, const Field *f) {
+    if (f.kind == GROUP && !f.repeated) {
+        w.put("    p = message::_write_group(e, p, &_$M_fields[$i], m.$v);\n");
+    } else if (f.is_message() && f.kind != GROUP) {
+        w.put(f.repeated ? "    p = message::_write_messages(e, p, $N, &$S_table, $S_write, &m.$m);\n"
+                         : "    p = message::_write_message(e, p, $N, &$S_table, $S_write, m.$v);\n");
+    } else if (f.repeated) {
+        w.put("    p = message::_write_repeated(e, p, &_$M_fields[$i], m);\n");
+    } else if (f.scalar.wire == 2) {
+        w.put("    p = message::_write_text(e, p, $N, message::_$K, $c, &m.$m);\n");
+    } else {
+        w.put(f.member != f.name ? "    p = message::_write_number(e, p, $N, message::_$K, $c, &m.$m);\n"
+                                 : "    p = message::_write_plain(e, p, $N, message::_$K, &m.$m);\n");
+    }
+}
+
+/** Whether a message's two functions are calls of the walk over its table. */
+static bool goes_by_table(const Writer *w, const Type *type) {
+    // Without a field, direct functions would not use what they get. Only the walk reads an entry with a closed enum.
+    return w.by_table || type.fields.len == 0 || (type.is_entry() && type.fields[1].is_closed());
+}
+
+/** Writes the two functions of a message: a call for each field, or one for the table. */
+static void put_functions(Writer *w, const Type *type) {
+    if (goes_by_table(w, type)) {
+        w.put(BY_TABLE);
+
+        return;
+    }
+
+    w.put(READ_START);
+
+    for (size_t i = 0; i < type.fields.len; i++) {
+        set_field(w, type, i);
+        put_read(w, &type.fields[i]);
+    }
+
+    w.put(READ_END);
+    w.put(WRITE_START);
+
+    for (size_t i = type.fields.len; i-- > 0;) {
+        set_field(w, type, i);
+        put_write(w, &type.fields[i]);
+    }
+
+    w.put(WRITE_END);
+}
+
+/** Writes what a program uses of a message: its struct with its methods, or its type as a map's entry. */
+static void put_message(Writer *w, const Type *type) {
+    w.set('M', type.name);
+
+    if (type.is_entry()) {
+        set_field(w, type, 0);
+        w.put("/** An entry of a map, with a key and a value. */\ntypedef message::Entry<$E, ");
+        set_field(w, type, 1);
+        w.put(type.fields[1].is_message() ? "$E *> $M;\n\n" : "$E> $M;\n\n");
+    } else {
+        for (size_t i = 0; i < type.choices.len; i++) {
+            put_cases(w, type, &type.choices[i]);
+        }
+
+        put_struct(w, type);
+        put_methods(w, type);
+    }
+}
+
+/** Writes what the runtime uses of a type: its numbers, or its table and functions. */
+static void put_internals(Writer *w, const Type *type) {
+    w.set('M', type.name);
+
+    if (type.message != nullptr) {
+        put_table(w, type);
+        put_functions(w, type);
+    } else if (type.closed) {
+        put_values(w, type);
+    }
+}
+
+/** Names the schema's declarations that the module does not have. */
+static void put_left_out(Writer *w, Slice<schema::Field> extensions, Slice<schema::Service> services) {
+    for (size_t i = 0; i < services.len; i++) {
+        w.out.printf("// Left out: the service %s.\n", services[i].name);
+    }
+
+    for (size_t i = 0; i < extensions.len; i++) {
+        w.out.printf("// Left out: the extension %s, whose field stays among the unknown ones.\n", extensions[i].name);
+    }
+}
+
+/** Writes the import of each other file whose types a field of this one has. */
+static void put_schemas(Writer *w, File *file) {
+    for (size_t i = 0; i < file.types.len; i++) {
+        Slice<Field> fields = file.types[i].fields;
+
+        for (size_t k = 0; k < fields.len; k++) {
+            const File *other = fields[k].type != nullptr ? fields[k].type.file : file;
+            Str *name = &w.imports[other - w.model.files.data];
+
+            if (other != file && name.len == 0) {
+                size_t last = other.module.rfind("::");
+                Str own = last < other.module.len ? other.module[last + 2:] : other.module;
+                *name = take(w.model.arena, &file.names, own);
+                w.out.printf("import %s", other.module);
+                w.out.append(*name == own ? "" : join(w.model.arena, " as ", *name));
+                w.out.append(";\n");
+            }
+        }
+    }
+}
+
+/** Writes the imports from std: of what the module uses, so that `warn_unused_imports` finds none in it. */
+static void put_imports(Writer *w, File *file) {
+    static const Str TYPES[] = { "int32_t", "int64_t", "size_t", "uint32_t", "uint64_t" };
+    bool used[5] = {};    // as many
+    bool runtime = false;
+
+    for (size_t i = 0; i < file.types.len; i++) {
+        const Type *type = file.types[i];
+        bool message = type.message != nullptr;
+        runtime |= message || type.closed;
+        used[0] |= !message;
+        used[2] |= message && !type.is_entry();
+        used[3] |= type.bits > 0 || type.choices.len > 0 || (message && !goes_by_table(w, type));
+
+        for (size_t k = 0; k < type.fields.len * 5; k++) {
+            used[k % 5] |= type.fields[k / 5].scalar.type == TYPES[k % 5];
+        }
+    }
+
+    w.put(runtime ? "import std::protobuf::message;\n" : "");
+    put_schemas(w, file);
+    Str before = "import std::types { ";
+
+    for (size_t k = 0; k < 5; k++) {
+        if (used[k]) {
+            w.out.append(before);
+            w.out.append(TYPES[k]);
+            before = ", ";
+        }
+    }
+
+    w.put(before == ", " ? " };\n\n" : "\n");
+}
+
+/** Makes a file's comments findable by their places, but for those without a word. */
+static void index_comments(Writer *w) {
+    w.comments = Map<Str, const schema::Comments_Location *>::make(&w.model.room);
+    const schema::Comments *source = w.file.schema.source_code_info;
+
+    for (size_t i = 0; source != nullptr && i < source.location.len; i++) {
+        const schema::Comments_Location *place = &source.location[i];
+
+        if (ascii::trim(place.leading_comments).len + ascii::trim(place.trailing_comments).len > 0) {
+            (void)w.comments.put(bytes_of(place.path), place);    // the arena aborts when it is full
+        }
+    }
+}
+
+/** Writes what stands before a module's declarations. */
+static void put_start(Writer *w, File *file) {
+    w.put(HEADER);
+    put_left_out(w, file.schema.extension, file.schema.service);
+
+    for (size_t i = 0; i < file.types.len; i++) {
+        if (file.types[i].message != nullptr) {
+            put_left_out(w, file.types[i].message.extension, (Slice<schema::Service>){});
+        }
+    }
+
+    w.put("/** The messages and enums of $F. */\n");
+    put_imports(w, file);
+}
+
+/** Writes the module of a file. */
+Str write(Model *model, File *file) {
+    Builder out = Builder::make(&model.room);
+    Writer w = { .model = model, .file = file, .out = &out };
+    w.by_table = (file.schema.options?.optimize_for ?? 0) == CODE_SIZE;
+    w.imports = (Slice<Str>){ model.arena.make_n<Str>(model.files.len), model.files.len };
+    w.set('F', file.schema.name);
+    index_comments(&w);
+    put_start(&w, file);
+
+    for (size_t i = 0; i < file.types.len; i++) {
+        if (file.types[i].message != nullptr) {
+            put_message(&w, file.types[i]);
+        } else {
+            put_enum(&w, file.types[i]);
+        }
+    }
+
+    for (size_t i = 0; i < file.types.len; i++) {
+        put_internals(&w, file.types[i]);
+    }
+
+    return out.as_str()[:out.len() - 1];    // without the last blank line
+}

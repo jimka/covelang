@@ -32,6 +32,9 @@ ROOT_BUILDDIR := build
 BUILDDIR      := $(ROOT_BUILDDIR)/$(PROFILE)
 TARGET        := $(BUILDDIR)/cove
 LIBDIR        := lib
+# protoc-gen-cove, protoc's plugin for Cove, itself a program in Cove that this cove builds.
+PLUGIN_DIR    := tools/protoc-gen-cove
+PLUGIN        := $(PLUGIN_DIR)/build/release/protoc-gen-cove
 PREFIX        ?= /usr/local
 
 # The documentation website (mkdocs.yml). Its first build installs MkDocs and the Material theme, pinned in
@@ -229,7 +232,7 @@ $(BUILDDIR)/%.o: %.cpp
 -include $(DEPS)
 
 clean:
-	rm -rf $(ROOT_BUILDDIR)
+	rm -rf $(ROOT_BUILDDIR) $(PLUGIN_DIR)/build
 
 # `make test` runs tests/run.sh on the release cove, `make test-checked` on the debug_checked cove, where an ASan or
 # UBSan report of cove fails a check; each builds its cove first, whatever PROFILE says. Once `make simdutf` has run,
@@ -254,14 +257,24 @@ test test-checked:
 		PKG_CONFIG_PATH=$(if $(wildcard $(SIMDUTF_STAMP)),$(SIMDUTF_PREFIX)/lib/pkgconfig$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH) \
 		./tests/run.sh $(ROOT_BUILDDIR)/$(TEST_PROFILE)/cove
 
+$(PLUGIN): $(TARGET) $(PLUGIN_DIR)/cove.project $(wildcard $(PLUGIN_DIR)/source/*.cove) $(shell find $(LIBDIR) -name "*.cove")
+	@echo "  $(TARGET) $@"
+	$(Q)cd $(PLUGIN_DIR) && $(abspath $(TARGET)) build --release
+	$(Q)touch $@
+
+# Generates the checked-in modules of $(PLUGIN_DIR) and of std::protobuf's tests anew; needs protoc 27 or newer.
+protobuf-modules: $(PLUGIN)
+	$(Q)$(PLUGIN_DIR)/generate.sh $(PLUGIN) .
+
 # Installs cove as $(PREFIX)/bin/cove, the profile converter as $(PREFIX)/bin/cove-perf2cpuprofile (docs/profiling.md),
-# the MCP server as $(PREFIX)/bin/cove-mcp (docs/build.md) and the standard library as $(PREFIX)/lib/cove, replacing an
-# earlier one.
-install: $(TARGET)
+# the MCP server as $(PREFIX)/bin/cove-mcp (docs/build.md), protoc's plugin as $(PREFIX)/bin/protoc-gen-cove
+# (docs/std/protobuf.md) and the standard library as $(PREFIX)/lib/cove, replacing an earlier one.
+install: $(TARGET) $(PLUGIN)
 	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/lib
 	install -m 755 $(TARGET) $(DESTDIR)$(PREFIX)/bin/cove
 	install -m 755 tools/perf2cpuprofile.py $(DESTDIR)$(PREFIX)/bin/cove-perf2cpuprofile
 	install -m 755 tools/cove_mcp.py $(DESTDIR)$(PREFIX)/bin/cove-mcp
+	install -m 755 $(PLUGIN) $(DESTDIR)$(PREFIX)/bin/protoc-gen-cove
 	rm -rf $(DESTDIR)$(PREFIX)/lib/cove
 	cp -R $(LIBDIR) $(DESTDIR)$(PREFIX)/lib/cove
 
@@ -443,12 +456,15 @@ $(PROTOBUF_STAMP):
 	cd $(PROTOBUF_DIR) && sha256sum --check --quiet --ignore-missing $(abspath $(PROTOBUF_SUMS))
 	touch $@
 
-# upb is C source in protobuf's release, which run.py compiles with each run's flags. The archive's sum is with the map
-# tile's, and each of the two checks passes over the file that is not in its directory.
-$(UPB_STAMP):
+# protobuf's release, for upb and for make conformance. Its sum is with the map tile's, and each of the two checks passes
+# over the file that is not in its directory. A failed check leaves no archive that the next run would take.
+$(UPB_DIR)/$(UPB_ARCHIVE):
 	mkdir -p $(UPB_DIR)
-	curl --fail --silent --show-error --location -o $(UPB_DIR)/$(UPB_ARCHIVE) $(UPB_URL)
-	cd $(UPB_DIR) && sha256sum --check --quiet --ignore-missing $(abspath $(PROTOBUF_SUMS))
+	curl --fail --silent --show-error --location -o $@ $(UPB_URL)
+	cd $(UPB_DIR) && sha256sum --check --quiet --ignore-missing $(abspath $(PROTOBUF_SUMS)) || { rm -f $(UPB_ARCHIVE); exit 1; }
+
+# upb is C source in protobuf's release, which run.py compiles with each run's flags.
+$(UPB_STAMP): $(UPB_DIR)/$(UPB_ARCHIVE)
 	tar -xzf $(UPB_DIR)/$(UPB_ARCHIVE) -C $(UPB_DIR) --strip-components=1 \
 		$(addprefix protobuf-$(UPB_VERSION)/,LICENSE upb third_party/utf8_range)
 	touch $@
@@ -463,6 +479,40 @@ bench-compare: $(TARGET)
 	$(Q)$(MAKE) PROFILE=release ROOT_BUILDDIR=$(ROOT_BUILDDIR)/compare-clang22 LLVM_BINDIR=$$($(LLVM22_CONFIG) --bindir) >&2
 	$(Q)$(BENCH_ENV) python3 bench/compare/run.py $(abspath $(TARGET)) $(LLVM_BINDIR)/clang++ $(abspath $(ROOT_BUILDDIR)/compare-clang22/release/cove)
 
+# Google's conformance suite for Protocol Buffers: its runner and protoc, built from protobuf's release, and its tests of
+# the binary format against tests/conformance/main.cove, a program on the modules that the plugin writes for the suite's
+# schemas. It needs CMake, a C++ compiler of C++17 and the network: CMake fetches Abseil and jsoncpp, by the tags that
+# protobuf's release names. Nothing is installed. Never part of make test. The runner fails at a test that fails and is
+# not in failures.txt, and at one there that passes.
+CONFORMANCE_DIR    := $(ROOT_BUILDDIR)/conformance
+CONFORMANCE_SOURCE := $(CONFORMANCE_DIR)/protobuf-$(UPB_VERSION)
+CONFORMANCE_STAMP  := $(CONFORMANCE_DIR)/built-$(UPB_VERSION)
+CONFORMANCE_PROTOS := conformance/conformance.proto \
+                      $(addprefix conformance/test_protos/test_messages_,edition2023.proto edition2026.proto) \
+                      $(addprefix editions/golden/test_messages_,proto2_editions.proto proto3_editions.proto) \
+                      $(addprefix google/protobuf/,any.proto duration.proto empty.proto field_mask.proto struct.proto \
+                          timestamp.proto wrappers.proto test_messages_proto2.proto test_messages_proto3.proto)
+
+# Half the processor's threads, as for cove: a compile of protobuf's C++ takes up to 1 GB.
+$(CONFORMANCE_STAMP): $(UPB_DIR)/$(UPB_ARCHIVE)
+	rm -rf $(CONFORMANCE_DIR)
+	mkdir -p $(CONFORMANCE_DIR)
+	tar -xzf $< -C $(CONFORMANCE_DIR)
+	cmake -S $(CONFORMANCE_SOURCE) -B $(CONFORMANCE_DIR)/obj -DCMAKE_BUILD_TYPE=Release \
+		-Dprotobuf_BUILD_CONFORMANCE=ON -Dprotobuf_BUILD_TESTS=OFF -Dprotobuf_FORCE_FETCH_DEPENDENCIES=ON \
+		-Dprotobuf_INSTALL=OFF
+	cmake --build $(CONFORMANCE_DIR)/obj --target conformance_test_runner protoc -j"$$(($$(nproc) / 2 + 1))"
+	touch $@
+
+conformance: $(CONFORMANCE_STAMP) $(PLUGIN)
+	$(Q)mkdir -p $(CONFORMANCE_DIR)/modules
+	$(Q)$(CONFORMANCE_DIR)/obj/protoc --plugin=protoc-gen-cove=$(PLUGIN) --cove_out=$(CONFORMANCE_DIR)/modules \
+		-I $(CONFORMANCE_SOURCE)/src -I $(CONFORMANCE_SOURCE) $(CONFORMANCE_PROTOS)
+	$(Q)COVE_PATH=$(CONFORMANCE_DIR)/modules $(TARGET) build tests/conformance/main.cove -Werror \
+		-d $(CONFORMANCE_DIR)/c -o $(CONFORMANCE_DIR)/testee
+	$(Q)$(CONFORMANCE_DIR)/obj/conformance_test_runner --enforce_recommended --maximum_edition 2026 \
+		--failure_list tests/conformance/failures.txt --output_dir $(CONFORMANCE_DIR) $(CONFORMANCE_DIR)/testee
+
 # The VS Code extension (docs/editors.md): the grammar, generated from the lexer's keywords when they change, and
 # the package, written with Python's standard library, without npm or the network.
 GRAMMAR := editors/vscode/syntaxes/cove.tmLanguage.json
@@ -473,4 +523,5 @@ $(GRAMMAR): src/lex/lexer.cpp tools/vscode/gen_grammar.py
 vscode: $(GRAMMAR)
 	python3 tools/vscode/package_vsix.py editors/vscode LICENSE $(ROOT_BUILDDIR)/cove.vsix
 
-.PHONY: clean test test-checked lint install docs docs-serve api-docs vscode simdutf bench-deps bench-compare
+.PHONY: clean test test-checked lint install protobuf-modules docs docs-serve api-docs vscode simdutf bench-deps \
+        bench-compare conformance

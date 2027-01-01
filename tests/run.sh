@@ -36,6 +36,11 @@
 #                 their lines say, a SKIP line instead when std debug did not pass or was not selected
 #   tests/simdutf/  std::text::simdutf's tests; cove test in debug and release, a SKIP line instead when cove reports
 #                   that pkg-config cannot give simdutf as std::text::simdutf::raw requires it
+#   protoc-gen-cove  protoc's plugin, built with warnings as errors, must turn each recorded request of protoc,
+#                    tests/protobuf/<set>.request, into the modules checked in beside its schemas, which are formatted
+#                    and without warnings, and answer wrong requests with their errors (tests/protoc_gen_cove.sh)
+#   protoc-gen-cove protoc, protoc-gen-cove editions  protoc itself must give the same modules, a SKIP line instead
+#                    where it is not on PATH, or, for the schemas with an edition, older than 27
 #   tests/gaps/<area>.txt  with python3, the known gaps of .agents/ssot/<area>.md: each case's commands must print what
 #                          the case says (tests/gaps.py), so an entry that no longer holds fails; and gaps/names: the
 #                          entries must name exactly the cases there are
@@ -574,6 +579,32 @@ check_simdutf() {
             report_failure "$name"
         fi
     done
+}
+
+# protoc's plugin, part of the installed tools, on the requests recorded from protoc (tests/protoc_gen_cove.sh).
+check_protoc_gen_cove() {
+    if bash tests/protoc_gen_cove.sh "$COVE" "$work" recordings "${STRICT_C[@]}" >"$work/stderr" 2>&1; then
+        report_pass "$check"
+    else
+        report_failure "$check"
+    fi
+}
+
+# protoc itself with the plugin, which finds a .proto file that was changed without its module. $1 is the oldest major
+# version of protoc that reads the schemas, the rest their sets in tools/protoc-gen-cove/generate.sh.
+check_protoc() {
+    local oldest=$1 version
+    shift
+
+    if ! version=$(protoc --version 2>&1); then
+        report_skip "$check" "protoc is not installed here, so only its recorded requests are tested"
+    elif version=${version#libprotoc }; ((${version%%.*} < oldest)); then
+        report_skip "$check" "protoc $version knows no editions, which came with protoc $oldest"
+    elif bash tests/protoc_gen_cove.sh "$COVE" "$work" "$*" "${STRICT_C[@]}" >"$work/stderr" 2>&1; then
+        report_pass "$check"
+    else
+        report_failure "$check"
+    fi
 }
 
 # A program of tests/run: `cove run` must print its expected.txt. $1 is its directory.
@@ -1314,6 +1345,13 @@ start_std_runs 1 "${target_runs[@]}"
 
 start_check heavy fmt/std "$STD_INPUTS" check_fmt_std
 start_check heavy simdutf "tests/simdutf/cove.project tests/simdutf/source lib" check_simdutf
+
+# What protoc-gen-cove's checks read beside their own files: the schemas, and the lexer's keywords.
+PLUGIN_INPUTS="tests/protoc_gen_cove.sh tools/protoc-gen-cove/cove.project tools/protoc-gen-cove/generate.sh"
+PLUGIN_INPUTS+=" tools/protoc-gen-cove/source tests/protobuf tests/std/source/protobuf src/lex/lexer.cpp lib"
+start_check wide protoc-gen-cove "$PLUGIN_INPUTS" check_protoc_gen_cove
+start_check wide "protoc-gen-cove protoc" "$PLUGIN_INPUTS" check_protoc 3 schema fixtures
+start_check wide "protoc-gen-cove editions" "$PLUGIN_INPUTS" check_protoc 27 editions
 command -v python3 >/dev/null && start_check heavy api-docs "$API_INPUTS" check_api_docs
 command -v python3 >/dev/null && start_check heavy api/posix-gnu "$API_INPUTS" check_api_posix_gnu
 command -v python3 >/dev/null && start_check heavy api/word-examples "$API_INPUTS" check_api_examples --word-examples

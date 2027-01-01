@@ -1,0 +1,181 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// What protoc-gen-cove (docs/std/protobuf.md) has a rule for beside the kinds of fields, by the modules of awkward.proto
+// and switch.proto: names, defaults, the features of editions, and a null in a `oneof`. That each name here is the
+// right one is tested by compiling this file.
+import std::error { Error, MISSING_KEY, STD };
+import std::mem::arena { Arena };
+import std::protobuf::message { Builder, Str };
+import std::test;
+import std::types { int32_t, int64_t, size_t, uint64_t, INT32_MIN, INT64_MIN, UINT64_MAX };
+import protobuf::awkward {
+    Awkward, Awkward_OwnersEntry, Car, Car_Inner, Car_Inner_2, Car_BLUE, Car_RED, Defaults, Names, Owner, message_2, status,
+    to_2, value, Awkward_CAR_CASE, Awkward_CHOICE_NOT_SET, Awkward_COUNT_CASE, NO_COLOUR, RED
+};
+import protobuf::switch_ { Switch };
+
+/** An arena with room for every test. */
+static Arena reserve() {
+    Arena arena, Error e = Arena::reserve((size_t)1 << 20);    // 1 MiB
+    test::succeeded(e);
+
+    return arena;
+}
+
+/** A message with every field set. */
+static Awkward full(Car *car, Awkward_OwnersEntry *owner, Switch *other, int32_t *loose) {
+    Awkward a = { .crate = car, .loose = { loose, 2 }, .owners = { owner, 1 }, .switch_7 = other, .plain = 9 };
+    a.set_car(car);
+    a.set_unchecked("\xff");
+    a.set_far("far");
+
+    return a;
+}
+
+[[test]] void a_null_makes_a_oneof_unset() {
+    Car car = {};
+    Awkward a = {};
+    a.set_car(&car);
+    test::check(a.choice() == Awkward_CAR_CASE && a.car() == &car);
+
+    a.set_car(nullptr);
+    test::check(a.choice() == Awkward_CHOICE_NOT_SET && a.car() == nullptr);
+
+    Builder out = {};
+    defer out.free();
+    test::succeeded(a.encode(&out));
+    test::check(out.len() == 0);
+
+    a.set_count(3);
+    test::check(a.choice() == Awkward_COUNT_CASE && a.count() == 3);
+
+    a.set_car(nullptr);
+    test::check(a.choice() == Awkward_CHOICE_NOT_SET && a.count() == 0);
+}
+
+[[test]] void each_default_is_the_schemas() {
+    Defaults d = {};
+    test::check(d.least() == INT64_MIN);
+    test::check(d.most() == UINT64_MAX);
+    test::check(d.infinite() == __builtin_inf());
+    test::check(d.below() == -__builtin_inff());
+    test::check(d.none() != d.none());
+    test::check(d.text() == "a\"b\\c\001\?\?=");
+    test::check(d.raw() == "a\"b\\c\001\377\?\?=");
+    test::check(d.zero() == 0 && __builtin_signbit(d.zero()) != 0);
+    test::check(d.tenth() == 0.1f);
+    test::check(d.colour() == Car_BLUE);
+    test::check(d.first() == NO_COLOUR);
+    test::check(d.yes());
+    test::check(d.low() == INT32_MIN);
+
+    d.set_zero(1);
+    d.set_first(RED);
+    test::check(d.has_zero() && d.zero() == 1 && d.first() == RED);
+    d.clear_zero();
+    test::check(!d.has_zero() && __builtin_signbit(d.zero()) != 0);
+}
+
+[[test]] void names_that_cove_does_not_take_have_another_form() {
+    message_2 inner = {};
+    Names n = { .message_9 = &inner };
+    inner.set_size(1);
+    n.set_a_b(1);
+    n.set_x1(2);
+    n.set_errno_3(3);
+    n.set_default_4(4);
+    n.set_b(5);
+    test::check(n.has_b() && !n.has_has_b_6());
+
+    n.set_has_b_6(6);
+    n.set_encode_7(7);
+    n.set_register_8(8);
+    n.set_unknown_10(10);
+    n.set_value(11);
+    test::check(n.has_default_4() && n.default_4() == 4);
+
+    Builder out = {};
+    defer out.free();
+    test::succeeded(n.encode(&out));
+    // Each field's number before its value, in the order of the numbers.
+    test::check(out.as_str() == "\x08\x01\x10\x02\x18\x03\x20\x04\x28\x05\x30\x06\x38\x07\x40\x08\x4a\x02\x08\x01\x50\x0a\x58\x0b");
+
+    Car_Inner small = {};
+    Car_Inner_2 none = {};
+    to_2 last = {};
+    to_2 first = { .next = &last };
+    value coded = {};
+    small.set_size(1);
+    coded.set_code(2);
+    test::check(small.size() == 1 && coded.code() == 2 && none._unknown.len == 0 && first.next == &last);
+}
+
+[[test]] void every_field_comes_back() {
+    Arena arena = reserve();
+    defer arena.release();
+    Owner owner = {};
+    owner.set_name("Ada");
+    Awkward_OwnersEntry entry = { .key = "car", .value = &owner };
+    Switch other = { .on = true };
+    Car car = {};
+    car.set_colour(Car_RED);
+    int32_t loose[] = { 1, 2 };
+    Awkward a = full(&car, &entry, &other, loose);
+    Builder out = {};
+    defer out.free();
+    test::succeeded(a.encode(&out));
+
+    // `crate` is between the tags 35 and 36, each of `loose` has its tag 40, and the last tag is that of 2^28.
+    test::check(out.as_str() == "\x0a\x02\x08\x01" "\x23\x08\x01\x24" "\x28\x01\x28\x02" "\x32\x0c\x0a\x03" "car"
+                                "\x12\x05\x0a\x03" "Ada" "\x3a\x02\x08\x01" "\x42\x01\xff" "\x48\x09"
+                                "\x82\x80\x80\x80\x08\x03" "far");
+
+    Awkward *made, Error e, _ = Awkward::decode(out.as_str(), &arena);
+    test::succeeded(e);
+    test::check(made.car().colour() == Car_RED && made.crate.colour() == Car_RED);
+    test::check(made.loose.len == 2 && made.loose[1] == 2 && made.switch_7.on && made.plain == 9);
+    test::check(made.unchecked() == "\xff" && made.far() == "far" && made.owners[0].value.name() == "Ada");
+
+    Builder again = {};
+    defer again.free();
+    test::succeeded(made.encode(&again));
+    test::check(again.as_str() == out.as_str());
+}
+
+[[test]] void a_maps_value_lacks_its_required_field() {
+    Arena arena = reserve();
+    defer arena.release();
+    Str lacking[] = { "\x32\x00", "\x32\x02\x12\x00" };    // an entry without a value, and one with an empty value
+
+    for (size_t i = 0; i < 2; i++) {
+        Awkward *made, Error e, _ = Awkward::decode(lacking[i], &arena);
+        test::check(made == nullptr && e.is(MISSING_KEY, STD));
+    }
+
+    Owner empty = {};
+    Owner *values[] = { nullptr, &empty };
+    Builder out = {};
+    defer out.free();
+
+    for (size_t i = 0; i < 2; i++) {
+        Awkward_OwnersEntry entry = { .key = "car", .value = values[i] };
+        Awkward a = { .owners = { &entry, 1 } };
+        test::check(a.encode(&out).is(MISSING_KEY, STD) && out.len() == 0);
+    }
+}
+
+[[test]] void an_extension_stays_unknown() {
+    Arena arena = reserve();
+    defer arena.release();
+    Str bytes = "\xa2\x06\x02hi";    // field 100, `note`
+    Awkward *made, Error e, _ = Awkward::decode(bytes, &arena);
+    test::succeeded(e);
+    test::check(made._unknown.len == 1 && made._unknown[0] == bytes);
+
+    Builder out = {};
+    defer out.free();
+    test::succeeded(made.encode(&out));
+    test::check(out.as_str() == bytes);
+}

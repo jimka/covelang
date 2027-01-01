@@ -29,7 +29,7 @@ Changes on `main` that are in no release yet. This website describes `main`. [Al
 - [`std::ini`](std/ini.md) reads INI files: `Reader` steps through sections and entries without memory, and takes an argument for each thing that a dialect has beyond the default.
 - [`std::xml`](std/xml.md) reads and writes XML: `Reader` steps through a text without memory and never expands or loads what a document type declares, and `Writer` writes into a `Builder` and refuses calls in a wrong order.
 - [`std::protobuf`](std/protobuf.md) reads and writes the binary format of Protocol Buffers without a schema: `Reader` steps through a message without memory, and `Writer` writes into a `Builder`.
-- [`std::protobuf::message`](std/protobuf.md#generated-messages) is the runtime for messages generated from a `.proto` file: structs with a `decode` into an `Arena` and an `encode` into a `Builder`. The generator is planned.
+- [`std::protobuf::message`](std/protobuf.md#generated-messages) is the runtime for messages generated from a `.proto` file: structs with a `decode` into an `Arena` and an `encode` into a `Builder`.
 - `utf8::is_valid` tells whether a text is UTF-8, and `string::Builder` has `as_slice_mut`, to change bytes already written, `truncate`, to give up the text after a length, and `refuse_own`, which refuses a text that lies in the builder's own memory. `Str::overlaps` tells whether a text shares bytes with some memory.
 - `Arena::try_alloc` gives a null pointer where `alloc` aborts, when the arena is full.
 - `Str::line_and_column` gives the line and column of a byte in a text.
@@ -38,6 +38,7 @@ Changes on `main` that are in no release yet. This website describes `main`. [Al
 
 ### New in the tools
 
+- `protoc-gen-cove`, a plugin of `protoc`, writes [a Cove module for a `.proto` file](std/protobuf.md#generating-a-module) of proto2, proto3 or an edition. `make install` puts it beside `cove`, and the container image has it.
 - `cove check` and VS Code warn at each function without a doc comment, `main` apart, and the warning's quick fix writes the comment's layout. `warn_missing_docs = false` in [`cove.project`](build/projects.md#coveproject) turns the warnings off, as `--no-warn-missing-docs` does for one check and the setting `cove.warnMissingDocs` for single files in VS Code. With `-Werror`, `cove check` now fails where such a comment is missing.
 
 ### New in the documentation

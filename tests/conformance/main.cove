@@ -1,0 +1,179 @@
+// The program that Google's conformance suite tests (make conformance): std::protobuf::message with the modules that
+// protoc-gen-cove writes for the suite's schemas. The suite's runner starts it, sends requests on its standard input,
+// each after its length in 4 bytes, and reads the answers in the same form. Each message goes through direct code and
+// through tables, and the two must agree.
+import conformance::conformance {
+    ConformanceRequest, ConformanceResponse, ConformanceRequest_PROTOBUF_PAYLOAD_CASE, PROTOBUF
+};
+import conformance::test_protos::test_messages_edition2023 as edition2023;
+import conformance::test_protos::test_messages_edition2026 as edition2026;
+import editions::golden::test_messages_proto2_editions as editions2;
+import editions::golden::test_messages_proto3_editions as editions3;
+import google::protobuf::test_messages_proto2 as proto2;
+import google::protobuf::test_messages_proto3 as proto3;
+import std::io;
+import std::mem::arena { Arena };
+import std::protobuf::message { Builder, Error, Str };
+import std::slice { Slice };
+import std::types { size_t, uint32_t };
+
+/** A message of the suite, with what both paths need. */
+struct Root {
+    Str name;
+    const message::_Table *table;
+    message::_Read read;
+    message::_Write write;
+}
+
+static const Root ROOTS[] = {
+    { "protobuf_test_messages.proto2.TestAllTypesProto2", &proto2::_TestAllTypesProto2_table,
+      proto2::_TestAllTypesProto2_read, proto2::_TestAllTypesProto2_write },
+    { "protobuf_test_messages.proto3.TestAllTypesProto3", &proto3::_TestAllTypesProto3_table,
+      proto3::_TestAllTypesProto3_read, proto3::_TestAllTypesProto3_write },
+    { "protobuf_test_messages.editions.proto2.TestAllTypesProto2", &editions2::_TestAllTypesProto2_table,
+      editions2::_TestAllTypesProto2_read, editions2::_TestAllTypesProto2_write },
+    { "protobuf_test_messages.editions.proto3.TestAllTypesProto3", &editions3::_TestAllTypesProto3_table,
+      editions3::_TestAllTypesProto3_read, editions3::_TestAllTypesProto3_write },
+    { "protobuf_test_messages.editions.TestAllTypesEdition2023", &edition2023::_TestAllTypesEdition2023_table,
+      edition2023::_TestAllTypesEdition2023_read, edition2023::_TestAllTypesEdition2023_write },
+    { "protobuf_test_messages.editions.TestAllTypesEdition2026", &edition2026::_TestAllTypesEdition2026_table,
+      edition2026::_TestAllTypesEdition2026_read, edition2026::_TestAllTypesEdition2026_write },
+};
+
+/** Decodes and encodes a message on one path: gives the answer to send, whose bytes lie in `out`. */
+static ConformanceResponse convert(const Root *root, bool direct, Str bytes, Arena *arena, Builder *out) {
+    ConformanceResponse answer = {};
+    void *made, Error e, _ = message::_decode(root.table, bytes, arena, .read = direct ? root.read : nullptr);
+
+    if (e.failed()) {
+        answer.set_parse_error(e.message().to_str());
+
+        return answer;
+    }
+
+    e = message::_encode(root.table, made, out, direct ? root.write : nullptr);
+
+    if (e.failed()) {
+        answer.set_serialize_error(e.message().to_str());
+    } else {
+        answer.set_protobuf_payload(out.as_str());
+    }
+
+    return answer;
+}
+
+/** Answers a request. `outs` are for the two paths' bytes. */
+static ConformanceResponse answer_to(const ConformanceRequest *request, Arena *arena, Builder *outs) {
+    ConformanceResponse direct = {};
+
+    // The runner's first request, for a list of failures, which is its own file here.
+    if (request.message_type == "conformance.FailureSet") {
+        direct.set_protobuf_payload("");
+
+        return direct;
+    }
+
+    const Root *root = nullptr;
+
+    for (size_t i = 0; i < sizeof(ROOTS) / sizeof(ROOTS[0]); i++) {
+        if (ROOTS[i].name == request.message_type) {
+            root = &ROOTS[i];
+        }
+    }
+
+    bool binary = request.payload() == ConformanceRequest_PROTOBUF_PAYLOAD_CASE &&
+                  request.requested_output_format == PROTOBUF;
+
+    if (!binary) {
+        direct.set_skipped("only the binary format");
+
+        return direct;
+    }
+
+    if (request.message_type == "protobuf_test_messages.edition_unstable.TestAllTypesEditionUnstable") {
+        direct.set_skipped("protoc-gen-cove takes no file of the edition UNSTABLE");
+
+        return direct;
+    }
+
+    if (root == nullptr) {
+        direct.set_runtime_error("ROOTS lacks the message");
+
+        return direct;
+    }
+
+    direct = convert(root, true, request.protobuf_payload(), arena, &outs[0]);
+    ConformanceResponse tables = convert(root, false, request.protobuf_payload(), arena, &outs[1]);
+
+    if (direct.result() != tables.result() || direct.protobuf_payload() != tables.protobuf_payload() ||
+        direct.parse_error() != tables.parse_error()) {
+        direct.set_runtime_error("direct code and tables do not agree");
+    }
+
+    return direct;
+}
+
+/** Reads a request and answers it. Gives false at the end of the input. */
+static (bool, Error) serve(Arena *arena) {
+    uint32_t len;
+    char head[sizeof(len)];
+    size_t n, Error e = stdin.read_bytes(head);
+
+    if (e.failed() || n != sizeof(head)) {
+        return false, e;
+    }
+
+    __builtin_memcpy(&len, head, sizeof(len));
+    char *data = arena.make_n<char>(len);
+    n, e = stdin.read_bytes((Slice<char>){ data, len });
+
+    if (e.failed()) {
+        return false, e;
+    }
+
+    ConformanceRequest *request;
+    request, e, _ = ConformanceRequest::decode((Str){ data, n }, arena);
+
+    if (request == nullptr) {
+        return false, e;
+    }
+
+    Builder outs[2] = {};
+    defer outs[0].free();
+    defer outs[1].free();
+    ConformanceResponse answer = answer_to(request, arena, outs);
+    Builder out = {};
+    defer out.free();
+    e = answer.encode(&out);
+
+    if (e.failed()) {
+        return false, e;
+    }
+
+    len = (uint32_t)out.len();
+    __builtin_memcpy(head, &len, sizeof(len));
+    stdout.write((Str){ head, sizeof(head) });
+    stdout.write(out.as_str());
+
+    return true, stdout.flush();
+}
+
+int main() {
+    Arena arena, Error e = Arena::reserve((size_t)1 << 32);    // 4 GiB of addresses
+    defer arena.release();
+    char *start = arena.mark();
+    bool more = !e.failed();
+
+    while (more) {
+        more, e = serve(&arena);
+        arena.reset(start);
+    }
+
+    if (e.failed()) {
+        stderr.printf("conformance: %s\n", e.message());
+
+        return 1;
+    }
+
+    return 0;
+}

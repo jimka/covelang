@@ -76,7 +76,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   in the dialect that its arguments say.
 - [`std::xml`](xml.md), XML 1.0: `Reader`, which steps through a text without memory, and `Writer`.
 - [`std::protobuf`](protobuf.md), the binary format of Protocol Buffers: `Reader`, which steps through a message without
-  a schema or memory, `Writer`, and `std::protobuf::message`, the runtime for generated messages.
+  a schema or memory, `Writer`, and `std::protobuf::message`, the runtime for the messages that `protoc-gen-cove`
+  generates from a `.proto` file.
 - [`std::test`](test.md), what unit tests call: checks that `cove test` reports with their file, line and text.
 - [`std::bench`](bench.md), measuring for `[[bench]]` functions, which `cove test --bench` runs: calibration, the median
   of 21 samples and its spread, two variants compared sample by sample, and `keep`.
